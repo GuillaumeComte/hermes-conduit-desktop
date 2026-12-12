@@ -3216,3 +3216,71 @@ button.gold-soft:hover:not(:disabled) {
 .home .tip {
   margin-bottom: 18px;
 }
+
+/* ── Talk in Studio: every note a thread you and the agent both answer ── */
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 10px 8px;
+  border-radius: 12px;
+  background: var(--raised);
+  border: 1px solid var(--hair);
+}
+.thread.theirs {
+  border-color: var(--blue-line);
+  background: linear-gradient(var(--blue-soft), var(--blue-soft)), var(--raised);
+}
+.thread > .said + .said {
+  padding-left: 12px;
+}
+.thread .deliver,
+.thread .move {
+  padding-left: 34px;
+}
+.thread .move {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.thread .move select {
+  flex: 1;
+  min-width: 0;
+}
+.thread .answer {
+  padding-left: 34px;
+}
+.thread .answer textarea,
+.side .send.talk textarea {
+  width: 100%;
+  resize: none;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+.thread .answer textarea:focus,
+.side .send.talk textarea:focus {
+  outline: none;
+  border-color: var(--gold-line);
+}
+.side .send.talk {
+  gap: 6px;
+}
+.side .send.talk + .send {
+  border-top: none;
+  padding-top: 0;
+}
+.thread .compare-ba {
+  align-self: flex-start;
+  margin-left: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--blue-text);
+}

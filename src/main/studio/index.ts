@@ -422,6 +422,7 @@ type Act =
   | { op: 'approve-asset'; id: string }
   | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
+  | { op: 'answer'; note: string; text: string }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
@@ -473,6 +474,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.answerCommand(String(a.key), a.allow === true)
     case 'reassign':
       return p.reassign(a.note, a.to)
+    case 'answer':
+      return p.answerNote(String(a.note), String(a.text ?? ''))
     case 'forget-agent': {
       // forgetting the Codex Studio started stops it too
       const agent = p.agentById(a.agent)

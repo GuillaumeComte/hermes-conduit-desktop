@@ -13,7 +13,7 @@ import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLi
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { STRIP_H, STRIP_W, describeAnchor, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
+import { STRIP_H, STRIP_W, describeAnchor, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -152,6 +152,92 @@ describe('changes are collected and sent together', () => {
     await settle()
     expect(p.openNotes(next.id).notes.map(n => n.text)).toEqual(['Tighter'])
     expect(pokes.at(-1)?.agent).toBe(next.id)
+  })
+
+  it('never re-sends to an agent no poke reaches, so Activity is not flooded', async () => {
+    const { p, pokes, live } = production()
+    const a = p.join({ kind: 'mcp', name: 'Desktop chat' })
+    live.set(a.id, false)
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    const note = p.view('', null).notes[0]
+    note.created -= 600_000
+    const logged = p.view('', null).log.length
+    for (let i = 0; i < 5; i++) await p.repoke()
+    expect(pokes).toHaveLength(0)
+    expect(p.view('', null).log.length).toBe(logged)
+  })
+
+  it('moves an open note to another agent, which opens it afresh', async () => {
+    const { p, pokes, live } = production()
+    const chat = p.join({ kind: 'mcp', name: 'Desktop chat' })
+    live.set(chat.id, false)
+    const bot = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: chat.id })
+    p.openNotes(chat.id)
+    p.reassign('N-1', bot.id)
+    await settle()
+    expect(pokes.at(-1)?.agent).toBe(bot.id)
+    expect(p.openNotes(chat.id).notes).toHaveLength(0)
+    const mine = p.openNotes(bot.id).notes
+    expect(mine.map(n => n.id)).toEqual(['N-1'])
+  })
+})
+
+describe('notes are threads the person and the agent both answer in Studio', () => {
+  it('keeps an agent question on the note, open, and the person answer reaches the agent at once', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'The clip holds too long', now: true, to: a.id })
+    expect(p.say(a.id, 'N-1', 'Trim it to the beat at 2.4 s, or cut it out?')).not.toBeNull()
+    const n = p.view('', null).notes[0]
+    expect(n.status).toBe('opened')
+    expect(n.thread).toEqual([{ by: a.id, text: 'Trim it to the beat at 2.4 s, or cut it out?', t: expect.any(Number) }])
+    await p.answerNote('N-1', 'Trim it to the beat')
+    expect(pokes.at(-1)!.text).toContain('Eric answered on N-1')
+    expect(pokes.at(-1)!.text).toContain('"Trim it to the beat"')
+    const open = p.openNotes(a.id).notes[0]
+    expect(open.thread).toEqual([
+      { by: 'you', text: 'Trim it to the beat at 2.4 s, or cut it out?' },
+      { by: 'Eric', text: 'Trim it to the beat' }
+    ])
+  })
+
+  it('opens a closed note again when the person answers it, and the closing line stays on the thread', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Warmer', now: true, to: a.id })
+    p.openNotes(a.id)
+    await p.ack(a.id, 'N-1', 'Warmed the grade by 300 K')
+    expect(p.openNotes(a.id).notes).toHaveLength(0)
+    await p.answerNote('N-1', 'Too orange now')
+    const n = p.view('', null).notes[0]
+    expect(n.status).toBe('sent')
+    expect(n.thread!.map(x => [x.by, x.text, x.done ?? false])).toEqual([
+      [a.id, 'Warmed the grade by 300 K', true],
+      ['you', 'Too orange now', false]
+    ])
+    expect(pokes.at(-1)!.agent).toBe(a.id)
+    expect(p.openNotes(a.id).notes.map(x => x.id)).toEqual(['N-1'])
+  })
+
+  it('lets an agent start a thread on the whole film, which waits on nobody until the person answers', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    const n = p.say(a.id, undefined, 'The cut runs 2:14; want me to bring it under 2:00?')!
+    expect(n).toMatchObject({ by: a.id, to: a.id, status: 'done', film: true })
+    expect(p.openNotes(a.id).notes).toHaveLength(0)
+    await p.answerNote(n.id, 'Yes, lose the second market shot')
+    expect(pokes).toHaveLength(1)
+    expect(p.openNotes(a.id).notes[0]).toMatchObject({ id: n.id, started_by: 'you', whole_film: true })
+  })
+
+  it('refuses an answer on a note that is not the agent own', async () => {
+    const { p } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    const b = p.join({ kind: 'claude-code', sessionId: '99999999ffff', name: 'Other' })
+    await p.addChange({ where: 'stage', t: 1, text: 'Warmer', now: true, to: a.id })
+    expect(p.say(b.id, 'N-1', 'mine now')).toBeNull()
+    expect(p.say(a.id, undefined, '   ')).toBeNull()
   })
 
   it('moves the Stage off a scene the plan dropped, and keeps a scene shown before it is added', () => {
@@ -417,6 +503,36 @@ describe('clip scenes', () => {
     expect(seen.sceneParts).toEqual([expect.objectContaining({ scene: 'b', from_frame: 10, to_frame: 10 })])
     const now = await p.addChange({ where: 'cut', cut: 'working', frame: 70, kind: 'change', text: 'on the newest' })
     expect(now.sceneParts![0].scene).toBe('a')
+  }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('keeps the cut a batch was sent on and the cut once the agent closed it, as passes to compare', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'smptebars=s=320x180:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }] }, { files: true, by: 'Tester' })
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== 2; i++) await new Promise(r => setTimeout(r, 100))
+    const sentOn = p.view('', null).cuts.working!.key
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    await p.addChange({ where: 'film', kind: 'change', text: 'Bars first' })
+    await p.submit(null, a.id)
+    expect(p.view('', null).passes).toEqual([expect.objectContaining({ auto: 'before', batch: 'B-1', key: sentOn })])
+    // the agent changes the plan, then closes the note while the new cut is still being made
+    p.setPlanFrom({ rate: 24, scenes: [{ id: 'b', file: 'b.mp4' }, { id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Claude' })
+    await p.ack(a.id, 'N-1', 'Bars first now')
+    for (let i = 0; i < 300 && p.view('', null).passes.length < 2; i++) await new Promise(r => setTimeout(r, 100))
+    const [before, after] = p.view('', null).passes
+    expect(after).toMatchObject({ auto: 'after', batch: 'B-1' })
+    expect(after.items[0].id).toBe('b')
+    expect(after.key).not.toBe(before.key)
+    // a batch on the same cut with nothing changed on the picture adds no pass
+    await p.addChange({ where: 'film', kind: 'change', text: 'Is the end right?' })
+    await p.submit(null, a.id)
+    await p.ack(a.id, 'N-2', 'Yes, nothing to change')
+    await settle()
+    expect(p.view('', null).passes).toHaveLength(2)
+    // that batch was sent on the "after" cut, which stands as its "before"
+    expect(passBefore(p.view('', null).passes, 'B-2')?.id).toBe(after.id)
   }, 60_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {

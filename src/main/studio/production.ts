@@ -36,6 +36,7 @@ import {
   type AgentKind,
   type AgentStep,
   type AgentView,
+  AUTO_PASSES,
   type Anchor,
   type Beat,
   type Change,
@@ -110,6 +111,8 @@ interface State {
   agents: Record<string, Agent>
   seq: { note: number; change: number; batch: number; pass: number }
   log: { t: number; m: string }[]
+  /** batches whose "after" pass waits for the agent to close them and the Working Cut to settle. */
+  after?: string[]
 }
 
 /** Home's picture of a production, in its `.conduit-studio`. */
@@ -160,6 +163,8 @@ export function glanceOf(folder: string): ProductionGlance | null {
 
 /** An agent counts as working this long after its last call. */
 const WORKING_MS = 8000
+/** The longest line said on a note thread. */
+const MAX_SAID = 2000
 const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache)$/
 const IGNORED_FILE = /\.(orig|log|jsonl|tmp|part\.mp4)$|\.bak|~$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -312,7 +317,9 @@ export class Production extends EventEmitter {
       // answers to render commands are never read from the folder (a folder from someone else could carry them)
       const { commands: _c, ...kept } = JSON.parse(readFileSync(f, 'utf8')) as State & { commands?: unknown }
       // a page saved as the text "null" (an agent's null sent as a string, before plans refused it) is no page
-      return { ...fresh, ...kept, sceneUrl: pageAddressOf(kept.sceneUrl) ?? fresh.sceneUrl }
+      // a note from before threads: its agent's one line becomes the thread's first answer
+      const notes = (kept.notes ?? []).map(n => (n.thread || !n.reply ? n : { ...n, thread: [{ by: n.to ?? '', text: n.reply, t: n.closed ?? n.opened ?? n.created, ...(n.status === 'done' ? { done: true } : {}) }] }))
+      return { ...fresh, ...kept, notes, sceneUrl: pageAddressOf(kept.sceneUrl) ?? fresh.sceneUrl }
     } catch {
       return fresh
     }
@@ -1845,6 +1852,8 @@ export class Production extends EventEmitter {
         } while (b.again)
       } finally {
         b.run = null
+        // the Working Cut has settled once no other build is asked for: a batch closed meanwhile keeps it as its "after" pass
+        if (kind === 'working') this.passAfter()
       }
     })()
     return b.run
@@ -2014,15 +2023,47 @@ export class Production extends EventEmitter {
     return n
   }
 
-  savePass(name: string): Pass | null {
+  savePass(name: string, auto?: { when: 'before' | 'after'; batch: string }): Pass | null {
     const w = this.s.cuts.working
-    if (!w?.items?.length) return null
+    if (!w?.items?.length || !w.key) return null
     const id = `P-${++this.s.seq.pass}`
-    const p: Pass = { ...w, id, name: name || `Pass ${this.s.seq.pass}`, at: this.now() }
+    const p: Pass = { ...w, id, name: name || `Pass ${this.s.seq.pass}`, at: this.now(), ...(auto ? { auto: auto.when, batch: auto.batch } : {}) }
     this.s.passes.push(p)
-    this.log(`saved ${p.name}`)
+    if (auto) {
+      // only Studio's own passes are cleared, oldest first; a pass the person saved stays
+      const autos = this.s.passes.filter(x => x.auto)
+      const drop = new Set(autos.slice(0, Math.max(0, autos.length - AUTO_PASSES)).map(x => x.id))
+      if (drop.size) this.s.passes = this.s.passes.filter(x => !drop.has(x.id))
+    }
+    this.log(auto ? `kept the cut ${auto.when} ${auto.batch} as a pass` : `saved ${p.name}`)
     this.push()
     return p
+  }
+
+  /** The cut being watched when a batch goes out, kept to compare with what comes back (once per cut: two batches sent on one cut share it). */
+  private passBefore(batch: string): void {
+    const w = this.s.cuts.working
+    if (!w?.key) return
+    const last = [...this.s.passes].reverse().find(x => x.key === w.key)
+    if (last) (last.beforeFor ??= []).push(batch)
+    else this.savePass(`Before ${batch}`, { when: 'before', batch })
+    ;(this.s.after ??= []).push(batch)
+  }
+
+  /**
+   * Once every note of a batch is closed and the Working Cut has settled (nothing rendering, nothing waiting), that
+   * cut is kept as the batch's "after" pass, unless the agent changed nothing on the picture.
+   */
+  private passAfter(): void {
+    if (!this.s.after?.length || this.job || this.queue.length || this.building.working?.run) return
+    const w = this.s.cuts.working
+    for (const batch of [...this.s.after]) {
+      const notes = this.s.notes.filter(n => n.batch === batch)
+      if (notes.some(n => n.status !== 'done')) continue
+      this.s.after = this.s.after.filter(x => x !== batch)
+      if (!w?.key || this.s.passes.some(x => x.key === w.key)) continue
+      this.savePass(`After ${batch}`, { when: 'after', batch })
+    }
   }
 
   async peaksOf(cutId: string): Promise<number[]> {
@@ -2369,12 +2410,13 @@ export class Production extends EventEmitter {
       notes.push(n)
     }
     this.log(`${batch} sent: ${notes.length} change${notes.length > 1 ? 's' : ''}`)
+    this.passBefore(batch)
     await this.deliver(notes)
     this.push()
     return batch
   }
 
-  private async deliver(ns: Note[]): Promise<void> {
+  private async deliver(ns: Note[], answer?: string): Promise<void> {
     const n = ns[0]
     if (!n) return
     const set = (d: string) => ns.forEach(x => (x.delivery = d))
@@ -2382,10 +2424,13 @@ export class Production extends EventEmitter {
     if (!a) return set('waiting for an agent to be picked')
     const caps = this.deps.reach.capabilities(a)
     if (caps.gone) return set(`waiting: ${a.name}'s session ended; it goes to the next ${a.name} that joins`)
-    const [notes, ack] = a.kind === 'hermes' ? ['conduit_studio with action notes', 'action ack'] : ['studio_notes', 'studio_ack']
-    const text = `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
-      .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-      .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}.${this.stillOpen(a.id, ns)}`
+    const [notes, ack, reply] = a.kind === 'hermes' ? ['conduit_studio with action notes', 'action ack', 'action reply'] : ['studio_notes', 'studio_ack', 'studio_reply']
+    const text =
+      answer !== undefined
+        ? `Conduit Studio: ${this.person} answered on ${n.id} in "${this.s.title}": "${answer.slice(0, 200)}". Call ${notes} to read the whole thread with its frame, then answer with ${reply} or make the change and close it with ${ack}.${this.stillOpen(a.id, ns)}`
+        : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
+            .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
+            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.${this.stillOpen(a.id, ns)}`
     if (caps.live) {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
@@ -2409,7 +2454,8 @@ export class Production extends EventEmitter {
       if (n.status !== 'sent' || n.opened || (n.pokes || 0) >= 2 || this.now() - n.created < 120_000 || !n.batch || seen.has(n.batch)) continue
       seen.add(n.batch)
       const a = n.to ? this.s.agents[n.to] : undefined
-      if (!a || this.agentState(a) !== 'waiting') continue
+      // an agent no poke reaches (a chat that only checks when told) is never tried again: it would only say "queued" every pass
+      if (!a || this.agentState(a) !== 'waiting' || !this.deps.reach.capabilities(a).live) continue
       await this.deliver(this.s.notes.filter(x => x.batch === n.batch && !x.opened))
       this.push()
     }
@@ -2417,10 +2463,51 @@ export class Production extends EventEmitter {
 
   reassign(noteId: string, to: string): void {
     const n = this.s.notes.find(x => x.id === noteId)
-    if (!n || n.status === 'done') return
+    if (!n || n.status === 'done' || !this.s.agents[to] || n.to === to) return
     const group = n.batch ? this.s.notes.filter(x => x.batch === n.batch && x.status !== 'done') : [n]
-    for (const x of group) x.to = to
+    // a note moves as it was first sent: the new agent opens it afresh
+    for (const x of group) Object.assign(x, { to, status: 'sent', opened: undefined, pokes: 0 })
+    this.log(`${n.batch ?? n.id} moved to ${this.s.agents[to].name}`)
     void this.deliver(group).then(() => this.push())
+  }
+
+  /** The person answers on a note's thread: a closed note opens again, and its agent is told at once. */
+  async answerNote(noteId: string, text: string): Promise<Note | null> {
+    const n = this.s.notes.find(x => x.id === noteId)
+    const line = text.trim().slice(0, MAX_SAID)
+    if (!n || !line) return null
+    ;(n.thread ??= []).push({ by: 'you', text: line, t: this.now() })
+    if (n.status === 'done') Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
+    this.log(`you answered on ${n.id}`)
+    await this.deliver([n], line)
+    this.push()
+    return n
+  }
+
+  /**
+   * An agent says something in Studio: on a note it has (the thread under it), or with no note, a new thread of its
+   * own on the whole film, done until the person answers. The person reads Studio, so this is where an agent asks.
+   */
+  say(agentId: string, noteId: string | undefined, text: string): Note | null {
+    const a = this.s.agents[agentId]
+    const line = text.trim().slice(0, MAX_SAID)
+    if (!a || !line) return null
+    if (noteId) {
+      const n = this.s.notes.find(x => x.id === noteId && x.to === agentId)
+      if (!n) return null
+      ;(n.thread ??= []).push({ by: agentId, text: line, t: this.now() })
+      n.reply = line
+      if (n.status === 'sent') Object.assign(n, { status: 'opened', opened: n.opened ?? this.now() })
+      this.log(`${a.name} answered on ${n.id}`)
+      this.push()
+      return n
+    }
+    const c = this.cutById('working')
+    const n: Note = { id: `N-${++this.s.seq.note}`, by: agentId, to: agentId, text: line, created: this.now(), status: 'done', seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true, thread: [] }
+    this.s.notes.unshift(n)
+    this.log(`${a.name} said: ${line.slice(0, 120)}`)
+    this.push()
+    return n
   }
 
   // ---- shelf
@@ -2559,7 +2646,7 @@ export class Production extends EventEmitter {
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
-        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them.`,
+        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id. Each note's thread comes with it in notes.`,
         `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
@@ -2570,7 +2657,7 @@ export class Production extends EventEmitter {
       `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
-      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed.`,
+      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id. Each note's thread comes with it in studio_notes.`,
       `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
@@ -2615,7 +2702,9 @@ export class Production extends EventEmitter {
         id: n.id,
         batch: n.batch,
         what: describeAnchor(n),
+        ...(n.by ? { started_by: 'you' } : {}),
         text: n.text,
+        ...(n.thread?.length ? { thread: n.thread.map(x => ({ by: x.by === 'you' ? this.person : x.by === agentId ? 'you' : (this.s.agents[x.by]?.name ?? 'an agent'), text: x.text, ...(x.done ? { closed_it: true } : {}) })) } : {}),
         seen_in: n.seenIn ?? 'the live Stage',
         scene: n.scene,
         scene_version_seen: n.sceneVersion,
@@ -2658,9 +2747,11 @@ export class Production extends EventEmitter {
     n.status = done ? 'done' : 'opened'
     n.reply = summary
     n.closed = this.now()
+    ;(n.thread ??= []).push({ by: agentId, text: summary.slice(0, MAX_SAID), t: n.closed, ...(done ? { done: true } : {}) })
     const a = this.s.agents[agentId]
     if (a && done) a.lastCall = 0
     this.log(`${a?.name ?? 'agent'} answered ${n.id}: ${summary}`)
+    if (done) this.passAfter()
     this.push()
     let images: Image[] = []
     try {

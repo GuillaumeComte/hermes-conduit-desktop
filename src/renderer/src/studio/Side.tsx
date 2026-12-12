@@ -5,8 +5,8 @@
  * change reaches them at once; the notes sent and what came back; the shelf;
  * what happened.
  */
-import { useState, type ReactNode } from 'react'
-import { STUDIO_FPS, onWork, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { STUDIO_FPS, lastSaid, onWork, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -112,7 +112,23 @@ export function faceColor(name: string): string {
   return palette[h % palette.length]
 }
 
-export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; to: string | undefined; here: Here | null; onTo: (id: string) => void; onJump: (ch: Anchor) => void; onAgents: () => void }) {
+export function Side({
+  v,
+  to,
+  here,
+  onTo,
+  onJump,
+  onAgents,
+  onCompare
+}: {
+  v: StudioView
+  to: string | undefined
+  here: Here | null
+  onTo: (id: string) => void
+  onJump: (ch: Anchor) => void
+  onAgents: () => void
+  onCompare: (before: string, after: string, frames: [number, number]) => void
+}) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
   const drafts = open.filter(c => c.kind === 'change')
@@ -137,15 +153,31 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
     if (r.error) return setError(r.error)
     setFilmNote(null)
   }
-  // the Room: what the person sent, what agents answered, what they put on the shelf, oldest first
+  // the Room: every note as a thread (yours or an agent's), and what agents put on the shelf; a thread moves down when someone answers on it
   const nameOf = (id: string | null) => v.agents.find(a => a.id === id)?.name ?? t('An agent')
-  const feed: ({ key: string; t: number } & ({ kind: 'sent'; n: Note } | { kind: 'reply'; n: Note; who: string } | { kind: 'shelf'; e: ShelfItem }))[] = [
-    ...v.notes.map(n => ({ key: 's' + n.id, t: n.created, kind: 'sent' as const, n })),
-    ...v.notes.filter(n => n.reply).map(n => ({ key: 'r' + n.id, t: n.closed ?? n.opened ?? n.created, kind: 'reply' as const, n, who: nameOf(n.to) })),
+  const feed: ({ key: string; t: number } & ({ kind: 'note'; n: Note } | { kind: 'shelf'; e: ShelfItem }))[] = [
+    ...v.notes.map(n => ({ key: 's' + n.id, t: lastSaid(n), kind: 'note' as const, n })),
     ...v.shelf.map(e => ({ key: 'e' + e.id, t: e.created, kind: 'shelf' as const, e }))
   ]
     .sort((x, y) => x.t - y.t)
     .slice(-60)
+  // the Room follows the conversation: a new line scrolls it into view, unless the person scrolled up to read
+  const room = useRef<HTMLDivElement>(null)
+  const latest = feed.length ? `${feed.length}:${feed[feed.length - 1].key}:${feed[feed.length - 1].t}` : ''
+  const atEnd = useRef(true)
+  useEffect(() => {
+    const el = room.current
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight
+  }, [latest, tab])
+  const [talk, setTalk] = useState('')
+  const sendTalk = async () => {
+    if (!talk.trim() || !to) return
+    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: talk, now: true, to })
+    if (r.error) return setError(r.error)
+    setTalk('')
+  }
+  // an agent Studio can't wake (a chat over plain MCP) sees what's sent only when it next checks
+  const unreachable = target && !target.live ? t('{name} only sees this when it next checks Studio.', { name: target.name }) : null
   // while the film is held, what's on that frame comes first
   const onHere = here ? open.filter(c => onFrame(c, here)) : []
   const rest = (list: Change[]) => list.filter(c => !onHere.includes(c))
@@ -241,7 +273,7 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
           ) : null}
         </div>
       ) : (
-        <div className="side-scroll" role="tabpanel">
+        <div className="side-scroll" role="tabpanel" ref={room} onScroll={e => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
           {live.length ? (
             live.map(a => (
               <div className={`agent ${shownState(a)}`} key={a.id}>
@@ -352,50 +384,8 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
                     </div>
                   </div>
                 </div>
-              ) : x.kind === 'reply' ? (
-                <div className="said" key={x.key}>
-                  <span className="face" style={{ ['--face' as string]: faceColor(x.who) }}>
-                    {Array.from(x.who)[0]?.toUpperCase()}
-                  </span>
-                  <div className="grow">
-                    <div className="who">
-                      <b>{x.who}</b> <span className="dim">{ago(x.t)}</span>
-                    </div>
-                    <div className="text">{x.n.reply}</div>
-                  </div>
-                </div>
               ) : (
-                <div className="said mine" key={x.key}>
-                  <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
-                  <div className="grow">
-                    <div className="who">
-                      <b>{t('You')}</b> <span className="dim">{ago(x.n.created)}</span>
-                      <span className={`st ${x.n.status}`}>{x.n.status === 'done' ? t('done') : x.n.status === 'opened' ? t('agent is on it') : t('sent')}</span>
-                    </div>
-                    <div className="text">{x.n.text}</div>
-                    <button className="anchor" title={t('Go there')} onClick={() => onJump(x.n)}>
-                      <Ic n="pin" s={11} />
-                      {where(v, x.n)}
-                    </button>
-                    {x.n.status !== 'done' && !x.n.reply ? (
-                      <div className="dim small">
-                        {x.n.delivery ?? ''}
-                        {(!x.n.to || !live.some(a => a.id === x.n.to)) && live.length ? (
-                          <select defaultValue="" onChange={e => act({ op: 'reassign', note: x.n.id, to: e.target.value })}>
-                            <option value="" disabled>
-                              {t('send to…')}
-                            </option>
-                            {live.map(a => (
-                              <option key={a.id} value={a.id}>
-                                {a.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
+                <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
               )
             )}
           </div>
@@ -416,6 +406,22 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
           </Section>
         </div>
       )}
+      {tab === 'room' && live.length ? (
+        <div className="send talk">
+          {!drafts.length && error ? <div className="stale">{error}</div> : null}
+          <textarea
+            rows={2}
+            value={talk}
+            aria-label={t('Message {name}', { name: target?.name ?? '' })}
+            placeholder={t('Message {name} about the whole film. Enter sends', { name: target?.name ?? '' })}
+            onChange={e => setTalk(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void sendTalk())
+            }}
+          />
+          {!drafts.length && unreachable ? <div className="dim small">{unreachable}</div> : null}
+        </div>
+      ) : null}
       {drafts.length ? (
         <div className="send">
           {error ? <div className="stale">{error}</div> : null}
@@ -447,8 +453,127 @@ export function Side({ v, to, here, onTo, onJump, onAgents }: { v: StudioView; t
               {t('Bring in an agent')}
             </button>
           )}
+          {unreachable ? <div className="dim small">{unreachable}</div> : null}
         </div>
       ) : null}
     </aside>
+  )
+}
+
+/** A note as a thread: the first line (yours, or the agent's that started it), what was said after, and a box to answer in. */
+function Thread({
+  v,
+  n,
+  live,
+  nameOf,
+  onJump,
+  onCompare
+}: {
+  v: StudioView
+  n: Note
+  live: StudioView['agents']
+  nameOf: (id: string | null) => string
+  onJump: (ch: Anchor) => void
+  onCompare: (before: string, after: string, frames: [number, number]) => void
+}) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const agent = v.agents.find(a => a.id === n.to)
+  const send = async () => {
+    if (!text.trim() || busy) return
+    setBusy(true)
+    const r = await host().act(v.id, { op: 'answer', note: n.id, text }).finally(() => setBusy(false))
+    if (r.error) return setError(r.error)
+    setError('')
+    setText('')
+  }
+  const face = (by: string) =>
+    by === 'you' ? (
+      <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
+    ) : (
+      <span className="face" style={{ ['--face' as string]: faceColor(nameOf(by)) }}>
+        {Array.from(nameOf(by))[0]?.toUpperCase()}
+      </span>
+    )
+  const open = n.status !== 'done'
+  // a note can move to another agent while it's open, or whenever the one it went to can't be reached
+  const others = live.filter(a => a.id !== n.to)
+  const movable = open && others.length > 0
+  // the cuts Studio kept around this note's batch: what it was sent on, and what came back
+  const before = n.batch ? passBefore(v.passes, n.batch) : undefined
+  const after = n.batch ? v.passes.find(p => p.auto === 'after' && p.batch === n.batch) : undefined
+  return (
+    <div className={'thread' + (n.by ? ' theirs' : '')}>
+      <div className={'said' + (n.by ? '' : ' mine')}>
+        {face(n.by ?? 'you')}
+        <div className="grow">
+          <div className="who">
+            <b>{n.by ? nameOf(n.by) : t('You')}</b> <span className="dim">{ago(n.created)}</span>
+            {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
+          </div>
+          <div className="text">{n.text}</div>
+          <button className="anchor" title={t('Go there')} onClick={() => onJump(n)}>
+            <Ic n="pin" s={11} />
+            {where(v, n)}
+          </button>
+        </div>
+      </div>
+      {(n.thread ?? []).map((x, i) => (
+        <div className={'said' + (x.by === 'you' ? ' mine' : '')} key={i}>
+          {face(x.by)}
+          <div className="grow">
+            <div className="who">
+              <b>{x.by === 'you' ? t('You') : nameOf(x.by)}</b> <span className="dim">{ago(x.t)}</span>
+              {x.done ? <span className="st done">{t('closed it')}</span> : null}
+            </div>
+            <div className="text">{x.text}</div>
+          </div>
+        </div>
+      ))}
+      {before && after ? (
+        <button className="ghost compare-ba" onClick={() => onCompare(before.id, after.id, (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
+          <Ic n="compare" s={13} />
+          {t('Compare before and after')}
+        </button>
+      ) : null}
+      {open && !n.by && n.status === 'sent' ? (
+        <div className="dim small deliver">
+          {n.delivery ?? ''}
+          {agent && !agent.live ? ` ${t('{name} only sees this when it next checks Studio.', { name: agent.name })}` : ''}
+        </div>
+      ) : null}
+      {movable ? (
+        <label className="row move dim small">
+          <span>{t('Move to')}</span>
+          <select value="" onChange={e => e.target.value && void host().act(v.id, { op: 'reassign', note: n.id, to: e.target.value })}>
+            <option value="" disabled>
+              {agent?.name ?? t('pick an agent')}
+            </option>
+            {others.map(a => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {n.to ? (
+        <div className="answer">
+          <textarea
+            rows={1}
+            value={text}
+            disabled={busy}
+            aria-label={t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
+            placeholder={n.status === 'done' ? t('Answer to open it again') : t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
+            onChange={e => setText(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void send())
+            }}
+          />
+          {error ? <div className="stale">{error}</div> : null}
+        </div>
+      ) : null}
+    </div>
   )
 }

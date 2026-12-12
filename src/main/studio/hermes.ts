@@ -32,6 +32,7 @@ const TOOLS: Record<string, string> = {
   join: 'studio_join',
   notes: 'studio_notes',
   ack: 'studio_ack',
+  reply: 'studio_reply',
   status: 'studio_status',
   publish: 'studio_publish',
   find: 'studio_find',
