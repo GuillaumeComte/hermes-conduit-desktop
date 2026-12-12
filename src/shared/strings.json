@@ -67168,5 +67168,50 @@
     "tr": "Buradaki her çekim bir klip ya da bir render komutuyla yapılıyor, bu yüzden sahne sayfası gerekmiyor.",
     "zh-Hans": "这里的每个镜头都是片段或由渲染命令生成，所以不需要场景页面。",
     "zh-Hant": "這裡的每個鏡頭都是片段或由算繪指令產生，所以不需要場景頁面。"
+  },
+  "Shot {n} is taken out": {
+    "de": "Einstellung {n} ist herausgenommen",
+    "es": "El plano {n} se quitó",
+    "fr": "Le plan {n} est retiré",
+    "id": "Shot {n} dikeluarkan",
+    "it": "L’inquadratura {n} è stata tolta",
+    "ja": "ショット {n} は外されました",
+    "ko": "샷 {n}이(가) 빠졌습니다",
+    "pl": "Ujęcie {n} usunięto",
+    "pt-BR": "O plano {n} foi tirado",
+    "ru": "План {n} убран",
+    "tr": "Çekim {n} çıkarıldı",
+    "zh-Hans": "镜头 {n} 被拿掉了",
+    "zh-Hant": "鏡頭 {n} 被拿掉了"
+  },
+  "{scene} is new": {
+    "de": "{scene} ist neu",
+    "es": "{scene} es nuevo",
+    "fr": "{scene} est nouveau",
+    "id": "{scene} baru",
+    "it": "{scene} è nuovo",
+    "ja": "{scene} が追加されました",
+    "ko": "{scene}이(가) 새로 추가됨",
+    "pl": "{scene} jest nowe",
+    "pt-BR": "{scene} é novo",
+    "ru": "{scene} новая",
+    "tr": "{scene} yeni",
+    "zh-Hans": "{scene} 是新加的",
+    "zh-Hant": "{scene} 是新加的"
+  },
+  "What changed from {a} to {b}": {
+    "de": "Was sich von {a} zu {b} geändert hat",
+    "es": "Qué cambió de {a} a {b}",
+    "fr": "Ce qui a changé de {a} à {b}",
+    "id": "Yang berubah dari {a} ke {b}",
+    "it": "Cosa è cambiato da {a} a {b}",
+    "ja": "{a} から {b} で変わったこと",
+    "ko": "{a}에서 {b}로 바뀐 점",
+    "pl": "Co się zmieniło od {a} do {b}",
+    "pt-BR": "O que mudou de {a} para {b}",
+    "ru": "Что изменилось от {a} к {b}",
+    "tr": "{a} ile {b} arasında ne değişti",
+    "zh-Hans": "从 {a} 到 {b} 改了什么",
+    "zh-Hant": "從 {a} 到 {b} 改了什麼"
   }
 }
