@@ -113,7 +113,7 @@ export function ActivitySheet({ log, onClose }: { log: StudioView['log']; onClos
 /**
  * Every way an agent comes in, as peers: the one MCP config for every
  * production (JSON for Claude and other MCP apps, TOML for Codex), Hermes
- * bots through the plugin, and inside a production Codex started by Studio.
+ * bots through the plugin, and inside a production Codex or Claude Code started by Studio.
  */
 function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
   const [config, setConfig] = useState('')
@@ -141,12 +141,13 @@ function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
           <h4>Claude Code · Claude desktop · {t('other MCP apps')}</h4>
           <p className="dim">{t('Paste into the app’s MCP settings. Claude Code gets your changes the moment you send them.')}</p>
           <CopyBlock code={config} />
+          {id ? <StartAgent id={id} which="claude" /> : null}
         </section>
         <section className="way">
           <h4>Codex</h4>
           <p className="dim">{t('Paste into ~/.codex/config.toml, then restart Codex or the ChatGPT app. Codex gets your changes when it next checks.')}</p>
           <CopyBlock code={codexToml(config)} />
-          {id ? <StartCodex id={id} /> : null}
+          {id ? <StartAgent id={id} which="codex" /> : null}
         </section>
         <section className="way">
           <h4>{t('Hermes bots')}</h4>
@@ -157,35 +158,39 @@ function AgentsSheet({ id, onClose }: { id?: string; onClose: () => void }) {
   )
 }
 
-/** Codex, started by Studio in the production's folder: it gets changes at once, and picks up its thread after a restart. */
-function StartCodex({ id }: { id: string }) {
+/**
+ * Codex or Claude Code, started by Studio in the production's folder: it gets changes at once, and picks up its
+ * thread after a restart.
+ */
+function StartAgent({ id, which }: { id: string; which: 'codex' | 'claude' }) {
+  const name = which === 'codex' ? 'Codex' : 'Claude Code'
   const [can, setCan] = useState<{ ok: boolean; version?: string; why?: string } | null>(null)
   const [ask, setAsk] = useState('')
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<string | null>(null)
   useEffect(() => {
     void host()
-      .act(id, { op: 'codex-check' })
+      .act(id, { op: which === 'codex' ? 'codex-check' : 'claude-check' })
       .then(r => setCan((r.ok as { ok: boolean; version?: string; why?: string } | undefined) ?? { ok: false, why: r.error }))
-  }, [id])
+  }, [id, which])
   if (!can?.ok) return null
   const start = async () => {
     setBusy(true)
-    const r = await host().act(id, { op: 'codex-start', text: ask })
+    const r = await host().act(id, { op: which === 'codex' ? 'codex-start' : 'claude-start', text: ask })
     const out = r.ok as { ok: boolean; why?: string } | undefined
     setBusy(false)
     if (out?.ok) {
       setAsk('')
-      setSaid(t('Codex is on it. Its work shows on the Stage and in the activity.'))
-    } else setSaid(t('Codex didn’t start: {why}', { why: out?.why ?? r.error ?? '' }))
+      setSaid(t('{name} is on it. Its work shows on the Stage, and it talks to you in the Room.', { name }))
+    } else setSaid(t('{name} didn’t start: {why}', { name, why: out?.why ?? r.error ?? '' }))
   }
   return (
     <details className="codex">
-      <summary>{t('Or start Codex {version} here, so your changes reach it right away', { version: can.version ?? '' })}</summary>
-      <p className="dim">{t('It works only inside this production’s folder.')}</p>
-      <textarea rows={2} value={ask} placeholder={t('What should Codex do first? (optional)')} onChange={e => setAsk(e.target.value)} />
+      <summary>{t('Or start {name} {version} here, so your changes reach it right away', { name, version: can.version ?? '' })}</summary>
+      <p className="dim">{which === 'codex' ? t('It works only inside this production’s folder.') : t('It runs on your Claude sign-in, edits only inside this production’s folder, and runs no commands.')}</p>
+      <textarea rows={2} value={ask} placeholder={t('What should {name} do first? (optional)', { name })} onChange={e => setAsk(e.target.value)} />
       <button className="on" disabled={busy} onClick={() => void start()}>
-        {busy ? t('Starting Codex…') : t('Start Codex')}
+        {busy ? t('Starting {name}…', { name }) : t('Start {name}', { name })}
       </button>
       {said ? <p className="dim">{said}</p> : null}
     </details>
