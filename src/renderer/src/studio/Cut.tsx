@@ -33,10 +33,10 @@ export interface CutFocus {
 }
 
 /** A pass by its name; one Studio kept around a batch says when, and which side of the changes it is. */
-export const passName = (p: Pass): string =>
-  p.auto
-    ? t(p.auto === 'before' ? 'Before your changes · {time}' : 'After your changes · {time}', { time: new Date(p.at ?? 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) })
-    : p.name
+export const passName = (p: Pass): string => {
+  const time = new Date(p.at ?? 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return p.auto === 'before' ? t('Before your changes · {time}', { time }) : p.auto === 'after' ? t('After your changes · {time}', { time }) : p.name
+}
 
 const cutName = (v: StudioView, id: string) => {
   const p = v.passes.find(x => x.id === id)
