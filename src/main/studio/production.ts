@@ -2833,8 +2833,9 @@ export class Production extends EventEmitter {
     if (need) {
       Object.assign(need, { filled: own.id, decided: this.now() })
       this.log(`${cap(this.person)} gave ${slot}, which ${this.s.agents[need.by]?.name ?? 'an agent'} needed`)
-      // the agent that asked hears now, on a thread of its own about that version
-      await this.addChange({ where: 'shelf', asset: own.id, kind: 'change', text: `Here is ${slot}, the one you needed. Use it.`, now: true, to: need.by }).catch(err => this.log(`couldn't tell the agent about ${slot}: ${(err as Error).message}`))
+      // every agent that asked hears now, on a thread of its own about that version
+      for (const to of [need.by, ...(need.also ?? [])])
+        await this.addChange({ where: 'shelf', asset: own.id, kind: 'change', text: `Here is ${slot}, the one you needed. Use it.`, now: true, to }).catch(err => this.log(`couldn't tell ${this.s.agents[to]?.name ?? 'an agent'} about ${slot}: ${(err as Error).message}`))
     }
     this.push()
     return own
@@ -2879,6 +2880,9 @@ export class Production extends EventEmitter {
         later = true
         continue
       }
+      // a file the shelf refused stays put, and isn't tried (or logged) again until it changes
+      const seen = `${st.size}:${st.mtimeMs}`
+      if (this.inboxRefused.get(f) === seen) continue
       void this.addOwn(f)
         .then(() => {
           const done = join(dir, INBOX_DONE)
@@ -2887,7 +2891,10 @@ export class Production extends EventEmitter {
           for (let i = 2; existsSync(to); i++) to = join(done, `${basename(name, extname(name))} ${i}${extname(name)}`)
           renameSync(f, to)
         })
-        .catch(e => this.log(`couldn't add ${name} from the Inbox: ${(e as Error).message}`))
+        .catch(e => {
+          this.inboxRefused.set(f, seen)
+          this.log(`couldn't add ${name} from the Inbox: ${(e as Error).message}`)
+        })
     }
     if (later && !this.inboxLater) {
       this.inboxLater = setTimeout(() => ((this.inboxLater = null), !this.closed && this.importInbox()), 2500)
@@ -2895,6 +2902,7 @@ export class Production extends EventEmitter {
     }
   }
   private inboxLater: ReturnType<typeof setTimeout> | null = null
+  private inboxRefused = new Map<string, string>()
 
   /** The Inbox folder, made when the person first asks for it. */
   inbox(): string {
@@ -2922,6 +2930,8 @@ export class Production extends EventEmitter {
     const fields = { prompt, kind, ...(str(a.shape, 40) ? { shape: str(a.shape, 40) } : {}), ...(seconds ? { seconds } : {}), ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}) } as const
     const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
     const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
+    // another agent asking for the same slot shares the ask, and hears its answer too
+    if (open && open.by !== agentId && !open.also?.includes(agentId)) open.also = [...(open.also ?? []), agentId]
     if (!open) this.needs().unshift(n)
     this.log(`${ag.name} needs ${slot}`)
     this.push()
@@ -3087,7 +3097,7 @@ export class Production extends EventEmitter {
     // and about its suggestions
     const suggested = this.s.notes.filter(n => n.by === agentId && n.suggest && (n.suggest.decided ?? 0) > (a?.decisionsRead ?? 0))
     // and about what it asked the person to make
-    const answered = this.needs().filter(n => n.by === agentId && (n.decided ?? 0) > (a?.decisionsRead ?? 0))
+    const answered = this.needs().filter(n => (n.by === agentId || n.also?.includes(agentId)) && (n.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
     return {
       ...(answered.length ? { needs_answered: answered.map(n => ({ slot: n.slot, answer: n.filled ? `${this.person} gave it: shelf version ${this.s.shelf.find(e => e.id === n.filled)?.version ?? 1}, approved` : 'not needed' })) } : {}),

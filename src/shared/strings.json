@@ -67018,5 +67018,50 @@
     "tr": "{n} öğe rafa senin olarak eklendi.",
     "zh-Hans": "已把 {n} 个作为你的放上货架。",
     "zh-Hant": "已把 {n} 個以你的名義放到架上。"
+  },
+  "{n} more were left out; add up to 50 at a time.": {
+    "de": "{n} weitere wurden ausgelassen; füge bis zu 50 auf einmal hinzu.",
+    "es": "Se dejaron fuera {n} más; añade hasta 50 a la vez.",
+    "fr": "{n} de plus ont été laissés de côté ; ajoutez-en jusqu’à 50 à la fois.",
+    "id": "{n} lainnya tidak dimasukkan; tambahkan hingga 50 sekaligus.",
+    "it": "Altri {n} sono stati esclusi; aggiungine fino a 50 alla volta.",
+    "ja": "ほか {n} 件は追加されませんでした。一度に追加できるのは 50 件までです。",
+    "ko": "{n}개는 제외되었습니다. 한 번에 50개까지 추가하세요.",
+    "pl": "Pominięto jeszcze {n}; dodawaj do 50 naraz.",
+    "pt-BR": "{n} a mais ficaram de fora; adicione até 50 de cada vez.",
+    "ru": "Ещё {n} не добавлено: за раз можно добавить до 50.",
+    "tr": "{n} tane daha dışarıda kaldı; tek seferde en fazla 50 ekleyin.",
+    "zh-Hans": "另有 {n} 个未添加；一次最多添加 50 个。",
+    "zh-Hant": "另有 {n} 個未加入；一次最多加入 50 個。"
+  },
+  "{n} more were left out; add up to 20 at a time.": {
+    "de": "{n} weitere wurden ausgelassen; füge bis zu 20 auf einmal hinzu.",
+    "es": "Se dejaron fuera {n} más; añade hasta 20 a la vez.",
+    "fr": "{n} de plus ont été laissés de côté ; ajoutez-en jusqu’à 20 à la fois.",
+    "id": "{n} lainnya tidak dimasukkan; tambahkan hingga 20 sekaligus.",
+    "it": "Altri {n} sono stati esclusi; aggiungine fino a 20 alla volta.",
+    "ja": "ほか {n} 件は追加されませんでした。一度に追加できるのは 20 件までです。",
+    "ko": "{n}개는 제외되었습니다. 한 번에 20개까지 추가하세요.",
+    "pl": "Pominięto jeszcze {n}; dodawaj do 20 naraz.",
+    "pt-BR": "{n} a mais ficaram de fora; adicione até 20 de cada vez.",
+    "ru": "Ещё {n} не добавлено: за раз можно добавить до 20.",
+    "tr": "{n} tane daha dışarıda kaldı; tek seferde en fazla 20 ekleyin.",
+    "zh-Hans": "另有 {n} 个未添加；一次最多添加 20 个。",
+    "zh-Hant": "另有 {n} 個未加入；一次最多加入 20 個。"
+  },
+  "Couldn’t read {name}: {why}": {
+    "de": "{name} konnte nicht gelesen werden: {why}",
+    "es": "No se pudo leer {name}: {why}",
+    "fr": "Impossible de lire {name} : {why}",
+    "id": "Tidak dapat membaca {name}: {why}",
+    "it": "Impossibile leggere {name}: {why}",
+    "ja": "{name} を読み込めませんでした: {why}",
+    "ko": "{name}을(를) 읽을 수 없습니다: {why}",
+    "pl": "Nie udało się odczytać {name}: {why}",
+    "pt-BR": "Não foi possível ler {name}: {why}",
+    "ru": "Не удалось прочитать {name}: {why}",
+    "tr": "{name} okunamadı: {why}",
+    "zh-Hans": "无法读取 {name}：{why}",
+    "zh-Hant": "無法讀取 {name}：{why}"
   }
 }

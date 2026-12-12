@@ -31,10 +31,17 @@ export async function addOwnFiles(id: string, files: File[], need?: string): Pro
     added.push(...(ok?.added ?? []))
     errors.push(...(ok?.failed ?? []))
   }
-  for (const f of need && paths.length ? [] : loose.slice(0, need ? 1 : 20)) {
-    const r = await host().act(id, { op: 'add-own-bytes', name: f.name || 'pasted.png', bytes: new Uint8Array(await f.arrayBuffer()), ...(need ? { need } : {}) })
-    if (r.error) errors.push(r.error)
-    else added.push(...((r.ok as { added?: string[] } | null)?.added ?? []))
+  const take = need && paths.length ? [] : loose.slice(0, need ? 1 : 20)
+  if (!need && loose.length > take.length) errors.push(t('{n} more were left out; add up to 20 at a time.', { n: loose.length - take.length }))
+  for (const f of take) {
+    try {
+      const r = await host().act(id, { op: 'add-own-bytes', name: f.name || 'pasted.png', bytes: new Uint8Array(await f.arrayBuffer()), ...(need ? { need } : {}) })
+      if (r.error) errors.push(r.error)
+      else added.push(...((r.ok as { added?: string[] } | null)?.added ?? []))
+    } catch (e) {
+      // a dropped file moved or deleted before it was read
+      errors.push(t('Couldn’t read {name}: {why}', { name: f.name || 'pasted.png', why: (e as Error).message }))
+    }
   }
   return { added, ...(errors.length ? { error: errors.join('\n') } : {}) }
 }
@@ -48,11 +55,14 @@ export function dropTarget(onFiles: (files: File[]) => void, onOver: (on: boolea
       e.stopPropagation()
       onOver(true)
     },
-    onDragLeave: () => onOver(false),
+    // moving onto the card's own text isn't leaving it
+    onDragLeave: (e: ReactDragEvent) => {
+      if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) onOver(false)
+    },
+    // the drop still reaches the window, which ends its drag veil and sees it was taken here (defaultPrevented)
     onDrop: (e: ReactDragEvent) => {
       if (!hasFiles(e)) return
       e.preventDefault()
-      e.stopPropagation()
       onOver(false)
       onFiles(Array.from(e.dataTransfer.files))
     }
@@ -78,7 +88,7 @@ export function useOwnFiles(id: string, onAdded: (ids: string[]) => void): { dra
       if (r.added.length) added.current(r.added)
     }
     const add = (files: File[]) => {
-      if (files.length) void addOwnFiles(id, files).then(say)
+      if (files.length) void addOwnFiles(id, files).then(say, (e: Error) => say({ added: [], error: e.message }))
     }
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return
