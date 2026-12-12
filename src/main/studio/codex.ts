@@ -314,18 +314,20 @@ export class CodexSession {
       else if (this.lastMessage) this.o.events.log(`Codex: ${this.lastMessage.replace(/\s+/g, ' ').slice(0, 200)}`)
       this.lastMessage = ''
       this.o.events.changed()
-      this.flush()
-      if (!this.busy) this.o.events.idle?.()
+      // (a queued turn just started has no turn id until turn/start answers: it isn't idle)
+      if (!this.flush() && !this.busy) this.o.events.idle?.()
     } else if (method === 'item/completed') {
       const item = params.item as { type?: string; text?: string } | undefined
       if (item?.type === 'agentMessage' && typeof item.text === 'string') this.lastMessage = item.text
     }
   }
 
-  private flush(): void {
-    if (this.busy || !this.queued.length) return
+  /** Starts what waited as one turn; whether it started one. */
+  private flush(): boolean {
+    if (this.busy || !this.queued.length) return false
     const text = this.queued.splice(0).join('\n\n')
     void this.startTurn(text).catch(e => this.o.events.log(`Codex didn’t take the changes: ${(e as Error).message}`))
+    return true
   }
 
   private async startTurn(text: string): Promise<void> {

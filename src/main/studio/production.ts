@@ -1505,7 +1505,7 @@ export class Production extends EventEmitter {
     const plan = this.plan()
     // a new mix saved over the music file is a new Working Cut
     // so does a new take of a sound under it
-    const music = [musicStamp(this.musicFile(plan)), ...(plan.audio ?? []).map(c => musicStamp(absOf(this.folder, c.file)))].join(' ')
+    const music = this.musicStamps(plan)
     if (this.musicSeen !== null && music !== this.musicSeen) {
       this.log('the music changed')
       void this.rebuild('working').catch(e => this.log('Working Cut failed: ' + (e as Error).message))
@@ -2094,7 +2094,12 @@ export class Production extends EventEmitter {
       .map(sc => `${sc.id}:${sc.hash}`)
       .sort()
       .join(',')
-    return createHash('sha1').update(`${this.planVersion()}|${scenes}`).digest('hex').slice(0, 12)
+    return createHash('sha1').update(`${this.planVersion()}|${scenes}|${this.musicStamps(this.plan())}`).digest('hex').slice(0, 12)
+  }
+
+  /** The music's and every sound's file as it is now: a new mix saved over one is a new Working Cut. */
+  private musicStamps(plan: Plan): string {
+    return [musicStamp(this.musicFile(plan)), ...(plan.audio ?? []).map(c => musicStamp(absOf(this.folder, c.file)))].join(' ')
   }
 
   /**
@@ -2122,6 +2127,7 @@ export class Production extends EventEmitter {
         if (!kept.afterFor?.includes(batch)) (kept.afterFor ??= []).push(batch)
       } else this.savePass(`After ${batch}`, { when: 'after', batch })
     }
+    if (!this.s.after.length) delete this.s.afterFrom
     // saved here, whoever called: a failed rebuild runs this with no push of its own
     if (changed) this.push()
   }
