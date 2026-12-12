@@ -437,6 +437,10 @@ describe('the person adds what they made elsewhere', () => {
     expect(p.view('', null).needs).toHaveLength(1)
     const out = tmp()
     writeFileSync(join(out, 'gen_0042.mp4'), 'clip')
+    // a file of another kind doesn't fill it
+    writeFileSync(join(out, 'song.mp3'), 'sound')
+    await expect(p.addOwn(join(out, 'song.mp3'), { need: n.id })).rejects.toThrow(/needs a clip/)
+    expect(p.view('', null).needs[0].filled).toBeUndefined()
     const e = await p.addOwn(join(out, 'gen_0042.mp4'), { need: n.id })
     expect(e).toMatchObject({ slot: 'Lantern sky', title: 'Lantern sky', mine: true, approved: true })
     expect(p.view('', null).needs[0]).toMatchObject({ filled: e.id, by: nahida.id, also: [furina.id] })
@@ -492,6 +496,16 @@ describe('the person adds what they made elsewhere', () => {
     utimesSync(f, older, older)
     p.importInbox()
     expect(add).toHaveBeenCalledTimes(2)
+    await new Promise(r => setTimeout(r, 30))
+    // a file another app held for a moment is tried again on the next scan
+    const busy = Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' })
+    const oldest = new Date(Date.now() - 8_000)
+    utimesSync(f, oldest, oldest)
+    add.mockRejectedValue(busy)
+    p.importInbox()
+    await new Promise(r => setTimeout(r, 30))
+    p.importInbox()
+    expect(add).toHaveBeenCalledTimes(4)
   })
 })
 

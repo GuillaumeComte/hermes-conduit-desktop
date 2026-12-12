@@ -150,6 +150,8 @@ function NeedList({ v, needs }: { v: StudioView; needs: Need[] }) {
 function NeedCard({ v, n }: { v: StudioView; n: Need }) {
   const [over, setOver] = useState(false)
   const [copied, setCopied] = useState(false)
+  const copiedFor = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(copiedFor.current), [])
   const [error, setError] = useState('')
   const by = v.agents.find(a => a.id === n.by)?.name ?? t('An agent')
   const give = (files: File[]) => void addOwnFiles(v.id, files, n.id).then(r => setError(r.error ?? ''), (e: Error) => setError(e.message))
@@ -170,7 +172,7 @@ function NeedCard({ v, n }: { v: StudioView; n: Need }) {
           className="ghost"
           onClick={() =>
             void navigator.clipboard.writeText(n.prompt).then(
-              () => (setCopied(true), setTimeout(() => setCopied(false), 1500)),
+              () => (setCopied(true), clearTimeout(copiedFor.current), (copiedFor.current = setTimeout(() => setCopied(false), 1500))),
               () => {}
             )
           }

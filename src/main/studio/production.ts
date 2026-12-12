@@ -64,6 +64,7 @@ import {
   type ShelfItem,
   type Need,
   SHELF_FILE,
+  NEED_FILE,
   MAX_OWN_BYTES,
   type SourceInfo,
   type StudioView,
@@ -2335,9 +2336,10 @@ export class Production extends EventEmitter {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
     if (b.where === 'film') {
-      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest
-      const c = (b.cutKey ? this.cutSeen('working', b.cutKey) : undefined) ?? this.cutById('working')
-      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true })
+      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest; one the window
+      // named that is gone keeps its key, so the before pass is that cut's kept pass or none, never a newer stand-in
+      const c = b.cutKey ? this.cutSeen('working', b.cutKey) : this.cutById('working')
+      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key ?? b.cutKey, film: true })
     } else if (b.where === 'cut') {
       const c = this.cutSeen(b.cut, b.cutKey)
       if (!c?.starts || !c.file) throw new Error('that Cut is not ready')
@@ -2826,9 +2828,12 @@ export class Production extends EventEmitter {
     const st = statSync(file)
     if (!st.isFile()) throw new Error('That is not a file.')
     if (st.size > MAX_OWN_BYTES) throw new Error('That file is too large for the shelf.')
-    if (!relative(this.data, file).startsWith('..')) throw new Error('That file is already Studio’s own.')
+    // (on another drive, relative() is absolute: that file is outside too)
+    const rel = relative(this.data, file)
+    if (!isAbsolute(rel) && !rel.startsWith('..')) throw new Error('That file is already Studio’s own.')
     const need = o.need ? this.needs().find(n => n.id === o.need && !n.filled && !n.dropped) : undefined
     if (o.need && !need) throw new Error('That is no longer needed.')
+    if (need && !NEED_FILE[need.kind].includes(extname(file).slice(1).toLowerCase())) throw new Error(`This needs ${need.kind === 'video' ? 'a clip' : need.kind === 'audio' ? 'a sound' : 'a still'} (${NEED_FILE[need.kind].join(', ')}).`)
     const title = basename(file, extname(file)).replace(/[_-]+/g, ' ').trim() || basename(file)
     const slot = need?.slot ?? o.slot ?? title
     const e = this.publish(this.person, file, { title: need ? slot : title, slot })
@@ -2885,21 +2890,28 @@ export class Production extends EventEmitter {
         later = true
         continue
       }
-      // a file the shelf refused stays put, and isn't tried (or logged) again until it changes
+      // a file the shelf refused, or one added that couldn't be moved out, stays put and isn't tried (or logged) again
+      // until it changes; a file another app held for a moment (an I/O error) is tried on the next scan
       const seen = `${st.size}:${st.mtimeMs}`
       if (this.inboxRefused.get(f) === seen) continue
-      void this.addOwn(f)
-        .then(() => {
-          const done = join(dir, INBOX_DONE)
-          mkdirSync(done, { recursive: true })
-          let to = join(done, name)
-          for (let i = 2; existsSync(to); i++) to = join(done, `${basename(name, extname(name))} ${i}${extname(name)}`)
-          renameSync(f, to)
-        })
-        .catch(e => {
-          this.inboxRefused.set(f, seen)
+      void this.addOwn(f).then(
+        () => {
+          try {
+            const done = join(dir, INBOX_DONE)
+            mkdirSync(done, { recursive: true })
+            let to = join(done, name)
+            for (let i = 2; existsSync(to); i++) to = join(done, `${basename(name, extname(name))} ${i}${extname(name)}`)
+            renameSync(f, to)
+          } catch (e) {
+            this.inboxRefused.set(f, seen)
+            this.log(`added ${name} from the Inbox, but couldn't move it to ${INBOX}/${INBOX_DONE}: ${(e as Error).message}`)
+          }
+        },
+        e => {
+          if (!(e as NodeJS.ErrnoException).code) this.inboxRefused.set(f, seen)
           this.log(`couldn't add ${name} from the Inbox: ${(e as Error).message}`)
-        })
+        }
+      )
     }
     if (later && !this.inboxLater) {
       this.inboxLater = setTimeout(() => ((this.inboxLater = null), !this.closed && this.importInbox()), 2500)
@@ -2929,11 +2941,12 @@ export class Production extends EventEmitter {
     const prompt = str(a.prompt, 4000)
     if (!slot) throw new Error('slot is what it is for, e.g. "Lantern sky"; the file the person gives becomes that slot\'s version')
     if (!prompt) throw new Error('prompt is what to make, as you would prompt a generator, for the person to copy')
-    const kind = a.kind === 'video' || a.kind === 'audio' ? a.kind : a.kind === undefined || a.kind === 'image' ? 'image' : null
+    const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
+    // asking again without a kind keeps the one asked for
+    const kind = a.kind === 'video' || a.kind === 'audio' || a.kind === 'image' ? a.kind : a.kind === undefined ? (open?.kind ?? 'image') : null
     if (!kind) throw new Error('kind is image, video or audio')
     const seconds = typeof a.seconds === 'number' && Number.isFinite(a.seconds) && a.seconds > 0 ? +a.seconds.toFixed(2) : undefined
     const fields = { prompt, kind, ...(str(a.shape, 40) ? { shape: str(a.shape, 40) } : {}), ...(seconds ? { seconds } : {}), ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}) } as const
-    const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
     const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
     // another agent asking for the same slot shares the ask, and hears its answer too
     if (open && open.by !== agentId && !open.also?.includes(agentId)) open.also = [...(open.also ?? []), agentId]
