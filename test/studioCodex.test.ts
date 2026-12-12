@@ -44,7 +44,7 @@ process.stdin.on('data', d => {
       }, Number(process.env.FAKE_TURN_MS || 30))
     }
     else if (m.method === 'turn/steer') {
-      if (m.params.expectedTurnId === active) out({ id: m.id, result: { turnId: active } })
+      if (m.params.expectedTurnId === active && !process.env.FAKE_STEER_FAILS) out({ id: m.id, result: { turnId: active } })
       else out({ id: m.id, error: { message: 'no active turn' } })
     }
   }
@@ -58,7 +58,7 @@ const tmp = () => {
   return d
 }
 
-function setup(turnMs = 30) {
+function setup(turnMs = 30, env: Record<string, string> = {}) {
   const dir = tmp()
   const script = join(dir, 'fake-app-server.cjs')
   writeFileSync(script, FAKE)
@@ -71,7 +71,7 @@ function setup(turnMs = 30) {
   const host = new CodexHost({
     mcp: (pid, key) => ({ command: '/bin/conduit', args: ['bridge.js'], env: { STUDIO_PRODUCTION: pid, STUDIO_SESSION_ID: key } }),
     find: async () => ({ found: { command: process.execPath, prefix: [script], env: {}, version: '0.177.0' }, why: '' }),
-    spawnFn: (cmd, args, opts) => spawn(cmd, args, { ...opts, env: { ...opts.env, FAKE_LOG: log, FAKE_TURN_MS: String(turnMs) }, stdio: 'pipe' })
+    spawnFn: (cmd, args, opts) => spawn(cmd, args, { ...opts, env: { ...opts.env, FAKE_LOG: log, FAKE_TURN_MS: String(turnMs), ...env }, stdio: 'pipe' })
   })
   const sent = () =>
     readFileSync(log, 'utf8')
@@ -161,6 +161,22 @@ describe('Codex started by Studio', () => {
     expect(s.sent().filter(m => m.method === 'turn/start')).toHaveLength(2)
     // another Codex, one the person runs themselves, gets its notes when it checks
     expect(s.host.capabilities({ ...agent, sessionId: 'theirs' }, s.p)).toEqual({ live: false, why: 'it gets changes when it next checks' })
+  })
+
+  it('starts what waited when a turn ends, and is idle only once that turn ends too', async () => {
+    const s = setup(300, { FAKE_STEER_FAILS: '1' })
+    stops.push(() => s.host.stop())
+    await s.host.start(s.p, '')
+    const key = JSON.parse(readFileSync(join(s.p.data, 'codex.json'), 'utf8')).key as string
+    const agent = { id: key, kind: 'codex', name: 'Codex', sessionId: key } as Agent
+    // the steer is refused while the turn runs: the change waits for the next turn
+    expect(await s.host.poke(agent, s.p, 'Changes are waiting: N-1')).toEqual({ ok: true })
+    await until(() => s.sent().filter(m => m.method === 'turn/start').length === 2)
+    // the first turn ended, but a turn started right after it: not idle
+    expect(s.ended).toEqual([])
+    await until(() => s.ended.length > 0)
+    expect(s.ended).toEqual([key])
+    expect(s.host.capabilities(agent, s.p).busy).toBe(false)
   })
 
   it('resumes its thread after Conduit restarts, and starts over when the thread is gone', async () => {
