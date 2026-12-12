@@ -2,7 +2,7 @@
  * The Studio window: the productions the person opened, and one production
  * with its Stage, its Cut and the person's changes beside them.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
@@ -509,8 +509,12 @@ function ApproveCut({ v, shown }: { v: StudioView; shown: CutState | undefined }
 
 export function SceneSetup({ v }: { v: StudioView }) {
   const [url, setUrl] = useState(v.page)
-  // the address an agent sets while this is open shows here too
-  useEffect(() => setUrl(v.page), [v.page])
+  // the address an agent sets while this is open shows here too, unless the person is typing one of their own
+  const synced = useRef(v.page)
+  useEffect(() => {
+    setUrl(u => (u === synced.current ? v.page : u))
+    synced.current = v.page
+  }, [v.page])
   const music = v.plan.music
   // the page is only for scenes made in code: a production of clips has no use for it
   const inCode = !v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render)

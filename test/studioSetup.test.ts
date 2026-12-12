@@ -52,6 +52,10 @@ describe('the scene setup, drawn', () => {
     expect(input()?.value).toBe('http://localhost:5174')
     type(' http://localhost:5174 ')
     expect(save().disabled).toBe(true)
+    // what the person is typing stays when the address changes under it
+    type('http://localhost:30')
+    draw(view('http://localhost:5174/?s=a', [{ id: 'a' }]))
+    expect(input()?.value).toBe('http://localhost:30')
     type('http://localhost:3000 ')
     await act(async () => save().click())
     expect(act$).toHaveBeenCalledWith('p1', { op: 'configure', sceneUrl: 'http://localhost:3000' })
