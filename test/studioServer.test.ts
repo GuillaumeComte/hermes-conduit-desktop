@@ -382,10 +382,11 @@ describe('an agent suggests on the picture, and the person decides', () => {
     const s1 = await p.suggest(claude.id, { text: 'The second take of the opening is warmer', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: true })
     p.trySuggestion(s1.id)
     expect(p.plan().scenes[0].file).toBe('a2.mp4')
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.stale).toBeUndefined()
     // something else changes the plan before Keep: the agent isn't told its change stands
     p.setPlanFrom({ edit: [{ id: 'b', in_s: 0.1 }] }, { files: false, by: 'Eric' })
     expect(() => p.keepSuggestion(s1.id)).toThrow(/plan changed since you tried/)
-    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.state).toBe('trying')
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest).toMatchObject({ state: 'trying', stale: true })
     // Dismiss still decides it: the plan stands as it is, and the agent hears its change may still be there
     await p.dismissSuggestion(s1.id)
     expect(p.plan().scenes.map(x => x.file)).toEqual(['a2.mp4', 'b.mp4'])

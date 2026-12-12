@@ -3089,6 +3089,7 @@ export class Production extends EventEmitter {
   // ---- what the window draws
 
   view(files: string, problem: string | null): StudioView {
+    const version = this.planVersion()
     return {
       id: this.s.id,
       title: this.s.title,
@@ -3101,7 +3102,11 @@ export class Production extends EventEmitter {
       cuts: this.s.cuts,
       passes: this.s.passes,
       // the Room orders threads by their last line: an old note answered just now stays in it
-      notes: [...this.s.notes].sort((a, b) => lastSaid(b) - lastSaid(a)).slice(0, 60),
+      notes: [...this.s.notes]
+        .sort((a, b) => lastSaid(b) - lastSaid(a))
+        .slice(0, 60)
+        // a try the plan moved past: the Room's Undo would no longer put the plan back, so it says so
+        .map(n => (n.suggest?.state === 'trying' && n.suggest.tried !== version ? { ...n, suggest: { ...n.suggest, stale: true } } : n)),
       changes: this.s.changes,
       shelf: this.s.shelf,
       sources: this.sources(),

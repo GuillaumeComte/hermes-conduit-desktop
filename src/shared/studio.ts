@@ -483,6 +483,8 @@ export interface Suggestion {
   decided?: number
   /** dismissed after the plan moved past the try, so its change wasn't taken back out. */
   stayed?: boolean
+  /** in the view only: tried, and the plan has moved on since, so dismissing it leaves the plan as it is. */
+  stale?: boolean
 }
 
 /** When the last line on a note was said: what the Room orders its threads by. */

@@ -66568,5 +66568,20 @@
     "tr": "Denedikten sonra plan değişti, bu yüzden değişikliği planda kalıyor.",
     "zh-Hans": "试用之后计划有了变化，所以它的改动留在计划中。",
     "zh-Hant": "試用之後計畫有了變化，所以它的改動留在計畫中。"
+  },
+  "The plan changed after you tried it, so dismissing it leaves the plan as it is.": {
+    "de": "Der Plan hat sich geändert, nachdem du es probiert hast; Verwerfen lässt den Plan, wie er ist.",
+    "es": "El plan cambió después de que la probaras, así que descartarla deja el plan como está.",
+    "fr": "Le plan a changé après votre essai, donc l’écarter laisse le plan tel quel.",
+    "id": "Rencananya berubah setelah Anda mencobanya, jadi mengabaikannya membiarkan rencana apa adanya.",
+    "it": "Il piano è cambiato dopo che l’hai provata, quindi scartarla lascia il piano com’è.",
+    "ja": "試した後に計画が変わったため、却下しても計画はそのままです。",
+    "ko": "적용해 본 뒤 계획이 바뀌어서, 닫아도 계획은 지금 그대로 남습니다.",
+    "pl": "Plan zmienił się po próbie, więc odrzucenie zostawi plan bez zmian.",
+    "pt-BR": "O plano mudou depois que você testou, então dispensar deixa o plano como está.",
+    "ru": "План изменился после пробы, поэтому отклонение оставит план как есть.",
+    "tr": "Denedikten sonra plan değişti, bu yüzden reddetmek planı olduğu gibi bırakır.",
+    "zh-Hans": "试用之后计划有了变化，所以忽略它会让计划保持现状。",
+    "zh-Hant": "試用之後計畫有了變化，所以忽略它會讓計畫維持現狀。"
   }
 }
