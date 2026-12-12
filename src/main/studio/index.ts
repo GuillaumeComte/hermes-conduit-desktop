@@ -423,6 +423,8 @@ type Act =
   | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
   | { op: 'answer'; note: string; text: string }
+  | { op: 'decline-asset'; id: string; why?: string }
+  | { op: 'confirm-said' }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }
@@ -474,6 +476,10 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.answerCommand(String(a.key), a.allow === true)
     case 'reassign':
       return p.reassign(a.note, a.to)
+    case 'decline-asset':
+      return p.declineAsset(String(a.id), typeof a.why === 'string' ? a.why.slice(0, 2000) : undefined)
+    case 'confirm-said':
+      return p.confirmSaid()
     case 'answer':
       return p.answerNote(String(a.note), String(a.text ?? ''))
     case 'forget-agent': {

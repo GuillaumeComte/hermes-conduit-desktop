@@ -474,7 +474,18 @@ export interface ShelfItem {
   created: number
   file: string
   bytes: number
+  /** the agent that put it there (its id), whom asks and turn-downs about it go to. */
+  agent?: string
+  /** the person turned this version down. */
+  declined?: boolean
+  /** the agent says the person approved it in their chat: shown as such until the person confirms it here. */
+  saidApproved?: boolean
+  /** when the person last approved it or turned it down. */
+  decided?: number
 }
+
+/** Where a version on the shelf stands for the person reviewing it. */
+export const shelfState = (e: ShelfItem): 'approved' | 'said' | 'declined' | 'new' => (e.approved ? 'approved' : e.declined ? 'declined' : e.saidApproved ? 'said' : 'new')
 
 /** The version of a shelf slot that stands for it: the approved one, else the newest. */
 export const slotVersion = (all: ShelfItem[]): ShelfItem | undefined =>
@@ -498,6 +509,8 @@ export interface Agent {
   profile?: string
   joined: number
   lastCall: number
+  /** when it last read the person's decisions on what it put on the shelf. */
+  decisionsRead?: number
   status?: string | null
   /** The agent's plan for the piece of work it's on, in order, as it last said (studio_status). */
   steps?: AgentStep[]
@@ -685,7 +698,12 @@ export function describeAnchor(c: Anchor): string {
         : 'not in the Cut'
     return `${when} of the source ${s.name} (${where}; ${used})${s.scene ? `, for ${s.scene}` : ''}`
   }
-  if (c.asset) return `${c.asset.title} v${c.asset.version} from the shelf`
+  if (c.asset) {
+    // what the person marked on the picture, or the moment of the clip they stopped at
+    const on = c.mark ? `${describeMark(c.mark)} on ` : ''
+    const at = typeof c.t === 'number' ? `${c.t.toFixed(2)} s of ` : ''
+    return `${on}${at}${c.asset.title} v${c.asset.version} from the shelf`
+  }
   if (c.film) return `the whole film (${c.seenIn ?? 'the Cut'})`
   if (c.cutFrames) {
     const [a, b] = c.cutFrames

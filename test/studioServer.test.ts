@@ -963,6 +963,82 @@ describe('the shelf', () => {
     expect(p.publish('Nahida', join(src, 'a.png'), { title: 'Card', slot: 'Closing card' }).unchanged).toBe(true)
     expect(p.shelfItems()).toHaveLength(2)
   })
+
+  it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
+    const { p } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    writeFileSync(join(src, 'b.png'), 'two')
+    const a = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    const b = p.publish('Nahida', join(src, 'b.png'), { title: 'Sea', slot: 'Sea' })
+    expect(p.shelfItems().find(e => e.id === a.id)).toMatchObject({ saidApproved: true, approved: false })
+    // the same file again, now said approved: marked, not a new version
+    expect(p.publish('Nahida', join(src, 'b.png'), { title: 'Sea', slot: 'Sea', saidApproved: true }).unchanged).toBe(true)
+    expect(p.shelfItems().find(e => e.id === b.id)?.saidApproved).toBe(true)
+    expect(p.confirmSaid()).toBe(2)
+    expect(p.shelfItems().every(e => e.approved && !e.saidApproved)).toBe(true)
+    expect(p.confirmSaid()).toBe(0)
+  })
+
+  it('tells the agent that made a version when the person turns it down, and what was decided since it last looked', async () => {
+    const { p, pokes, live } = production()
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    live.set(nahida.id, true)
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    writeFileSync(join(src, 'b.png'), 'two')
+    const a = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', agent: nahida.id })
+    const b = p.publish('Nahida', join(src, 'b.png'), { title: 'Sky', slot: 'Sky', agent: nahida.id })
+    expect(p.makerOf(a)).toBe(nahida.id)
+    await p.declineAsset(a.id, 'too dark')
+    p.approveAsset(b.id)
+    await settle()
+    const note = p.view('', null).notes.find(n => n.asset?.id === a.id)
+    expect(note).toMatchObject({ asset: { id: a.id, version: 1 }, to: nahida.id, text: 'Turned down: too dark' })
+    expect(pokes.some(x => x.agent === nahida.id)).toBe(true)
+    expect(p.shelfItems().find(e => e.id === a.id)).toMatchObject({ declined: true, approved: false })
+    const first = p.openNotes(nahida.id)
+    expect(first.shelf_decisions).toEqual([
+      { slot: 'Sky', version: 2, title: 'Sky', decision: 'approved' },
+      { slot: 'Sky', version: 1, title: 'Sky', decision: 'turned down' }
+    ])
+    expect(p.openNotes(nahida.id).shelf_decisions).toBeUndefined()
+  })
+
+  it.skipIf(!hasFfmpeg)('draws what the person marked on a still, and keeps the frame of a clip where they stopped', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    const src = tmp()
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=320x180', '-frames:v', '1', '-y', join(src, 'still.png')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=30', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, 'clip.mp4')])
+    const still = p.publish('Nahida', join(src, 'still.png'), { title: 'Sky', slot: 'Sky' })
+    const clip = p.publish('Nahida', join(src, 'clip.mp4'), { title: 'Sea', slot: 'Sea' })
+    const over = join(src, 'over.png')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xe0ab47:s=40x40,format=rgba,pad=320:180:100:50:color=black@0', '-frames:v', '1', '-y', over])
+    const mark = { tool: 'region' as const, pts: [[100, 50], [140, 90]], w: 320, h: 180 }
+    const ch = await p.addChange({ where: 'shelf', asset: still.id, kind: 'change', text: 'a moon here', mark, overlay: readFileSync(over).toString('base64') })
+    expect(ch.mark).toEqual(mark)
+    const px = (file: string, x: number, y: number) => [...execFileSync('ffmpeg', ['-v', 'error', '-i', file, '-vf', `crop=1:1:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])]
+    const gold = px(ch.frame!, 120, 70)
+    expect(Math.abs(gold[0] - 0xe0) + Math.abs(gold[1] - 0xab) + Math.abs(gold[2] - 0x47)).toBeLessThan(30)
+    expect(px(ch.frame!, 10, 10).every(c => c < 30)).toBe(true)
+    expect(ch.frame).not.toBe(still.file)
+    const at = await p.addChange({ where: 'shelf', asset: clip.id, kind: 'change', text: 'slower here', t: 1 })
+    expect(at.t).toBe(1)
+    expect(at.frame).toBeTruthy()
+    const blue = px(at.frame!, 10, 10)
+    expect(blue[2]).toBeGreaterThan(150)
+  }, 30_000)
+
+  it('finds the maker by name when it published without an id, and none once it left', async () => {
+    const { p } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    const e = p.publish('Furina', join(src, 'a.png'), { title: 'Card', slot: 'Card' })
+    expect(p.makerOf(e)).toBeNull()
+    const furina = p.join({ kind: 'hermes', name: 'Furina', profile: 'furina' })
+    expect(p.makerOf(e)).toBe(furina.id)
+  })
 })
 
 describe('the MCP server', () => {
@@ -1333,6 +1409,9 @@ describe('the MCP server', () => {
     const pub = await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card' })
     expect(pub.json.version).toBe(1)
     expect((await call('studio_find', { query: 'closing' })).json.assets).toHaveLength(1)
+    // the same file again, said approved in the agent's chat: marked for the person to confirm, never approved
+    expect((await call('studio_publish', { path: 'art/bg.png', title: 'Background', slot: 'Closing card', approved_in_chat: true })).json.unchanged).toBe(true)
+    expect(p.shelfItems()[0]).toMatchObject({ saidApproved: true, approved: false })
     expect((await call('studio_fetch', { slot: 'Closing card', dest: '../../x.png' })).error).toBe(true)
     const got = await call('studio_fetch', { slot: 'Closing card', dest: 'public/card.png' })
     expect(readFileSync(got.json.wrote, 'utf8')).toBe('pixels')
