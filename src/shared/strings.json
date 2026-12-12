@@ -65039,21 +65039,6 @@
     "zh-Hans": "镜头 {n} 延长 {s} 秒",
     "zh-Hant": "鏡頭 {n} 延長 {s} 秒"
   },
-  "Shot {n} {s} s shorter": {
-    "de": "Einstellung {n} {s} s kürzer",
-    "es": "Plano {n} {s} s más corto",
-    "fr": "Plan {n} plus court de {s} s",
-    "id": "Shot {n} {s} d lebih pendek",
-    "it": "Inquadratura {n} più corta di {s} s",
-    "ja": "ショット {n} を {s} 秒短く",
-    "ko": "샷 {n} {s}초 더 짧게",
-    "pl": "Ujęcie {n} krótsze o {s} s",
-    "pt-BR": "Plano {n} {s} s mais curto",
-    "ru": "План {n} короче на {s} с",
-    "tr": "Çekim {n} {s} sn daha kısa",
-    "zh-Hans": "镜头 {n} 缩短 {s} 秒",
-    "zh-Hant": "鏡頭 {n} 縮短 {s} 秒"
-  },
   "What’s different in {a} from {b}": {
     "de": "Was in {a} anders ist als in {b}",
     "es": "Qué cambia en {a} respecto a {b}",
@@ -67213,5 +67198,20 @@
     "tr": "{a} ile {b} arasında ne değişti",
     "zh-Hans": "从 {a} 到 {b} 改了什么",
     "zh-Hant": "從 {a} 到 {b} 改了什麼"
+  },
+  "Shot {n} is {s} s shorter": {
+    "de": "Einstellung {n} ist {s} s kürzer",
+    "es": "El plano {n} dura {s} s menos",
+    "fr": "Le plan {n} est plus court de {s} s",
+    "id": "Shot {n} lebih pendek {s} d",
+    "it": "L’inquadratura {n} è più corta di {s} s",
+    "ja": "ショット {n} が {s} 秒短い",
+    "ko": "샷 {n}이(가) {s}초 더 짧음",
+    "pl": "Ujęcie {n} jest krótsze o {s} s",
+    "pt-BR": "O plano {n} está {s} s mais curto",
+    "ru": "План {n} короче на {s} с",
+    "tr": "Çekim {n} {s} sn daha kısa",
+    "zh-Hans": "镜头 {n} 短了 {s} 秒",
+    "zh-Hant": "鏡頭 {n} 短了 {s} 秒"
   }
 }

@@ -476,7 +476,7 @@ export function Differences({ v, a, b, aName, bName, older, onSeek }: { v: Studi
           : d.kind === 'version'
             ? t('Shot {n}: v{a}, was v{b}', { n: shot(d.scene), a: d.version![1], b: d.version![0] })
             : d.kind === 'longer'
-              ? t('Shot {n} {s} s shorter', { n: shot(d.scene), s: d.seconds! })
+              ? t('Shot {n} is {s} s shorter', { n: shot(d.scene), s: d.seconds! })
               : t('Shot {n} held {s} s longer', { n: shot(d.scene), s: d.seconds! })
       : d.kind === 'added'
       ? t('Shot {n} is new here', { n: shot(d.scene) })
@@ -486,7 +486,7 @@ export function Differences({ v, a, b, aName, bName, older, onSeek }: { v: Studi
           ? t('Shot {n}: v{a}, was v{b}', { n: shot(d.scene), a: d.version![0], b: d.version![1] })
           : d.kind === 'longer'
             ? t('Shot {n} held {s} s longer', { n: shot(d.scene), s: d.seconds! })
-            : t('Shot {n} {s} s shorter', { n: shot(d.scene), s: d.seconds! })
+            : t('Shot {n} is {s} s shorter', { n: shot(d.scene), s: d.seconds! })
   const mmss = (f: number) => `${Math.floor(f / fps / 60)}:${String(Math.floor((f / fps) % 60)).padStart(2, '0')}`
   return (
     <div className="diffs">

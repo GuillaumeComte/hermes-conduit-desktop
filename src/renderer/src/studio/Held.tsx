@@ -217,7 +217,9 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
               style={{ left: `${left * 100}%`, top: `${(place === 'below' ? bottom : top) * 100}%` }}
               title={n.text}
             >
-              <b>{name}</b> {n.text}
+              <span className="sg-words">
+                <b>{name}</b> {n.text}
+              </span>
             </div>
           )
         })}

@@ -150,7 +150,7 @@ describe('the Studio window, drawn', () => {
     const draw = (older: boolean) => act(() => root.render(createElement(Differences, { v, a: before, b: after, aName: 'Before B-1', bName: 'After B-1', older, onSeek: () => {} })))
     draw(true)
     expect(element.textContent).toContain('What changed from Before B-1 to After B-1')
-    expect(element.textContent).toContain('Shot 2 1 s shorter')
+    expect(element.textContent).toContain('Shot 2 is 1 s shorter')
     expect(element.textContent).toContain('Shot 3 is taken out')
     // two cuts with no order between them keep the plain comparison
     draw(false)

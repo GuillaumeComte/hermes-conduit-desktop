@@ -3617,6 +3617,9 @@ button.danger {
   font-size: 12.5px;
   line-height: 1.35;
   pointer-events: auto;
+}
+/* the three lines are clamped inside the padding, so a fourth never shows through it */
+.sg-label .sg-words {
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 3;

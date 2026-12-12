@@ -629,7 +629,7 @@ export function Thread({
             value={text}
             disabled={busy}
             aria-label={t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
-            placeholder={n.status === 'done' ? t('Answer to open it again') : t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
+            placeholder={closed ? t('Answer to open it again') : t('Answer {name}', { name: agent?.name ?? nameOf(n.to) })}
             onChange={e => setText(e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void send())
