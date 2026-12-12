@@ -416,7 +416,10 @@ function SceneSetup({ v }: { v: StudioView }) {
   const [url, setUrl] = useState(v.page)
   const music = v.plan.music
   // the page is only for scenes made in code: a production of clips has no use for it
-  const inCode = !v.plan.scenes.length || v.plan.scenes.some(s => !s.file)
+  const inCode = !v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render)
+  // a blank address or the text null is no page: Studio keeps the one it has
+  const saveable = !!url.trim() && url.trim() !== 'null' && url !== v.page
+  const save = () => saveable && void host().act(v.id, { op: 'configure', sceneUrl: url })
   return (
     <div className="setup">
       <p>{t('A scene is a page your agent serves (a dev server such as Vite), or a video clip: footage or a generated shot. Ask your agent to join Conduit Studio and it sets up the scenes, or add clips yourself.')}</p>
@@ -424,8 +427,8 @@ function SceneSetup({ v }: { v: StudioView }) {
       {inCode ? (
         <div className="row">
           <span className="dim">{t('Scene page address')}</span>
-          <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && void host().act(v.id, { op: 'configure', sceneUrl: url })} />
-          <button className="on" disabled={url === v.page} onClick={() => void host().act(v.id, { op: 'configure', sceneUrl: url })}>
+          <input className="grow" value={url} onChange={e => setUrl(e.target.value)} onKeyDown={e => e.key === 'Enter' && save()} />
+          <button className="on" disabled={!saveable} onClick={save}>
             {t('Save')}
           </button>
         </div>

@@ -312,7 +312,7 @@ export class Production extends EventEmitter {
       // answers to render commands are never read from the folder (a folder from someone else could carry them)
       const { commands: _c, ...kept } = JSON.parse(readFileSync(f, 'utf8')) as State & { commands?: unknown }
       // a page saved as the text "null" (an agent's null sent as a string, before plans refused it) is no page
-      return { ...fresh, ...kept, sceneUrl: pageOf(kept.sceneUrl) ?? fresh.sceneUrl }
+      return { ...fresh, ...kept, sceneUrl: pageAddressOf(kept.sceneUrl) ?? fresh.sceneUrl }
     } catch {
       return fresh
     }
@@ -360,7 +360,7 @@ export class Production extends EventEmitter {
       // a plain number (cut.json before times had rates, or one written by hand) is frames at the Cut's rate
       const time = (v: unknown): RationalTime | undefined => timeOf(v, rate ?? STUDIO_FPS)
       const plan: Plan = {
-        page: pageOf(p.page) ?? null,
+        page: pageAddressOf(p.page) ?? null,
         scenes: Array.isArray(p.scenes)
           ? p.scenes
               .filter(x => x && typeof x.id === 'string')
@@ -1172,7 +1172,7 @@ export class Production extends EventEmitter {
     if (a.page !== undefined && o.files) {
       // null clears it; a client whose older schema only took text sends "null" for that
       if (a.page !== null && typeof a.page !== 'string') throw new Error('page is the scene page’s address, or null for none')
-      plan.page = pageOf(a.page) ?? null
+      plan.page = pageAddressOf(a.page) ?? null
     }
     this.log(`${o.by} changed the Cut's plan`)
     // the music's level and fades, and the sounds under the Cut
@@ -1232,7 +1232,7 @@ export class Production extends EventEmitter {
 
   configure(o: { title?: string; sceneUrl?: string }): void {
     if (o.title) this.s.title = o.title
-    const page = pageOf(o.sceneUrl)
+    const page = pageAddressOf(o.sceneUrl)
     if (page) {
       this.s.sceneUrl = page
       this.s.stage.scene = sceneOf(page) ?? this.s.stage.scene
@@ -2760,7 +2760,7 @@ export class Production extends EventEmitter {
 }
 
 /** A plan's page address: none for null, blank or the text "null" (what a client sends for null when its copy of the tool only takes text). */
-const pageOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() && v.trim() !== 'null' ? v.trim() : undefined)
+const pageAddressOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() && v.trim() !== 'null' ? v.trim() : undefined)
 
 export const sceneOf = (url: string): string | null => {
   try {
