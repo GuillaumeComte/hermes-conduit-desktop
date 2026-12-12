@@ -125,7 +125,7 @@ export interface ClaudeOptions {
   mcpFile: string
   key: string
   sessionId?: string
-  events: { log(line: string): void; changed(): void; session(id: string | null): void }
+  events: { log(line: string): void; changed(): void; session(id: string | null): void; idle?(): void }
   spawnFn?: (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcessWithoutNullStreams
 }
 
@@ -213,6 +213,7 @@ export class ClaudeSession {
         this.o.events.log(`Claude Code didn’t start: ${e.message}`)
         answer({ ok: false, why: e.message })
         this.o.events.changed()
+        this.o.events.idle?.()
       })
       // on close, not exit: by then stdout and stderr are drained, so the turn's last lines (why it failed) are in
       proc.on('close', code => {
@@ -236,6 +237,7 @@ export class ClaudeSession {
         this.o.events.changed()
         // what came in meanwhile goes as one turn
         if (!this.ended && this.queued.length) void this.turn(this.queued.splice(0).join('\n\n'))
+        else this.o.events.idle?.()
       })
       // a child that dies before reading its prompt reports through exit; the pipe's own error mustn't throw
       proc.stdin.on('error', () => {})
@@ -327,7 +329,7 @@ export class ClaudeHost {
       mcpFile,
       key,
       sessionId: saved?.sessionId ?? undefined,
-      events: { log: line => p.log(line), changed: () => p.changed(), session: id => save(p.data, key, id) },
+      events: { log: line => p.log(line), changed: () => p.changed(), session: id => save(p.data, key, id), idle: () => p.turnEnded?.(key) },
       spawnFn: this.deps.spawnFn
     })
     this.sessions.set(p.id, s)

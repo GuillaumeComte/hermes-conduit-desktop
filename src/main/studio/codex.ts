@@ -141,6 +141,8 @@ export interface CodexEvents {
   log(line: string): void
   /** Something changed that the window shows (busy, gone). */
   changed(): void
+  /** Its turn ended and none follows. */
+  idle?(): void
 }
 
 export interface CodexOptions {
@@ -313,6 +315,7 @@ export class CodexSession {
       this.lastMessage = ''
       this.o.events.changed()
       this.flush()
+      if (!this.busy) this.o.events.idle?.()
     } else if (method === 'item/completed') {
       const item = params.item as { type?: string; text?: string } | undefined
       if (item?.type === 'agentMessage' && typeof item.text === 'string') this.lastMessage = item.text
@@ -379,6 +382,8 @@ export interface CodexProduction {
   data: string
   log(line: string): void
   changed(): void
+  /** A turn of the agent Studio runs (by its key) ended with nothing after it: what it said it was doing is over. */
+  turnEnded?(key: string): void
 }
 
 /** The first words a Codex Studio starts gets. */
@@ -428,7 +433,7 @@ export class CodexHost {
       mcp: this.deps.mcp(p.id, key),
       key,
       threadId: saved?.threadId,
-      events: { log: line => p.log(line), changed: () => p.changed() },
+      events: { log: line => p.log(line), changed: () => p.changed(), idle: () => p.turnEnded?.(key) },
       spawnFn: this.deps.spawnFn
     })
     this.sessions.set(p.id, s)
