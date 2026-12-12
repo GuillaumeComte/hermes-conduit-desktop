@@ -552,7 +552,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (!paths) {
         if (!studioWindow) return null
         // one file of the kind asked for fills a need
-        const need = typeof a.need === 'string' ? p.needs().find(n => n.id === a.need) : undefined
+        const need = typeof a.need === 'string' ? p.needs().find(n => n.id === a.need && !n.filled && !n.dropped) : undefined
         const r = await dialog.showOpenDialog(studioWindow, {
           properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
           filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
