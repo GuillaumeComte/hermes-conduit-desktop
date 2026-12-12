@@ -103,7 +103,10 @@ entry to paste into Claude Code, Claude Desktop or another client (no Node
 needed: it runs Conduit's own executable, or on Windows Node when it's
 installed; copy it again after removing or switching that Node). Claude Code sessions hear your
 changes the moment you send them; other clients pick them up on their next
-turn. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
+turn. Studio can also start Claude Code or Codex itself in the production's
+folder (Bring in an agent): Claude Code runs on your own Claude sign-in,
+edits only inside that folder and runs no commands, and both hear your
+changes at once and pick up where they left off after a restart. Renders need FFmpeg on the computer (`winget install Gyan.FFmpeg`,
 `brew install ffmpeg`, or your package manager).
 
 Right-click a chat to archive it; open **Filter > Archived** to search,

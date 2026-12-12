@@ -550,6 +550,9 @@ export const slotVersion = (all: ShelfItem[]): ShelfItem | undefined =>
 
 export type AgentKind = 'claude-code' | 'hermes' | 'mcp' | 'codex'
 
+/** The session id a Claude Code Studio started reports through the bridge starts so. */
+export const STUDIO_CLAUDE = 'studio-claude-'
+
 export interface Agent {
   id: string
   name: string

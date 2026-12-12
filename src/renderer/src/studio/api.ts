@@ -38,6 +38,8 @@ export type Act =
   | { op: 'codex-check' }
   | { op: 'codex-start'; text?: string }
   | { op: 'codex-stop' }
+  | { op: 'claude-check' }
+  | { op: 'claude-start'; text?: string }
 
 export interface StudioHost {
   list(): Promise<ProductionCard[]>

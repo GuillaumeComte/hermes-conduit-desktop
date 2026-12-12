@@ -20,6 +20,7 @@ import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandAnswer, type CommandTrust } from './production'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
+import { ClaudeHost, savedClaude } from './claude'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
@@ -140,7 +141,13 @@ let server: StudioServer | null = null
 let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
 let codex: CodexHost | null = null
-const reach = reachWith(localReach, () => relay, () => codex && { capabilities: a => codex!.capabilities(a, codexProductionOf(a)), poke: (a, text) => codex!.poke(a, codexProductionOf(a), text) })
+let claude: ClaudeHost | null = null
+const reach = reachWith(
+  localReach,
+  () => relay,
+  () => codex && { capabilities: a => codex!.capabilities(a, codexProductionOf(a)), poke: (a, text) => codex!.poke(a, codexProductionOf(a), text) },
+  () => claude && { capabilities: a => claude!.capabilities(a, codexProductionOf(a)), poke: (a, text) => claude!.poke(a, codexProductionOf(a), text) }
+)
 
 function asCodexProduction(p: Production): CodexProduction {
   return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed() }
@@ -149,7 +156,7 @@ function asCodexProduction(p: Production): CodexProduction {
 /** The open production a Codex agent belongs to, by the thread Studio kept for it. */
 function codexProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
   const open = [...productions.values()]
-  const p = open.find(x => !!a.sessionId && savedThread(x.data)?.key === a.sessionId) ?? open.find(x => !!a.id && !!x.agentById(a.id))
+  const p = open.find(x => !!a.sessionId && (savedThread(x.data)?.key === a.sessionId || savedClaude(x.data)?.key === a.sessionId)) ?? open.find(x => !!a.id && !!x.agentById(a.id))
   return p && asCodexProduction(p)
 }
 
@@ -445,6 +452,8 @@ type Act =
   | { op: 'codex-check' }
   | { op: 'codex-start'; text?: string }
   | { op: 'codex-stop' }
+  | { op: 'claude-check' }
+  | { op: 'claude-start'; text?: string }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -499,6 +508,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       // forgetting the Codex Studio started stops it too
       const agent = p.agentById(a.agent)
       if (agent?.kind === 'codex' && agent.sessionId && savedThread(p.data)?.key === agent.sessionId) codex?.stop(p.id)
+      if (agent?.kind === 'claude-code' && agent.sessionId && savedClaude(p.data)?.key === agent.sessionId) claude?.stop(p.id)
       return p.forget(a.agent)
     }
     case 'codex-check':
@@ -506,6 +516,14 @@ async function act(id: string, a: Act): Promise<unknown> {
     case 'codex-start': {
       if (!codex) return { ok: false, why: 'Conduit Studio is off' }
       const r = await codex.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
+      p.changed()
+      return r
+    }
+    case 'claude-check':
+      return claude ? claude.availability() : { ok: false, why: 'Conduit Studio is off' }
+    case 'claude-start': {
+      if (!claude) return { ok: false, why: 'Conduit Studio is off' }
+      const r = await claude.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
       p.changed()
       return r
     }
@@ -601,6 +619,12 @@ export function startStudio(): Promise<void> {
         return { ...entry, env: { ...entry.env, STUDIO_AGENT_KIND: 'codex', STUDIO_AGENT_NAME: 'Codex', STUDIO_SESSION_ID: key } }
       }
     })
+    claude = new ClaudeHost({
+      mcp: (productionId, key) => {
+        const entry = (mcpConfig(productionId) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }).mcpServers['conduit-studio']
+        return { ...entry, env: { ...entry.env, STUDIO_AGENT_KIND: 'claude-code', STUDIO_AGENT_NAME: 'Claude', STUDIO_SESSION_ID: key } }
+      }
+    })
     void findTools()
     probeNode(true)
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
@@ -629,6 +653,8 @@ export async function stopStudio(): Promise<void> {
   relay = null
   codex?.stop()
   codex = null
+  claude?.stop()
+  claude = null
   server?.stop()
   server = null
   rmSync(endpointFile(), { force: true })
@@ -679,6 +705,7 @@ function registerStudioIpc(): void {
     if (!live(e)) return
     // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
     codex?.stop(id)
+    claude?.stop(id)
     productions.get(id)?.close()
     productions.delete(id)
     const all = readRegistry()
