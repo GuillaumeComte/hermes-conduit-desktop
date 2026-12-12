@@ -164,7 +164,8 @@ describe('Codex started by Studio', () => {
   })
 
   it('starts what waited when a turn ends, and is idle only once that turn ends too', async () => {
-    const s = setup(300, { FAKE_STEER_FAILS: '1' })
+    // a long first turn, so the refused steer is surely answered before it ends
+    const s = setup(1200, { FAKE_STEER_FAILS: '1' })
     stops.push(() => s.host.stop())
     await s.host.start(s.p, '')
     const key = JSON.parse(readFileSync(join(s.p.data, 'codex.json'), 'utf8')).key as string

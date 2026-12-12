@@ -140,6 +140,21 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
+  it('asks to answer the agent, not to open it again, under a suggestion still being decided', () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    const now = Date.now()
+    const v = {
+      ...view([]),
+      agents: [{ id: 'a1', name: 'Ana', kind: 'mcp', state: 'idle', live: true, why: '' }],
+      notes: [{ id: 'N-1', where: 'film', film: true, by: 'a1', to: 'a1', text: 'Shorter opening?', created: now - 5000, status: 'done', suggest: { state: 'open' } }]
+    } as unknown as StudioView
+    drawSide(v)
+    // it doesn't fold: it waits for the person
+    expect(element.querySelector('.feed .thread.folded')).toBeNull()
+    expect(element.querySelector('.thread .answer textarea')?.getAttribute('placeholder')).toBe('Answer Ana')
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
   it('says what changed going from a batch’s before to its after, the way the person reads it', async () => {
     const { Differences } = (await import(/* @vite-ignore */ CUT)) as { Differences: (p: Record<string, unknown>) => null }
     const it2 = (id: string, out: number) => ({ id, hash: id, version: 1, in: 0, out, xfadeIn: 0 })
