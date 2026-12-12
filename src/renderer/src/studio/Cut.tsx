@@ -134,8 +134,10 @@ export function Cut({
 
   useEffect(() => {
     if (!focus) return
-    // a cut that has to load first lands on the frame too, not where the last one was
-    goTo.current = Math.max(0, Math.min((cutOf(v, focus.cut)?.frames ?? 1) - 1, focus.frames[0]))
+    // a cut that has to load first lands on the frame too, not where the last one was; a cut that's gone (a pass
+    // trimmed since) arms nothing, so the next cut that loads keeps the person's place
+    const target = cutOf(v, focus.cut)
+    goTo.current = target?.file && target.frames ? Math.max(0, Math.min(target.frames - 1, focus.frames[0])) : null
     setPick(focus.cut)
     const pair = focus.compare ? setTimeout(() => setCmp(focus.compare!), 0) : undefined
     const timer = setTimeout(() => {

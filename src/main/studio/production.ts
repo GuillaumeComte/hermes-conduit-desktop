@@ -2059,10 +2059,12 @@ export class Production extends EventEmitter {
   private passBefore(batch: string, seenKey: string | undefined): void {
     const w = seenKey ? this.cutSeen('working', seenKey) : this.s.cuts.working
     ;(this.s.after ??= []).push(batch)
-    if (!w?.key) return
-    const last = [...this.s.passes].reverse().find(x => x.key === w.key)
+    // a cut gone from memory may still be kept as a pass: that exact cut, never a newer stand-in
+    const key = w?.key ?? (seenKey && this.s.passes.some(x => x.key === seenKey) ? seenKey : undefined)
+    if (!key) return
+    const last = [...this.s.passes].reverse().find(x => x.key === key)
     if (last) (last.beforeFor ??= []).push(batch)
-    else this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
+    else if (w) this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
   }
 
   /**
@@ -2072,18 +2074,23 @@ export class Production extends EventEmitter {
   private passAfter(): void {
     if (!this.s.after?.length || this.job || this.queue.length || this.building.working?.run) return
     const w = this.s.cuts.working
+    let changed = false
     for (const batch of [...this.s.after]) {
       const notes = this.s.notes.filter(n => n.batch === batch)
       if (notes.some(n => n.status !== 'done')) continue
       this.s.after = this.s.after.filter(x => x !== batch)
+      changed = true
       if (!w?.key) continue
       // the agent changed nothing on the picture: no after
       if (beforePassOf(this.s.passes, batch)?.key === w.key) continue
       // a cut already kept (another batch closed on it too) is this batch's after as well
       const kept = [...this.s.passes].reverse().find(x => x.key === w.key)
-      if (kept) (kept.afterFor ??= []).push(batch)
-      else this.savePass(`After ${batch}`, { when: 'after', batch })
+      if (kept) {
+        if (!kept.afterFor?.includes(batch)) (kept.afterFor ??= []).push(batch)
+      } else this.savePass(`After ${batch}`, { when: 'after', batch })
     }
+    // saved here, whoever called: a failed rebuild runs this with no push of its own
+    if (changed) this.push()
   }
 
   async peaksOf(cutId: string): Promise<number[]> {
@@ -2318,7 +2325,8 @@ export class Production extends EventEmitter {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
     if (b.where === 'film') {
-      const c = this.cutById('working')
+      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest
+      const c = (b.cutKey ? this.cutSeen('working', b.cutKey) : undefined) ?? this.cutById('working')
       Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true })
     } else if (b.where === 'cut') {
       const c = this.cutSeen(b.cut, b.cutKey)

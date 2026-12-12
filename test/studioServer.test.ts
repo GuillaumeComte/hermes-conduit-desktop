@@ -680,6 +680,11 @@ describe('clip scenes', () => {
     expect(passAfter(p.view('', null).passes, 'B-2')?.key).toBe(k5)
     expect(passAfter(p.view('', null).passes, 'B-3')?.key).toBe(k5)
     expect(p.view('', null).passes.filter(x => x.key === k5)).toHaveLength(1)
+    // a Talk note sent now while a newer cut waits behind the one on screen: the one on screen is the before
+    const k6 = await plan(['a'])
+    await p.addChange({ where: 'film', kind: 'change', text: 'Back to the test card?', now: true, to: a.id, cutKey: k5 })
+    expect(passBefore(p.view('', null).passes, 'B-4')?.key).toBe(k5)
+    expect(k6).not.toBe(k5)
   }, 90_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
