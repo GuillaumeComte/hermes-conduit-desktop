@@ -6,7 +6,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ShelfItem, StudioView } from '../src/shared/studio'
+import type { Need, ShelfItem, StudioView } from '../src/shared/studio'
 
 let root: Root
 let element: HTMLElement
@@ -118,5 +118,32 @@ describe('the Shelf, drawn', () => {
     })
     await act(async () => button('Turn it down').click())
     expect(act$).toHaveBeenCalledWith('p1', { op: 'decline-asset', id: 'sky2', why: 'Too dark' })
+  })
+
+  it('asks for what an agent needs made elsewhere, with its prompt, and shows the person’s own as theirs', async () => {
+    const need: Need = { id: 'W-1', slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns', kind: 'video', seconds: 4, shape: '16:9', by: 'a1', created: 1 }
+    draw({ ...view([item({ id: 'mine', slot: 'Storyboard', version: 1, approved: true, mine: true, by: 'Eric', agent: undefined })]), needs: [need, { ...need, id: 'W-0', slot: 'Old', filled: 'x' }] } as StudioView)
+    const needs = [...element.querySelectorAll('.need')]
+    expect(needs).toHaveLength(1)
+    expect(needs[0].textContent).toContain('A night sky full of paper lanterns')
+    expect(needs[0].textContent).toContain('A clip · 16:9 · 4 s · for Nahida')
+    await act(async () => button('Not needed', needs[0] as HTMLElement).click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'drop-need', id: 'W-1' })
+    await act(async () => button('Add the file…', needs[0] as HTMLElement).click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'add-own', need: 'W-1' })
+    expect(cards()).toEqual([['Storyboard', 'Yours']])
+    act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
+    expect(element.querySelector('.review-bar .title')?.textContent).toContain('By you')
+    // nobody to ask for changes on the person's own
+    expect([...element.querySelectorAll('.review-actions button')].map(b => b.textContent)).not.toContain('Ask for changes')
+    act(() => button('Use in the film…').click())
+    const [as, shot] = [...element.querySelectorAll<HTMLSelectElement>('.use-it select')]
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(shot, '2')
+      shot.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(as.value).toBe('take')
+    await act(async () => button('Add to Your changes').click())
+    expect(act$).toHaveBeenCalledWith('p1', { op: 'change', where: 'shelf', asset: 'mine', text: 'Use this as another take of shot 2' })
   })
 })

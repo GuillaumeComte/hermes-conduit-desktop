@@ -10,7 +10,7 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, join, resolve } from 'node:path'
+import { basename, delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
 import { shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
@@ -435,6 +435,10 @@ type Act =
   | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'add-clips' }
+  | { op: 'add-own'; paths?: string[]; need?: string }
+  | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
+  | { op: 'inbox' }
+  | { op: 'drop-need'; id: string }
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
@@ -524,6 +528,35 @@ async function act(id: string, a: Act): Promise<unknown> {
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile', 'multiSelections'], filters: [{ name: t('Video clips'), extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] }] })
       return r.canceled ? null : p.addClips(r.filePaths)
     }
+    case 'add-own': {
+      // the person's own files: dropped on the window (their paths come from the drop) or picked here
+      let paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === 'string') : null
+      if (!paths) {
+        if (!studioWindow) return null
+        const r = await dialog.showOpenDialog(studioWindow, { properties: ['openFile', 'multiSelections'], filters: [{ name: t('Stills, clips and sounds'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
+        if (r.canceled) return null
+        paths = r.filePaths
+      }
+      const added: string[] = []
+      const failed: string[] = []
+      for (const f of paths.slice(0, 50)) {
+        try {
+          added.push((await p.addOwn(f, { need: typeof a.need === 'string' ? a.need : undefined })).id)
+        } catch (e) {
+          failed.push(`${basename(f)}: ${(e as Error).message}`)
+        }
+        // one file fills a need
+        if (a.need) break
+      }
+      if (!added.length && failed.length) throw new Error(failed.join('\n'))
+      return { added, ...(failed.length ? { failed } : {}) }
+    }
+    case 'add-own-bytes':
+      return { added: [(await p.addOwnBytes(String(a.name), a.bytes, { need: typeof a.need === 'string' ? a.need : undefined })).id] }
+    case 'inbox':
+      return shell.openPath(p.inbox())
+    case 'drop-need':
+      return p.dropNeed(String(a.id))
     case 'music': {
       if (!studioWindow) return null
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })

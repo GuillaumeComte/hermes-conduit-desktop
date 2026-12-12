@@ -90,8 +90,13 @@ dips a scene and lays pictures over it itself, so agents change numbers in
 the plan rather than make a clip again, and it mixes sounds under the Cut
 with the music. Changes gather in **Your changes** and go to the agent together, as
 one set it works out as a whole, or one at a time with Send now. Agents put
-finished pictures, clips and sounds on the production's **shelf**, and a
-newer version never replaces one you approved.
+finished pictures, clips and sounds on the production's **shelf**, where you
+review them, approve them, ask for changes or turn them down, and a newer
+version never replaces one you approved. What you make elsewhere goes there
+too: drop or paste it anywhere in Studio, use Add your own… on the shelf, or
+put it in the production's Inbox folder. When an agent needs something it
+can't make, it leaves a needed slot with the prompt to copy; drop your file
+on it and the agent is told.
 
 Any agent that speaks MCP joins: Studio's home screen copies an MCP server
 entry to paste into Claude Code, Claude Desktop or another client (no Node

@@ -28,6 +28,10 @@ export type Act =
   | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'add-clips' }
+  | { op: 'add-own'; paths?: string[]; need?: string }
+  | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
+  | { op: 'inbox' }
+  | { op: 'drop-need'; id: string }
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
@@ -44,6 +48,8 @@ export interface StudioHost {
   forget(id: string): Promise<void>
   view(id: string): Promise<StudioView | null>
   act(id: string, a: Act): Promise<{ ok?: unknown; error?: string }>
+  /** Where a file dropped on the window is on disk ('' when it isn't a file there). */
+  pathOf?(f: File): string
   mcpConfig(): Promise<string | null>
   language(): Promise<string>
   /** Settings in Conduit's main window, on the switch that turns Studio off. */

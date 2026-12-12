@@ -393,6 +393,72 @@ describe('an agent suggests on the picture, and the person decides', () => {
   })
 })
 
+describe('the person adds what they made elsewhere', () => {
+  it('puts a dropped file on the shelf as theirs, approved, and refuses what isn’t a still, clip or sound', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const out = tmp()
+    writeFileSync(join(out, 'lantern_sky-final.png'), 'png')
+    writeFileSync(join(out, 'notes.txt'), 'x')
+    const e = await p.addOwn(join(out, 'lantern_sky-final.png'))
+    expect(e).toMatchObject({ slot: 'lantern sky final', title: 'lantern sky final', by: 'Eric', mine: true, approved: true, version: 1 })
+    // copied into the production: the file elsewhere can go
+    expect(e.file.startsWith(join(folder, '.conduit-studio'))).toBe(true)
+    rmSync(join(out, 'lantern_sky-final.png'))
+    expect(existsSync(e.file)).toBe(true)
+    await expect(p.addOwn(join(out, 'notes.txt'))).rejects.toThrow(/stills, clips and sounds/)
+    await expect(p.addOwn(e.file)).rejects.toThrow(/already Studio/)
+    // a pasted picture is written, added and the scratch copy removed
+    const pasted = await p.addOwnBytes('image.png', new Uint8Array([1, 2, 3]))
+    expect(pasted).toMatchObject({ mine: true, approved: true, kind: 'png', bytes: 3 })
+  })
+
+  it('fills what an agent needs with the person’s file, and tells the agent at once and in its notes', async () => {
+    const folder = tmp()
+    const { p, pokes } = production(folder)
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    expect(() => p.need(nahida.id, { slot: 'Lantern sky' })).toThrow(/prompt/)
+    expect(() => p.need(nahida.id, { slot: 'Lantern sky', prompt: 'x', kind: 'gif' })).toThrow(/kind/)
+    const n = p.need(nahida.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns, warm, soft focus', shape: '16:9' })
+    // asking again for the slot updates the open ask
+    const again = p.need(nahida.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns, drifting up', kind: 'video', seconds: 4 })
+    expect(again.id).toBe(n.id)
+    expect(p.view('', null).needs).toEqual([expect.objectContaining({ slot: 'Lantern sky', kind: 'video', seconds: 4, prompt: 'A night sky full of paper lanterns, drifting up', by: nahida.id })])
+    expect(again.shape).toBeUndefined()
+    const out = tmp()
+    writeFileSync(join(out, 'gen_0042.mp4'), 'clip')
+    const e = await p.addOwn(join(out, 'gen_0042.mp4'), { need: n.id })
+    expect(e).toMatchObject({ slot: 'Lantern sky', title: 'Lantern sky', mine: true, approved: true })
+    expect(p.view('', null).needs[0]).toMatchObject({ filled: e.id })
+    expect(pokes.at(-1)).toMatchObject({ agent: nahida.id })
+    expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'Lantern sky', answer: 'Eric gave it: shelf version 1, approved' }])
+    expect(p.openNotes(nahida.id).needs_answered).toBeUndefined()
+    await expect(p.addOwn(join(out, 'gen_0042.mp4'), { need: n.id })).rejects.toThrow(/no longer needed/)
+    // one the person says isn't needed is answered so
+    const card = p.need(nahida.id, { slot: 'End card', prompt: 'Conduit logo on black' })
+    p.dropNeed(card.id)
+    expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'End card', answer: 'not needed' }])
+  })
+
+  it('adds what lands in the Inbox folder once it stops changing, and moves it to Added', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const inbox = p.inbox()
+    writeFileSync(join(inbox, 'storyboard 3.jpg'), 'jpg')
+    writeFileSync(join(inbox, 'readme.txt'), 'x')
+    const old = new Date(Date.now() - 10_000)
+    utimesSync(join(inbox, 'storyboard 3.jpg'), old, old)
+    p.importInbox()
+    for (let i = 0; i < 50 && !existsSync(join(inbox, 'Added', 'storyboard 3.jpg')); i++) await new Promise(r => setTimeout(r, 20))
+    expect(p.view('', null).shelf).toEqual([expect.objectContaining({ title: 'storyboard 3', mine: true })])
+    expect(readdirSync(inbox).sort()).toEqual(['Added', 'readme.txt'])
+    // its clips aren't footage of the film
+    writeFileSync(join(inbox, 'take.mp4'), 'x')
+    p.rescan()
+    expect(p.view('', null).sources.map(s => s.file)).not.toContain('Inbox/take.mp4')
+  })
+})
+
 describe('clip scenes', () => {
   it('adds clips in order with ids from their names, and music', () => {
     const folder = tmp()

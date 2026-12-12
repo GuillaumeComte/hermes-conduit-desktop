@@ -193,6 +193,23 @@ export const STUDIO_TOOLS = [
       required: ['path', 'title']
     }
   },
+  {
+    name: 'studio_need',
+    description:
+      "Ask the person for an asset you can't make yourself (a still, a shot, a sound) that they will make elsewhere: give the slot it fills and the prompt you would give a generator. Studio shows it on the shelf as needed, with the prompt to copy; the file they drop on it becomes that slot's version, approved, and you're told at once (and in studio_notes, needs_answered). Asking again for the same slot updates the ask.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slot: { type: 'string', description: 'what it is for, e.g. "Lantern sky"; the plan names it by this slot once it is given' },
+        prompt: { type: 'string', description: 'what to make, as you would prompt an image, video or music generator' },
+        kind: { type: 'string', enum: ['image', 'video', 'audio'] },
+        shape: { type: 'string', description: 'its shape or size, e.g. 16:9 or 1920x1080' },
+        seconds: { type: 'number', description: 'for a clip or a sound, how long' },
+        note: { type: 'string', description: 'anything else they should know, in a line' }
+      },
+      required: ['slot', 'prompt']
+    }
+  },
   { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
   {
     name: 'studio_fetch',
@@ -692,6 +709,11 @@ export class StudioServer {
         const by = p.touch(agent)?.name ?? 'an agent'
         const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true })
         return { id: e.id, slot: e.slot, title: e.title, version: e.version, unchanged: e.unchanged ?? false, approved: e.approved }
+      }
+      case 'studio_need': {
+        p.touch(agent)
+        const n = p.need(agent, a)
+        return { ok: true, slot: n.slot, waiting: 'the person makes it elsewhere and drops it on that slot in Studio; you are told when they do' }
       }
       case 'studio_find': {
         const q = (str('query') ?? '').toLowerCase()

@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
+import { useOwnFiles } from './own'
 import { host } from './api'
 import { Board } from './Board'
 import { Cut, type CutFocus } from './Cut'
@@ -228,6 +229,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
   const [shelfFocus, setShelfFocus] = useState<{ seq: number; id: string } | null>(null)
   const openShelf = (id: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id }))
+  // files made elsewhere, dropped anywhere or pasted: on the shelf as the person's, shown there
+  const own = useOwnFiles(id, ids => openShelf(ids[0]))
   const [to, setTo] = useState<string | undefined>()
   const [agents, setAgents] = useState(false)
   const [activity, setActivity] = useState(false)
@@ -444,6 +447,20 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
       {activity ? <ActivitySheet log={v.log} onClose={() => setActivity(false)} /> : null}
+      {own.dragging ? (
+        <div className="drop-over" aria-hidden="true">
+          <div>
+            <Ic n="shelf" s={28} />
+            <b>{t('Drop to put it on the shelf')}</b>
+            <span className="dim">{t('Stills, clips and sounds you made elsewhere. They stay yours, approved.')}</span>
+          </div>
+        </div>
+      ) : null}
+      {own.said ? (
+        <div className="drop-said" role="status">
+          {own.said}
+        </div>
+      ) : null}
     </div>
   )
 }
