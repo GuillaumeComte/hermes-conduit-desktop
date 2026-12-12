@@ -39,6 +39,8 @@ import {
   AUTO_PASSES,
   SUGGEST_PLAN_KEYS,
   type FrameMark,
+  lastSaid,
+  passBefore as beforePassOf,
   type Anchor,
   type Beat,
   type Change,
@@ -2031,8 +2033,8 @@ export class Production extends EventEmitter {
     return n
   }
 
-  savePass(name: string, auto?: { when: 'before' | 'after'; batch: string }): Pass | null {
-    const w = this.s.cuts.working
+  savePass(name: string, auto?: { when: 'before' | 'after'; batch: string }, cut?: CutState): Pass | null {
+    const w = cut ?? this.s.cuts.working
     if (!w?.items?.length || !w.key) return null
     const id = `P-${++this.s.seq.pass}`
     const p: Pass = { ...w, id, name: name || `Pass ${this.s.seq.pass}`, at: this.now(), ...(auto ? { auto: auto.when, batch: auto.batch } : {}) }
@@ -2048,14 +2050,18 @@ export class Production extends EventEmitter {
     return p
   }
 
-  /** The cut being watched when a batch goes out, kept to compare with what comes back (once per cut: two batches sent on one cut share it). */
-  private passBefore(batch: string): void {
-    const w = this.s.cuts.working
+  /**
+   * The cut the person was watching when a batch went out (the one its changes were made on, which a newer Working
+   * Cut may have replaced since), kept to compare with what comes back; once per cut: two batches sent on one cut
+   * share it. One no longer kept is never stood in for by the newest.
+   */
+  private passBefore(batch: string, seenKey: string | undefined): void {
+    const w = seenKey ? this.cutSeen('working', seenKey) : this.s.cuts.working
+    ;(this.s.after ??= []).push(batch)
     if (!w?.key) return
     const last = [...this.s.passes].reverse().find(x => x.key === w.key)
     if (last) (last.beforeFor ??= []).push(batch)
-    else this.savePass(`Before ${batch}`, { when: 'before', batch })
-    ;(this.s.after ??= []).push(batch)
+    else this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
   }
 
   /**
@@ -2069,8 +2075,13 @@ export class Production extends EventEmitter {
       const notes = this.s.notes.filter(n => n.batch === batch)
       if (notes.some(n => n.status !== 'done')) continue
       this.s.after = this.s.after.filter(x => x !== batch)
-      if (!w?.key || this.s.passes.some(x => x.key === w.key)) continue
-      this.savePass(`After ${batch}`, { when: 'after', batch })
+      if (!w?.key) continue
+      // the agent changed nothing on the picture: no after
+      if (beforePassOf(this.s.passes, batch)?.key === w.key) continue
+      // a cut already kept (another batch closed on it too) is this batch's after as well
+      const kept = [...this.s.passes].reverse().find(x => x.key === w.key)
+      if (kept) (kept.afterFor ??= []).push(batch)
+      else this.savePass(`After ${batch}`, { when: 'after', batch })
     }
   }
 
@@ -2097,13 +2108,13 @@ export class Production extends EventEmitter {
   }
 
   /** A shelf picture, or a clip's frame at `t` seconds, kept in the production with what the person drew laid over it. */
-  private async assetFrame(e: ShelfItem, t: number | undefined, tag: string, overlay?: string): Promise<string | null> {
+  private async assetFrame(e: ShelfItem, t: number | undefined, tag: string, overlay?: string, size?: { w: number; h: number }): Promise<string | null> {
     const tools = this.deps.tools()
     if (!tools) return null
     const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
     try {
       if (t !== undefined) {
-        const [buf] = await clipFrames(tools, e.file, [t], { size: this.s.stage })
+        const [buf] = await clipFrames(tools, e.file, [t], { size: size ?? this.s.stage })
         if (!buf) return null
         writeFileSync(tmp, buf)
       } else copyFileSync(e.file, tmp)
@@ -2400,7 +2411,8 @@ export class Production extends EventEmitter {
         ...(mark ? { mark } : {})
       })
       // what the person marked on the picture, or the frame of a clip they stopped at, drawn as they saw it
-      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, at, ch.id, mark ? b.overlay : undefined).catch(() => null)) ?? ch.frame
+      // a clip's frame is taken at the size the person marked it at (its own), so the drawing lands where they drew it
+      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, at, ch.id, mark ? b.overlay : undefined, mark ? { w: mark.w, h: mark.h } : undefined).catch(() => null)) ?? ch.frame
     } else {
       const sc = this.s.stage.scene ?? undefined
       const [buf] = await this.shots(sc, [b.t ?? 0], { box: b.box })
@@ -2456,7 +2468,8 @@ export class Production extends EventEmitter {
       notes.push(n)
     }
     this.log(`${batch} sent: ${notes.length} change${notes.length > 1 ? 's' : ''}`)
-    this.passBefore(batch)
+    // the cut those changes were made on, as the window showed it
+    this.passBefore(batch, notes.find(n => n.cut === 'working' && n.cutKey)?.cutKey)
     await this.deliver(notes)
     this.push()
     return batch
@@ -2474,7 +2487,7 @@ export class Production extends EventEmitter {
     const text =
       answer !== undefined
         ? `Conduit Studio: ${this.person} answered on ${n.id} in "${this.s.title}": "${answer.slice(0, 200)}". Call ${notes} to read the whole thread with its frame, then answer with ${reply} or make the change and close it with ${ack}.${this.stillOpen(a.id, ns)}`
-        : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
+        : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch ?? n.id}): ${ns
             .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
             .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.${this.stillOpen(a.id, ns)}`
     if (caps.live) {
@@ -2482,7 +2495,7 @@ export class Production extends EventEmitter {
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
-    this.log(`${n.batch} to ${a.name}: ${n.delivery}`)
+    this.log(`${n.batch ?? n.id} to ${a.name}: ${n.delivery}`)
   }
 
   /** Notes sent to this agent earlier and never closed (a poke that didn't reach it, say): named too, so none is left open. */
@@ -2523,7 +2536,11 @@ export class Production extends EventEmitter {
     const line = text.trim().slice(0, MAX_SAID)
     if (!n || !line) return null
     ;(n.thread ??= []).push({ by: 'you', text: line, t: this.now() })
-    if (n.status === 'done') Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
+    if (n.status === 'done') {
+      Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
+      // its batch gets a new after once the agent closes it again
+      if (n.batch && !this.s.after?.includes(n.batch)) (this.s.after ??= []).push(n.batch)
+    }
     this.log(`you answered on ${n.id}`)
     await this.deliver([n], line)
     this.push()
@@ -2683,7 +2700,8 @@ export class Production extends EventEmitter {
   approveAsset(id: string): void {
     const e = this.s.shelf.find(x => x.id === id)
     if (!e) return
-    for (const x of this.s.shelf) if (x.slot === e.slot) x.approved = false
+    // one approved version a slot: what an agent said about another one no longer stands either
+    for (const x of this.s.shelf) if (x.slot === e.slot) Object.assign(x, { approved: false, saidApproved: false })
     Object.assign(e, { approved: true, declined: false, saidApproved: false, decided: this.now() })
     this.log(`approved ${e.title} v${e.version}`)
     this.push()
@@ -2691,9 +2709,11 @@ export class Production extends EventEmitter {
 
   /** Every version an agent said was approved in its chat, approved here at once: the person confirms what they already said. */
   confirmSaid(): number {
-    const said = this.s.shelf.filter(e => e.saidApproved && !e.approved && !e.declined)
-    for (const e of said) this.approveAsset(e.id)
-    return said.length
+    // a slot has one approved version: the newest one said approved
+    const said = new Map<string, ShelfItem>()
+    for (const e of this.s.shelf) if (e.saidApproved && !e.approved && !e.declined && (said.get(e.slot)?.version ?? 0) < e.version) said.set(e.slot, e)
+    for (const e of said.values()) this.approveAsset(e.id)
+    return said.size
   }
 
   /**
@@ -2912,7 +2932,8 @@ export class Production extends EventEmitter {
     const pins = this.pins()
     // what the person decided about this agent's shelf versions since it last looked
     const a = this.s.agents[agentId]
-    const decided = this.s.shelf.filter(e => (e.agent ? e.agent === agentId : e.by === a?.name) && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
+    // (by the maker as makerOf finds it: an agent that joined again under a new id still hears of its versions)
+    const decided = this.s.shelf.filter(e => this.makerOf(e) === agentId && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
     // and about its suggestions
     const suggested = this.s.notes.filter(n => n.by === agentId && n.suggest && (n.suggest.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
@@ -3047,7 +3068,8 @@ export class Production extends EventEmitter {
       plan: this.plan(),
       cuts: this.s.cuts,
       passes: this.s.passes,
-      notes: this.s.notes.slice(0, 60),
+      // the Room orders threads by their last line: an old note answered just now stays in it
+      notes: [...this.s.notes].sort((a, b) => lastSaid(b) - lastSaid(a)).slice(0, 60),
       changes: this.s.changes,
       shelf: this.s.shelf,
       sources: this.sources(),

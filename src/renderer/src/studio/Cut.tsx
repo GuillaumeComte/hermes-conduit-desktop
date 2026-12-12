@@ -137,7 +137,7 @@ export function Cut({
     // a cut that has to load first lands on the frame too, not where the last one was
     goTo.current = Math.max(0, Math.min((cutOf(v, focus.cut)?.frames ?? 1) - 1, focus.frames[0]))
     setPick(focus.cut)
-    if (focus.compare) setTimeout(() => setCmp(focus.compare!), 0)
+    const pair = focus.compare ? setTimeout(() => setCmp(focus.compare!), 0) : undefined
     const timer = setTimeout(() => {
       a.current?.pause()
       // clamp to the cut being jumped to: this render's total is the one shown before
@@ -149,7 +149,7 @@ export function Cut({
       setFrame(f)
       setRng(focus.frames[1] > focus.frames[0] ? { a: focus.frames[0], b: focus.frames[1], track: focus.track } : null)
     }, 50)
-    return () => clearTimeout(timer)
+    return () => (clearTimeout(timer), clearTimeout(pair))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus])
 

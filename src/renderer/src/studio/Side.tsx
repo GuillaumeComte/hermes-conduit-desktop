@@ -6,7 +6,7 @@
  * what happened.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { STUDIO_FPS, lastSaid, onWork, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, lastSaid, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -485,8 +485,9 @@ export function Thread({
   n: Note
   live: StudioView['agents']
   nameOf: (id: string | null) => string
-  onJump: (ch: Anchor) => void
-  onCompare: (before: string, after: string, frames: [number, number]) => void
+  /** where a note points and its before and after; the shelf's review leaves them out (it is already there). */
+  onJump?: (ch: Anchor) => void
+  onCompare?: (before: string, after: string, frames: [number, number]) => void
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -528,7 +529,7 @@ export function Thread({
   const movable = open && others.length > 0
   // the cuts Studio kept around this note's batch: what it was sent on, and what came back
   const before = n.batch ? passBefore(v.passes, n.batch) : undefined
-  const after = n.batch ? v.passes.find(p => p.auto === 'after' && p.batch === n.batch) : undefined
+  const after = n.batch ? passAfter(v.passes, n.batch) : undefined
   return (
     <div className={'thread' + (n.by ? ' theirs' : '') + (sg ? ' suggestion' : '')}>
       <div className={'said' + (n.by ? '' : ' mine')}>
@@ -541,7 +542,7 @@ export function Thread({
           </div>
           <div className="text">{n.text}</div>
           {frame ? (
-            <button className="sg-frame" title={t('Go there')} onClick={() => onJump(n)}>
+            <button className="sg-frame" title={t('Go there')} disabled={!onJump} onClick={() => onJump?.(n)}>
               <img src={frame} alt="" loading="lazy" />
               {n.mark ? (
                 <svg viewBox={`0 0 ${n.mark.w} ${n.mark.h}`} preserveAspectRatio="none" aria-hidden="true">
@@ -550,10 +551,18 @@ export function Thread({
               ) : null}
             </button>
           ) : null}
-          <button className="anchor" title={t('Go there')} onClick={() => onJump(n)}>
-            <Ic n="pin" s={11} />
-            {where(v, n)}
-          </button>
+          {n.film || !onJump ? (
+            // the whole film is nowhere to go
+            <span className="anchor flat">
+              <Ic n="pin" s={11} />
+              {where(v, n)}
+            </span>
+          ) : (
+            <button className="anchor" title={t('Go there')} onClick={() => onJump(n)}>
+              <Ic n="pin" s={11} />
+              {where(v, n)}
+            </button>
+          )}
         </div>
       </div>
       {(n.thread ?? []).map((x, i) => (
@@ -568,7 +577,7 @@ export function Thread({
           </div>
         </div>
       ))}
-      {before && after ? (
+      {before && after && onCompare ? (
         <button className="ghost compare-ba" onClick={() => onCompare(before.id, after.id, (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
           <Ic n="compare" s={13} />
           {t('Compare before and after')}
@@ -577,7 +586,7 @@ export function Thread({
       {sg?.state === 'trying' ? <div className="dim small sg-note">{t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}</div> : null}
       {deciding ? (
         <div className="row sg-actions">
-          {sg.state === 'trying' && sgBefore ? (
+          {sg.state === 'trying' && sgBefore && onCompare ? (
             <button className="ghost" onClick={() => onCompare(sgBefore.id, 'working', (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
               <Ic n="compare" s={13} />
               {t('Compare before and after')}
@@ -607,7 +616,13 @@ export function Thread({
       {movable ? (
         <label className="row move dim small">
           <span>{t('Move to')}</span>
-          <select value="" onChange={e => e.target.value && void host().act(v.id, { op: 'reassign', note: n.id, to: e.target.value })}>
+          <select
+            value=""
+            onChange={e => {
+              const to = e.target.value
+              if (to) void host().act(v.id, { op: 'reassign', note: n.id, to }).then(r => setError(r.error ?? ''))
+            }}
+          >
             <option value="" disabled>
               {agent?.name ?? t('pick an agent')}
             </option>

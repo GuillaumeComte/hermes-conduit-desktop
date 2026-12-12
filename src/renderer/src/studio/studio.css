@@ -3700,4 +3700,10 @@ button.on.blue {
 }
 button.ghost.blue {
   color: var(--aura);
+.said .anchor.flat {
+  cursor: default;
+}
+/* a paused clip keeps its controls while it is being marked */
+.review .marks.on-video {
+  bottom: 44px;
 }

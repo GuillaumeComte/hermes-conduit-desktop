@@ -14,7 +14,7 @@ import { Thread } from './Side'
 
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
-const VIDEO = /^(mp4|mov|webm|m4v)$/
+const VIDEO = /^(mp4|mov|webm|m4v|mkv|avi)$/
 
 type Filter = 'all' | 'waiting' | 'approved' | 'declined'
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
@@ -27,9 +27,10 @@ export function stateWord(e: ShelfItem): string {
 
 /** The shot numbers in the Working Cut that use a slot, as the plan names it (a shelf clip's slot, or its file). */
 function shotsUsing(v: StudioView, all: ShelfItem[]): { n: number; scene: string }[] {
-  const slot = all[0]?.slot
-  const files = new Set(all.map(e => e.file))
-  const scenes = v.plan.scenes.filter(s => (s as { asset?: string }).asset === slot || (s.file && [...files].some(f => f.endsWith(s.file!))))
+  // the plan names a shelf clip by its file, relative with forward slashes; the shelf's are absolute, Windows' with backslashes
+  const slash = (f: string) => '/' + f.replace(/\\/g, '/').replace(/^\/+/, '')
+  const files = all.map(e => slash(e.file))
+  const scenes = v.plan.scenes.filter(s => s.file && files.some(f => f.endsWith(slash(s.file!))))
   const items = v.cuts.working?.items ?? []
   return scenes.map(s => ({ n: items.findIndex(x => x.id === s.id) + 1, scene: s.id })).filter(x => x.n > 0)
 }
@@ -106,7 +107,7 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
             {shown.length ? null : <div className="dim empty">{t('Nothing here.')}</div>}
           </div>
         </div>
-        {current ? <Review key={current.slot} v={v} e={current} all={slots.find(s => s[0].slot === current.slot) ?? [current]} onPick={setPick} onStage={onStage} /> : null}
+        {current ? <Review key={current.id} v={v} e={current} all={slots.find(s => s[0].slot === current.slot) ?? [current]} onPick={setPick} onStage={onStage} /> : null}
       </div>
     </section>
   )
@@ -138,7 +139,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
   const box = useRef<HTMLDivElement>(null)
   const vid = useRef<HTMLVideoElement>(null)
   const url = studioFileUrl(v, e.file) ?? ''
-  const other = compare ? all.find(x => x.id === compare) : undefined
+  const other = compare && compare !== e.id ? all.find(x => x.id === compare) : undefined
   const used = shotsUsing(v, all)
   const maker = v.agents.find(a => a.id === e.agent) ?? v.agents.find(a => a.name === e.by)
   const notes = v.notes.filter(n => n.asset && all.some(x => x.id === n.asset!.id))
@@ -222,6 +223,8 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                 controls
                 onLoadedMetadata={x => setSize({ w: x.currentTarget.videoWidth, h: x.currentTarget.videoHeight })}
                 onPause={x => setAt(x.currentTarget.currentTime)}
+                // a seek while paused moves the moment, and a mark drawn on the frame it left goes
+                onSeeked={x => x.currentTarget.paused && (setAt(x.currentTarget.currentTime), setMark(null))}
                 onPlay={() => (setAt(null), setMark(null))}
               />
             ) : (
@@ -232,7 +235,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
             )}
             {size && (mark || drawing || (canMark && asking === 'changes')) ? (
               <div
-                className={`marks t-${tool}`}
+                className={`marks t-${tool}` + (video ? ' on-video' : '')}
                 onPointerDown={x => {
                   if (!canMark || asking !== 'changes' || x.button !== 0) return
                   const p = point(x)
@@ -271,9 +274,9 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
         ) : null}
       </div>
       {all.length > 1 ? (
-        <div className="versions" role="list" aria-label={t('Versions')}>
+        <div className="versions" role="group" aria-label={t('Versions')}>
           {all.map(x => (
-            <button key={x.id} role="listitem" className={'version' + (x.id === e.id ? ' on' : '')} onClick={() => onPick(x.id)} title={`v${x.version} · ${stateWord(x)}`}>
+            <button key={x.id} aria-pressed={x.id === e.id} className={'version' + (x.id === e.id ? ' on' : '')} onClick={() => onPick(x.id)} title={`v${x.version} · ${stateWord(x)}`}>
               <Thumb v={v} e={x} />
               <span className={`dot st-${shelfState(x)}`} />
               <span className="small">{`v${x.version}`}</span>
@@ -347,7 +350,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
       {notes.length ? (
         <div className="feed review-talk">
           {notes.map(n => (
-            <Thread key={n.id} v={v} n={n} live={v.agents.filter(a => a.state !== 'gone')} nameOf={id => v.agents.find(a => a.id === id)?.name ?? t('An agent')} onJump={() => undefined} onCompare={() => undefined} />
+            <Thread key={n.id} v={v} n={n} live={v.agents.filter(a => a.state !== 'gone')} nameOf={id => v.agents.find(a => a.id === id)?.name ?? t('An agent')} />
           ))}
         </div>
       ) : null}
