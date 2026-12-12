@@ -2855,8 +2855,13 @@ export class Production extends EventEmitter {
       if (oid === id || o.name !== name || o.kind !== b.kind || !this.deps.reach.capabilities(o).gone) continue
       for (const n of this.s.notes) {
         if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
-        // its suggestions too, so it still hears what the person decided about them
-        else if (n.suggest && n.by === oid) (n.by = id), (n.to = id)
+        // its suggestions too (a reopened one included), so it still hears what the person decided about them
+        if (n.suggest && n.by === oid) {
+          n.by = id
+          if (n.to === oid) n.to = id
+        }
+        // and what it said in threads still reads as it
+        for (const x of n.thread ?? []) if (x.by === oid) x.by = id
       }
       // what it already read of the person's decisions isn't told again
       if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)

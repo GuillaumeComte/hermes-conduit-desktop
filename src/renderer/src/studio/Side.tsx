@@ -541,6 +541,7 @@ export function Thread({
         </button>
       ) : null}
       {sg?.state === 'trying' ? <div className="dim small sg-note">{t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}</div> : null}
+      {sg?.state === 'dismissed' && sg.stayed ? <div className="dim small sg-note">{t('The plan changed after you tried it, so its change stays in the plan.')}</div> : null}
       {deciding ? (
         <div className="row sg-actions">
           {sg.state === 'trying' && sgBefore && onCompare ? (

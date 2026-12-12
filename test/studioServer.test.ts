@@ -1232,6 +1232,21 @@ describe('the shelf', () => {
     expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
   })
 
+  it('moves a suggestion the person answered on, and what the agent said under it, to the agent that joined again', async () => {
+    const { p, gone } = production()
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const s = await p.suggest(first.id, { text: 'A slower opening' }, { files: true })
+    p.say(first.id, s.id, 'Two more seconds on the sky')
+    await p.answerNote(s.id, 'Why the sky?')
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    const n = p.view('', null).notes.find(x => x.id === s.id)
+    expect(n).toMatchObject({ by: again.id, to: again.id })
+    expect(n?.thread?.map(x => x.by)).toEqual([again.id, 'you'])
+    await p.dismissSuggestion(s.id)
+    expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
+  })
+
   it('finds the maker by name when it published without an id, and none once it left', async () => {
     const { p } = production()
     const src = tmp()

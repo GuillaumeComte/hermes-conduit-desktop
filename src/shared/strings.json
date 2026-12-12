@@ -66553,5 +66553,20 @@
     "tr": "Öneriden önce · {time}",
     "zh-Hans": "建议之前 · {time}",
     "zh-Hant": "建議之前 · {time}"
+  },
+  "The plan changed after you tried it, so its change stays in the plan.": {
+    "de": "Der Plan hat sich geändert, nachdem du es probiert hast, daher bleibt die Änderung im Plan.",
+    "es": "El plan cambió después de que la probaras, así que su cambio se queda en el plan.",
+    "fr": "Le plan a changé après votre essai, donc sa modification reste dans le plan.",
+    "id": "Rencananya berubah setelah Anda mencobanya, jadi perubahannya tetap ada di rencana.",
+    "it": "Il piano è cambiato dopo che l’hai provata, quindi la sua modifica resta nel piano.",
+    "ja": "試した後に計画が変わったため、その変更は計画に残ります。",
+    "ko": "적용해 본 뒤 계획이 바뀌어서 그 변경은 계획에 그대로 남습니다.",
+    "pl": "Plan zmienił się po próbie, więc ta zmiana zostaje w planie.",
+    "pt-BR": "O plano mudou depois que você testou, então a mudança fica no plano.",
+    "ru": "План изменился после пробы, поэтому это изменение остаётся в плане.",
+    "tr": "Denedikten sonra plan değişti, bu yüzden değişikliği planda kalıyor.",
+    "zh-Hans": "试用之后计划有了变化，所以它的改动留在计划中。",
+    "zh-Hant": "試用之後計畫有了變化，所以它的改動留在計畫中。"
   }
 }
