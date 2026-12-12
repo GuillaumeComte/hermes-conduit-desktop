@@ -13,7 +13,7 @@ import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLi
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { STRIP_H, STRIP_W, describeAnchor, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
+import { STRIP_H, STRIP_W, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -534,6 +534,53 @@ describe('clip scenes', () => {
     // that batch was sent on the "after" cut, which stands as its "before"
     expect(passBefore(p.view('', null).passes, 'B-2')?.id).toBe(after.id)
   }, 60_000)
+
+  it.skipIf(!hasFfmpeg)('keeps the cut the person was watching as the before, a new after when a closed note reopens, and one after for batches closed on the same cut', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'smptebars=s=320x180:r=24', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'b.mp4')])
+    const plan = async (ids: string[]) => {
+      const was = p.view('', null).cuts.working?.key
+      p.setPlanFrom({ rate: 24, scenes: ids.map(id => ({ id, file: id === 'b' ? 'b.mp4' : 'a.mp4' })) }, { files: true, by: 'Claude' })
+      for (let i = 0; i < 300 && (p.view('', null).cuts.working?.key === was || p.view('', null).cuts.working?.items.length !== ids.length); i++) await new Promise(r => setTimeout(r, 100))
+      return p.view('', null).cuts.working!.key!
+    }
+    const settled = async (n: number) => {
+      for (let i = 0; i < 300 && p.view('', null).passes.length < n; i++) await new Promise(r => setTimeout(r, 100))
+    }
+    const k1 = await plan(['a', 'b'])
+    const a = p.join({ kind: 'claude-code', sessionId: 'abcdef123456', name: 'Claude' })
+    // the change is made on K1; a newer cut lands before it goes out
+    await p.addChange({ where: 'film', kind: 'change', text: 'Bars first' })
+    const k2 = await plan(['b', 'a'])
+    expect(k2).not.toBe(k1)
+    await p.submit(null, a.id)
+    expect(passBefore(p.view('', null).passes, 'B-1')?.key).toBe(k1)
+    const k3 = await plan(['b'])
+    await p.ack(a.id, 'N-1', 'Bars only')
+    await settled(2)
+    expect(passAfter(p.view('', null).passes, 'B-1')?.key).toBe(k3)
+    // the person answers on the closed note: once the agent closes it again, the newer cut is its after
+    await p.answerNote('N-1', 'Put the test card back after the bars')
+    const k4 = await plan(['b', 'c'])
+    await p.ack(a.id, 'N-1', 'Test card after the bars')
+    await settled(3)
+    expect(passAfter(p.view('', null).passes, 'B-1')?.key).toBe(k4)
+    // two batches sent on one cut and closed on the same new one share its after
+    await p.addChange({ where: 'film', kind: 'change', text: 'Shorter' })
+    await p.submit(null, a.id)
+    await p.addChange({ where: 'film', kind: 'change', text: 'Test card first' })
+    await p.submit(null, a.id)
+    const k5 = await plan(['c'])
+    await p.ack(a.id, 'N-2', 'Shorter')
+    await p.ack(a.id, 'N-3', 'Test card only')
+    await settled(4)
+    await settle()
+    expect(passAfter(p.view('', null).passes, 'B-2')?.key).toBe(k5)
+    expect(passAfter(p.view('', null).passes, 'B-3')?.key).toBe(k5)
+    expect(p.view('', null).passes.filter(x => x.key === k5)).toHaveLength(1)
+  }, 90_000)
 
   it.skipIf(!hasFfmpeg)('finds the music\'s beats once, and says how far each cut is from the nearest one', async () => {
     const folder = tmp()
