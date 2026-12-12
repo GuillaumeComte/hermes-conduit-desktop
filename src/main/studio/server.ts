@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { cleanSteps, type AgentKind } from '../../shared/studio'
+import { cleanSteps, describeAnchor, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
 import type { Image, Production } from './production'
@@ -159,6 +159,23 @@ export const STUDIO_TOOLS = [
     description:
       "Say something to the person in Studio, where they work: on a note's thread (id from studio_notes: ask what they meant, say what you're trying, answer what they wrote there) without closing it, or with no id, a thread of your own about the whole film. They read Studio, not your chat, and their answer comes back on the same thread with the note.",
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'the note it answers; leave out for a new thread on the whole film' }, text: { type: 'string' } }, required: ['text'] }
+  },
+  {
+    name: 'studio_suggest',
+    description:
+      "Suggest a change to the person in Studio, on the picture: at a moment of the Working Cut (at_s, or at_s to to_s for a stretch), pointing at something on that frame (point or box, fractions of the frame), or about the whole film (no at_s). Give plan when the suggestion is a change to the Cut's plan (the fields plan takes: edit, remove, set, audio, music…): Studio checks it now, and the person can try it in the Working Cut, compare before and after, then keep it or dismiss it. Nothing changes until they do, so suggest instead of changing the plan yourself when the call is theirs (taste, timing, what to cut). Their answer comes back on the suggestion's thread, and notes lists what they kept or dismissed.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'what you suggest and why, in a line or two' },
+        at_s: { type: 'number', description: 'seconds of the Working Cut it is about' },
+        to_s: { type: 'number', description: 'the end of the stretch it is about, seconds of the Working Cut' },
+        point: { type: 'array', items: { type: 'number' }, description: '[x, y] on the frame at at_s, each 0 to 1 from the top left' },
+        box: { type: 'array', items: { type: 'number' }, description: '[x, y, w, h] on the frame at at_s, each 0 to 1 from the top left' },
+        plan: { type: 'object', description: 'what it changes: the plan fields edit, remove, set, audio, music, musicIn, musicGain, musicFadeIn, musicFadeOut' }
+      },
+      required: ['text']
+    }
   },
   {
     name: 'studio_publish',
@@ -663,6 +680,11 @@ export class StudioServer {
         const n = p.say(agent, id, str('text') ?? '')
         if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
         return { ok: true, note: n.id }
+      }
+      case 'studio_suggest': {
+        p.touch(agent)
+        const n = await p.suggest(agent, a, { files: !remote })
+        return { ok: true, note: n.id, what: describeAnchor(n), ...(n.suggest?.plan ? { checked: 'the plan change holds; the person can try it' } : {}) }
       }
       case 'studio_publish': {
         const f = resolve(cwd, str('path') ?? '')

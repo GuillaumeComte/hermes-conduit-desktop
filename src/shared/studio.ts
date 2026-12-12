@@ -462,6 +462,29 @@ export interface Note extends Anchor {
   by?: string
   /** what was said on it after the first line, oldest first. */
   thread?: Said[]
+  /** an agent's suggestion: what it would change, waiting for the person to try it, keep it or dismiss it. */
+  suggest?: Suggestion
+}
+
+/** The fields of a plan change a suggestion may carry: the plan action's, but never a whole new plan. */
+export const SUGGEST_PLAN_KEYS = ['edit', 'remove', 'set', 'audio', 'music', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut'] as const
+
+export interface Suggestion {
+  /** what it changes in the Cut's plan (SUGGEST_PLAN_KEYS); none when it only points at something. */
+  plan?: Record<string, unknown>
+  /** the plan's version it was made against: trying it on another plan is refused. */
+  base?: string
+  /** made by an agent on this computer, so its plan may name files here (checked again when tried). */
+  files?: boolean
+  state: 'open' | 'trying' | 'kept' | 'dismissed'
+  /** cut.json before it was tried, and the plan's version once tried: Undo puts the first back while the second holds. */
+  was?: string
+  tried?: string
+  decided?: number
+  /** dismissed after the plan moved past the try, so its change wasn't taken back out. */
+  stayed?: boolean
+  /** in the view only: tried, and the plan has moved on since, so dismissing it leaves the plan as it is. */
+  stale?: boolean
 }
 
 /** When the last line on a note was said: what the Room orders its threads by. */

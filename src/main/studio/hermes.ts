@@ -33,6 +33,7 @@ const TOOLS: Record<string, string> = {
   notes: 'studio_notes',
   ack: 'studio_ack',
   reply: 'studio_reply',
+  suggest: 'studio_suggest',
   status: 'studio_status',
   publish: 'studio_publish',
   find: 'studio_find',

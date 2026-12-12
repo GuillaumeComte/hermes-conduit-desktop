@@ -2,10 +2,10 @@
  * Beside the Stage and the Cut: the person's changes, collected anywhere in
  * the production and sent together (or kept as pins agents preserve, or
  * parked as "just looking"); the agents in the production and whether a
- * change reaches them at once; the notes sent and what came back; the shelf;
- * what happened.
+ * change reaches them at once; the notes sent and what came back; the shelf.
+ * What happened (the log) is kept behind More > Activity, not here.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { STUDIO_FPS, lastSaid, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
@@ -14,6 +14,7 @@ import { kindWord } from './KindSwitch'
 import { timecode } from './Timecode'
 import type { Here } from './Film'
 import { stateWord as shelfWord } from './Shelf'
+import { Shape } from './Held'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -69,37 +70,6 @@ function moved(v: StudioView, ch: Anchor): string | null {
 const ago = (ms: number) => {
   const s = Math.round((Date.now() - ms) / 1000)
   return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
-}
-
-const FOLDED = 'conduit.studio.folded'
-
-/** A side section that folds; what the person folded stays folded. Empty sections start folded. */
-function Section({ id, title, count, empty, children }: { id: string; title: string; count?: number; empty?: boolean; children: ReactNode }) {
-  const [folded, setFolded] = useState<boolean | null>(() => {
-    const all = JSON.parse(localStorage.getItem(FOLDED) ?? '{}') as Record<string, boolean>
-    return id in all ? all[id] : null
-  })
-  const shut = folded ?? !!empty
-  const toggle = () => {
-    const all = JSON.parse(localStorage.getItem(FOLDED) ?? '{}') as Record<string, boolean>
-    all[id] = !shut
-    localStorage.setItem(FOLDED, JSON.stringify(all))
-    setFolded(!shut)
-  }
-  return (
-    <section className={'fold' + (shut ? ' shut' : '')}>
-      <h3>
-        <button className="fold-head" aria-expanded={!shut} onClick={toggle}>
-          <span className="caret" aria-hidden="true">
-            ›
-          </span>
-          {title}
-          {count ? <span className="count">{count}</span> : null}
-        </button>
-      </h3>
-      {shut ? null : children}
-    </section>
-  )
 }
 
 const TAB = 'conduit.studio.sideTab'
@@ -398,21 +368,6 @@ export function Side({
               )
             )}
           </div>
-
-          <Section id="activity" title={t('Activity')} empty={!v.log.length}>
-            {v.log.length ? (
-              <ol className="log">
-                {v.log.slice(0, 30).map((l, i) => (
-                  <li key={`${l.t}-${i}`}>
-                    <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-                    <span>{l.m}</span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <div className="dim empty">{t('No activity yet.')}</div>
-            )}
-          </Section>
         </div>
       )}
       {tab === 'room' && live.length ? (
@@ -470,6 +425,11 @@ export function Side({
 }
 
 /** A note as a thread: the first line (yours, or the agent's that started it), what was said after, and a box to answer in. */
+/** Where an agent's suggestion stands, in a word. */
+function suggestWord(state: NonNullable<Note['suggest']>['state']): string {
+  return state === 'open' ? t('suggests') : state === 'trying' ? t('trying it') : state === 'kept' ? t('kept') : t('dismissed')
+}
+
 export function Thread({
   v,
   n,
@@ -507,6 +467,20 @@ export function Thread({
       </span>
     )
   const open = n.status !== 'done'
+  const sg = n.suggest
+  const deciding = sg && (sg.state === 'open' || sg.state === 'trying')
+  const decide = async (op: 'try-suggestion' | 'keep-suggestion' | 'dismiss-suggestion') => {
+    if (busy) return
+    setBusy(true)
+    const r = await host()
+      .act(v.id, op === 'dismiss-suggestion' ? { op, note: n.id, why: text } : { op, note: n.id })
+      .finally(() => setBusy(false))
+    if (r.error) return setError(r.error)
+    setError('')
+    if (op === 'dismiss-suggestion') setText('')
+  }
+  const frame = sg ? studioFileUrl(v, n.frame) : null
+  const sgBefore = sg?.state === 'trying' ? passBefore(v.passes, n.id) : undefined
   // a note can move to another agent while it's open, or whenever the one it went to can't be reached
   const others = live.filter(a => a.id !== n.to)
   const movable = open && others.length > 0
@@ -514,15 +488,26 @@ export function Thread({
   const before = n.batch ? passBefore(v.passes, n.batch) : undefined
   const after = n.batch ? passAfter(v.passes, n.batch) : undefined
   return (
-    <div className={'thread' + (n.by ? ' theirs' : '')}>
+    <div className={'thread' + (n.by ? ' theirs' : '') + (sg ? ' suggestion' : '')}>
       <div className={'said' + (n.by ? '' : ' mine')}>
         {face(n.by ?? 'you')}
         <div className="grow">
           <div className="who">
             <b>{n.by ? nameOf(n.by) : t('You')}</b> <span className="dim">{ago(n.created)}</span>
             {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
+            {sg ? <span className={`st sg-${sg.state}`}>{suggestWord(sg.state)}</span> : null}
           </div>
           <div className="text">{n.text}</div>
+          {frame ? (
+            <button className="sg-frame" title={t('Go there')} disabled={!onJump} onClick={() => onJump?.(n)}>
+              <img src={frame} alt="" loading="lazy" />
+              {n.mark ? (
+                <svg viewBox={`0 0 ${n.mark.w} ${n.mark.h}`} preserveAspectRatio="none" aria-hidden="true">
+                  <Shape m={n.mark} />
+                </svg>
+              ) : null}
+            </button>
+          ) : null}
           {n.film || !onJump ? (
             // the whole film is nowhere to go
             <span className="anchor flat">
@@ -554,6 +539,35 @@ export function Thread({
           <Ic n="compare" s={13} />
           {t('Compare before and after')}
         </button>
+      ) : null}
+      {sg?.state === 'trying' ? (
+        <div className="dim small sg-note">
+          {sg.stale ? t('The plan changed after you tried it, so dismissing it leaves the plan as it is.') : t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}
+        </div>
+      ) : null}
+      {sg?.state === 'dismissed' && sg.stayed ? <div className="dim small sg-note">{t('The plan changed after you tried it, so its change stays in the plan.')}</div> : null}
+      {deciding ? (
+        <div className="row sg-actions">
+          {sg.state === 'trying' && sgBefore && onCompare ? (
+            <button className="ghost" onClick={() => onCompare(sgBefore.id, 'working', (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
+              <Ic n="compare" s={13} />
+              {t('Compare before and after')}
+            </button>
+          ) : sg.state === 'open' && sg.plan ? (
+            <button className="ghost blue" disabled={busy} onClick={() => void decide('try-suggestion')}>
+              {t('Try it')}
+            </button>
+          ) : null}
+          <span className="grow" />
+          <button className="ghost" disabled={busy} title={text.trim() ? t('Dismiss it and send what you wrote') : undefined} onClick={() => void decide('dismiss-suggestion')}>
+            {sg.state === 'trying' && !sg.stale ? t('Undo') : t('Dismiss')}
+          </button>
+          {sg.plan ? (
+            <button className="on blue" disabled={busy} onClick={() => void decide('keep-suggestion')}>
+              {t('Keep it')}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {open && !n.by && n.status === 'sent' ? (
         <div className="dim small deliver">

@@ -17,6 +17,9 @@ export type Act =
   | { op: 'reassign'; note: string; to: string }
   | { op: 'answer'; note: string; text: string }
   | { op: 'decline-asset'; id: string; why?: string }
+  | { op: 'try-suggestion'; note: string }
+  | { op: 'keep-suggestion'; note: string }
+  | { op: 'dismiss-suggestion'; note: string; why?: string }
   | { op: 'confirm-said' }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }

@@ -37,6 +37,8 @@ import {
   type AgentStep,
   type AgentView,
   AUTO_PASSES,
+  SUGGEST_PLAN_KEYS,
+  type FrameMark,
   lastSaid,
   passBefore as beforePassOf,
   type Anchor,
@@ -359,7 +361,8 @@ export class Production extends EventEmitter {
 
   log(m: string): void {
     this.s.log.unshift({ t: this.now(), m })
-    this.s.log = this.s.log.slice(0, 120)
+    // kept for Activity, which the person opens to inspect what happened; the view carries the newest part
+    this.s.log = this.s.log.slice(0, 600)
   }
 
   plan(): Plan {
@@ -1036,6 +1039,13 @@ export class Production extends EventEmitter {
    * version never replaces it behind the person's back.
    */
   setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): void {
+    const plan = this.planFrom(a, o)
+    this.log(`${o.by} changed the Cut's plan`)
+    this.setPlan(plan)
+  }
+
+  /** The plan an agent's change makes, checked whole, without writing it (a suggestion is checked so before it waits). */
+  planFrom(a: Record<string, unknown>, o: { files: boolean }): Plan {
     // a change made against an older plan (another agent, or the person, changed it since) is refused, not merged
     if (a.base_version !== undefined && a.base_version !== null && a.base_version !== this.planVersion()) {
       throw new EditError(`the plan changed since version ${String(a.base_version)} (it is ${this.planVersion()} now); read it again and make the change on that`)
@@ -1183,9 +1193,8 @@ export class Production extends EventEmitter {
       if (a.page !== null && typeof a.page !== 'string') throw new Error('page is the scene page’s address, or null for none')
       plan.page = pageAddressOf(a.page) ?? null
     }
-    this.log(`${o.by} changed the Cut's plan`)
     // the music's level and fades, and the sounds under the Cut
-    this.setPlan(planSound(plan, a, { strict: true, fileOf }))
+    return planSound(plan, a, { strict: true, fileOf })
   }
 
   private sourceAnchor(abs: string, from: number, to: number, scene?: string): NonNullable<Anchor['source']> {
@@ -2293,7 +2302,7 @@ export class Production extends EventEmitter {
     range?: [number, number] | null
     track?: Track
     asset?: string
-    /** where 'cut': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
+    /** where 'cut' or 'film': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
     cutKey?: string
     /** where 'cut': what the person marked on the held frame, and the same drawn as a transparent PNG (base64) at the frame's size. */
     mark?: unknown
@@ -2303,6 +2312,16 @@ export class Production extends EventEmitter {
     now?: boolean
     to?: string
   }): Promise<Change> {
+    const ch = await this.anchorFor(b)
+    this.s.changes.unshift(ch)
+    this.log(ch.kind === 'keep' ? `pinned ${describeAnchor(ch)}` : ch.kind === 'look' ? `parked ${describeAnchor(ch)}` : `change ${ch.id} added: ${describeAnchor(ch)}`)
+    if (b.now && ch.kind === 'change' && ch.text) await this.submit([ch.id], b.to ?? null)
+    this.push()
+    return ch
+  }
+
+  /** A change anchored where it points (its frame drawn as it was seen), not yet among Your changes. */
+  private async anchorFor(b: Parameters<Production['addChange']>[0]): Promise<Change> {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
     if (b.where === 'film') {
@@ -2420,10 +2439,6 @@ export class Production extends EventEmitter {
         frame: this.keepFrame(buf)
       })
     }
-    this.s.changes.unshift(ch)
-    this.log(ch.kind === 'keep' ? `pinned ${describeAnchor(ch)}` : ch.kind === 'look' ? `parked ${describeAnchor(ch)}` : `change ${ch.id} added: ${describeAnchor(ch)}`)
-    if (b.now && ch.kind === 'change' && ch.text) await this.submit([ch.id], b.to ?? null)
-    this.push()
     return ch
   }
 
@@ -2568,6 +2583,139 @@ export class Production extends EventEmitter {
     return n
   }
 
+  // ---- suggestions
+
+  /**
+   * An agent's suggestion, shown on the picture in blue: where it points on the Working Cut (a moment, or a stretch,
+   * with a point or a box on the frame) or the whole film, and what it would change in the plan. It waits for the
+   * person: nothing changes until they try it or keep it, and the playhead is never moved for it.
+   */
+  async suggest(agentId: string, a: { text?: unknown; at_s?: unknown; to_s?: unknown; point?: unknown; box?: unknown; plan?: unknown }, o: { files: boolean }): Promise<Note> {
+    const ag = this.s.agents[agentId]
+    if (!ag) throw new Error('join the production first')
+    const text = typeof a.text === 'string' ? a.text.trim().slice(0, MAX_SAID) : ''
+    if (!text) throw new Error('text is what you suggest, in a line or two')
+    let plan: Record<string, unknown> | undefined
+    if (a.plan !== undefined && a.plan !== null) {
+      if (typeof a.plan !== 'object' || Array.isArray(a.plan)) throw new Error(`plan is what the suggestion changes, as a plan action's fields: ${SUGGEST_PLAN_KEYS.join(', ')}`)
+      const given = a.plan as Record<string, unknown>
+      const other = Object.keys(given).filter(k => given[k] !== undefined && !(SUGGEST_PLAN_KEYS as readonly string[]).includes(k))
+      if (other.length) throw new Error(`a suggestion changes the plan with ${SUGGEST_PLAN_KEYS.join(', ')} only, not ${other.join(', ')}`)
+      plan = Object.fromEntries(SUGGEST_PLAN_KEYS.filter(k => given[k] !== undefined).map(k => [k, given[k]]))
+      if (!Object.keys(plan).length) throw new Error(`plan changes nothing: give ${SUGGEST_PLAN_KEYS.join(', ')} (a whole new plan isn't a suggestion)`)
+      // checked whole now, so the person never tries one that can't be made
+      this.planFrom(plan, o)
+    }
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined)
+    const c = this.cutById('working')
+    const at = num(a.at_s)
+    let where: Partial<Change>
+    if (at !== undefined) {
+      if (!c?.file || !c.frames || !c.starts) throw new Error('the Working Cut isn\'t ready; suggest about the whole film (no at_s), or wait for it')
+      const fps = c.fps ?? STUDIO_FPS
+      const f0 = Math.min(c.frames - 1, Math.round(at * fps))
+      const to = num(a.to_s)
+      if (to !== undefined && to <= at) throw new Error('to_s ends the stretch, so it comes after at_s')
+      const f1 = to !== undefined ? Math.min(c.frames - 1, Math.round(to * fps)) : f0
+      const pointed = a.point !== undefined || a.box !== undefined
+      if (pointed && to !== undefined) throw new Error('point and box mark one frame: give at_s alone with them, or a stretch (at_s and to_s) without them')
+      const mark = this.markFrom(a.point, a.box)
+      if (pointed && !mark) throw new Error('point is [x, y] and box is [x, y, w, h], each a fraction of the frame from 0 to 1')
+      where = await this.anchorFor({ where: 'cut', cut: 'working', cutKey: c.key, frame: f0, range: f1 > f0 ? [f0, f1] : null, mark, kind: 'change', text })
+    } else where = { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true }
+    const { id: _id, kind: _kind, status: _status, created: _created, text: _text, ...anchorOnly } = where as Change
+    const n: Note = {
+      ...anchorOnly,
+      id: `N-${++this.s.seq.note}`,
+      by: agentId,
+      to: agentId,
+      text,
+      created: this.now(),
+      status: 'done',
+      thread: [],
+      // a local agent's plan may name files on this computer: trying it later is checked the same way
+      suggest: { ...(plan ? { plan, base: this.planVersion(), ...(o.files ? { files: true } : {}) } : {}), state: 'open' }
+    }
+    this.s.notes.unshift(n)
+    this.log(`${ag.name} suggested on ${n.id}: ${text.slice(0, 120)}`)
+    this.push()
+    return n
+  }
+
+  /** A point or a box an agent gave as fractions of the frame, in the Cut's pixels. */
+  private markFrom(point: unknown, box: unknown): FrameMark | undefined {
+    const { w, h } = this.s.stage
+    const frac = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(x => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 1) ? (v as number[]) : null
+    const p = frac(point, 2)
+    if (p) return cleanMark({ tool: 'point', pts: [[p[0] * w, p[1] * h]], w, h }) ?? undefined
+    const b = frac(box, 4)
+    if (b && b[2] > 0 && b[3] > 0) return cleanMark({ tool: 'region', pts: [[b[0] * w, b[1] * h], [Math.min(1, b[0] + b[2]) * w, Math.min(1, b[1] + b[3]) * h]], w, h }) ?? undefined
+    return undefined
+  }
+
+  private suggestion(id: string): Note & { suggest: NonNullable<Note['suggest']> } {
+    const n = this.s.notes.find(x => x.id === id)
+    if (!n?.suggest) throw new Error('no such suggestion')
+    return n as Note & { suggest: NonNullable<Note['suggest']> }
+  }
+
+  /**
+   * The person tries a suggestion in the Working Cut: the cut they were watching is kept as a pass first, so they
+   * compare before and after, then keep it or undo it. One made against a plan that changed since is refused.
+   */
+  trySuggestion(id: string): Note {
+    const n = this.suggestion(id)
+    if (n.suggest.state !== 'open' || !n.suggest.plan) throw new Error('this suggestion is not waiting to be tried')
+    if (n.suggest.base !== this.planVersion()) throw new Error('The plan changed since this was suggested. Reply to ask for it on the plan as it is now.')
+    const by = this.s.agents[n.by ?? '']?.name ?? 'an agent'
+    // checked before anything is kept, so a refused try leaves no pass behind
+    const plan = this.planFrom({ ...n.suggest.plan, base_version: n.suggest.base }, { files: !!n.suggest.files })
+    this.savePass(`Before ${n.id}`, { when: 'before', batch: n.id })
+    const file = join(this.data, 'cut.json')
+    const was = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    this.log(`trying ${by}'s suggestion ${n.id}`)
+    this.setPlan(plan)
+    Object.assign(n.suggest, { state: 'trying', was, tried: this.planVersion() })
+    this.push()
+    return n
+  }
+
+  /** The person keeps a suggestion: one not tried yet is made now. */
+  keepSuggestion(id: string): Note {
+    const n = this.suggestion(id)
+    if (n.suggest.state === 'open' && n.suggest.plan) this.trySuggestion(id)
+    else if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
+    // as with Undo: once something else changed the plan, the agent can't be told its change is what stands
+    else if (n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it may not be in the Cut as suggested. Dismiss it, or reply to ask the agent to check it.')
+    Object.assign(n.suggest, { state: 'kept', decided: this.now() })
+    delete n.suggest.was
+    this.log(`kept ${n.id}`)
+    this.push()
+    return n
+  }
+
+  /**
+   * The person dismisses a suggestion; one being tried is undone first, while nothing else changed the plan since.
+   * What they say about it goes back to the agent on its thread.
+   */
+  async dismissSuggestion(id: string, why?: string): Promise<Note> {
+    const n = this.suggestion(id)
+    if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
+    // undone while nothing else changed the plan since; after that, putting the old plan back would undo the rest too,
+    // so the plan stands and the agent hears its change may still be in it
+    const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
+    if (n.suggest.state === 'trying' && !stayed) {
+      writeFileSync(join(this.data, 'cut.json'), n.suggest.was ?? '')
+      this.planChanged()
+    }
+    Object.assign(n.suggest, { state: 'dismissed', decided: this.now(), ...(stayed ? { stayed: true } : {}) })
+    delete n.suggest.was
+    this.log(stayed ? `dismissed ${n.id}; the plan changed after it was tried, so it stays as it is` : `dismissed ${n.id}`)
+    if (why?.trim()) await this.answerNote(n.id, why)
+    this.push()
+    return n
+  }
+
   // ---- shelf
 
   approveAsset(id: string): void {
@@ -2705,7 +2853,18 @@ export class Production extends EventEmitter {
     const moved: Note[] = []
     for (const [oid, o] of Object.entries(this.s.agents)) {
       if (oid === id || o.name !== name || o.kind !== b.kind || !this.deps.reach.capabilities(o).gone) continue
-      for (const n of this.s.notes) if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+      for (const n of this.s.notes) {
+        if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+        // its suggestions too (a reopened one included), so it still hears what the person decided about them
+        if (n.suggest && n.by === oid) {
+          n.by = id
+          if (n.to === oid) n.to = id
+        }
+        // and what it said in threads still reads as it
+        for (const x of n.thread ?? []) if (x.by === oid) x.by = id
+      }
+      // what it already read of the person's decisions isn't told again
+      if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
       delete this.s.agents[oid]
     }
     if (!prev) this.log(`${name} joined (${b.kind}${b.version ? ' ' + b.version : ''}; ${this.deps.reach.capabilities(a).live ? 'changes reach it at once' : 'changes wait until it checks'})`)
@@ -2755,7 +2914,7 @@ export class Production extends EventEmitter {
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
-        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id. Each note's thread comes with it in notes.`,
+        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id. Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
         `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
@@ -2766,7 +2925,7 @@ export class Production extends EventEmitter {
       `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
-      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id. Each note's thread comes with it in studio_notes.`,
+      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id. Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
       `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
@@ -2807,8 +2966,11 @@ export class Production extends EventEmitter {
     const a = this.s.agents[agentId]
     // (by the maker as makerOf finds it: an agent that joined again under a new id still hears of its versions)
     const decided = this.s.shelf.filter(e => this.makerOf(e) === agentId && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
+    // and about its suggestions
+    const suggested = this.s.notes.filter(n => n.by === agentId && n.suggest && (n.suggest.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
     return {
+      ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       read_first: mine.some(n => n.batch)
         ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`
@@ -2818,6 +2980,7 @@ export class Production extends EventEmitter {
         batch: n.batch,
         what: describeAnchor(n),
         ...(n.by ? { started_by: 'you' } : {}),
+        ...(n.suggest ? { your_suggestion: { changes_plan: !!n.suggest.plan, state: n.suggest.state } } : {}),
         text: n.text,
         ...(n.thread?.length ? { thread: n.thread.map(x => ({ by: x.by === 'you' ? this.person : x.by === agentId ? 'you' : (this.s.agents[x.by]?.name ?? 'an agent'), text: x.text, ...(x.done ? { closed_it: true } : {}) })) } : {}),
         seen_in: n.seenIn ?? 'the live Stage',
@@ -2926,6 +3089,7 @@ export class Production extends EventEmitter {
   // ---- what the window draws
 
   view(files: string, problem: string | null): StudioView {
+    const version = this.planVersion()
     return {
       id: this.s.id,
       title: this.s.title,
@@ -2938,7 +3102,11 @@ export class Production extends EventEmitter {
       cuts: this.s.cuts,
       passes: this.s.passes,
       // the Room orders threads by their last line: an old note answered just now stays in it
-      notes: [...this.s.notes].sort((a, b) => lastSaid(b) - lastSaid(a)).slice(0, 60),
+      notes: [...this.s.notes]
+        .sort((a, b) => lastSaid(b) - lastSaid(a))
+        .slice(0, 60)
+        // a try the plan moved past: the Room's Undo would no longer put the plan back, so it says so
+        .map(n => (n.suggest?.state === 'trying' && n.suggest.tried !== version ? { ...n, suggest: { ...n.suggest, stale: true } } : n)),
       changes: this.s.changes,
       shelf: this.s.shelf,
       sources: this.sources(),
@@ -2950,7 +3118,7 @@ export class Production extends EventEmitter {
         const { token: _t, ...a } = full
         return { ...a, state: this.agentState(full), live: c.live, why: c.why }
       }),
-      log: this.s.log.slice(0, 30),
+      log: this.s.log.slice(0, 200),
       queue: [...this.queue],
       rendering: this.job ? { ...this.job } : null,
       files,

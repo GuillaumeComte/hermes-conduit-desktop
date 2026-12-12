@@ -66,6 +66,50 @@ export function CopyBlock({ code }: { code: string }) {
 }
 
 /**
+ * What happened in the production, newest first: renders, sends, what agents did. Kept to inspect, never in the way:
+ * it opens from the More menu, so the side panel stays the conversation.
+ */
+export function ActivitySheet({ log, onClose }: { log: StudioView['log']; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [onClose])
+  const day = (ms: number) => new Date(ms).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })
+  return (
+    <div className="sheet-back" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="sheet activity-sheet" role="dialog" aria-modal="true" aria-label={t('Activity')}>
+        <header>
+          <b className="grow">{t('Activity')}</b>
+          <button className="x" title={t('Close')} onClick={onClose}>
+            ×
+          </button>
+        </header>
+        {log.length ? (
+          <ol className="log">
+            {log.flatMap((l, i) => [
+              ...(i === 0 || day(log[i - 1].t) !== day(l.t)
+                ? [
+                    <li key={`day-${l.t}-${i}`} className="day">
+                      {day(l.t)}
+                    </li>
+                  ]
+                : []),
+              <li key={`${l.t}-${i}`}>
+                <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                <span>{l.m}</span>
+              </li>
+            ])}
+          </ol>
+        ) : (
+          <div className="dim empty">{t('No activity yet.')}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
  * Every way an agent comes in, as peers: the one MCP config for every
  * production (JSON for Claude and other MCP apps, TOML for Codex), Hermes
  * bots through the plugin, and inside a production Codex started by Studio.
@@ -186,6 +230,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const openShelf = (id: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id }))
   const [to, setTo] = useState<string | undefined>()
   const [agents, setAgents] = useState(false)
+  const [activity, setActivity] = useState(false)
   const [setup, setSetup] = useState(false)
   const [more, setMore] = useState(false)
   // the side panel folds away so the footage gets the width; the choice stays
@@ -316,6 +361,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
                 <button role="menuitem" onClick={() => (setMore(false), setAgents(true))}>
                   {t('Bring in an agent')}
                 </button>
+                <button role="menuitem" onClick={() => (setMore(false), setActivity(true))}>
+                  {t('Activity')}
+                </button>
               </div>
             </>
           ) : null}
@@ -395,6 +443,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} shownKey={shownCut?.key} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
+      {activity ? <ActivitySheet log={v.log} onClose={() => setActivity(false)} /> : null}
     </div>
   )
 }

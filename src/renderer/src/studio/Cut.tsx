@@ -35,6 +35,8 @@ export interface CutFocus {
 /** A pass by its name; one Studio kept around a batch says when, and which side of the changes it is. */
 export const passName = (p: Pass): string => {
   const time = new Date(p.at ?? 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  // a suggestion tried in the Working Cut keeps the cut before it under the suggestion's note
+  if (p.auto === 'before' && p.batch?.startsWith('N-')) return t('Before the suggestion · {time}', { time })
   return p.auto === 'before' ? t('Before your changes · {time}', { time }) : p.auto === 'after' ? t('After your changes · {time}', { time }) : p.name
 }
 

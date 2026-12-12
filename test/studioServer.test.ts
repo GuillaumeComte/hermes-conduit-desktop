@@ -293,6 +293,113 @@ const hasFfmpeg = (() => {
   }
 })()
 
+describe('an agent suggests on the picture, and the person decides', () => {
+  it.skipIf(!hasFfmpeg)('points at a frame in blue, tries a plan change with a pass before it, and keeps it or undoes it', async () => {
+    const folder = tmp()
+    const { p, pokes } = production(folder, { tools: true })
+    for (const [f, c] of [['a.mp4', 'red'], ['b.mp4', 'blue']]) execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${c}:s=320x180:r=30`, '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, f)])
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const ready = async (n: number) => {
+      for (let i = 0; i < 300 && p.view('', null).cuts.working?.items.length !== n; i++) await new Promise(r => setTimeout(r, 100))
+    }
+    await ready(2)
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    // a box on the frame half a second in, and a plan change Studio checks before it waits
+    const s1 = await p.suggest(nahida.id, { text: 'The red shot holds too long: take the blue one out?', at_s: 0.5, box: [0.25, 0.25, 0.5, 0.5], plan: { remove: ['b'] } }, { files: false })
+    expect(s1).toMatchObject({ by: nahida.id, to: nahida.id, status: 'done', cut: 'working', cutFrames: [15, 15], suggest: { state: 'open' } })
+    expect(s1.mark).toMatchObject({ tool: 'region', w: 1920, h: 1080, pts: [[480, 270], [1440, 810]] })
+    expect(describeAnchor(s1)).toContain('the region 960×540 at 480,270 on the frame at 0.50 s')
+    expect(s1.frame).toBeTruthy()
+    expect(p.view('', null).changes).toHaveLength(0)
+    expect(pokes).toHaveLength(0)
+    // nothing changes until the person tries it
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a', 'b'])
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { remove: ['nope'] } }, { files: false })).rejects.toThrow()
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [] } }, { files: false })).rejects.toThrow(/only, not scenes/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [], remove: ['b'] } }, { files: false })).rejects.toThrow(/only, not scenes/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: {} }, { files: false })).rejects.toThrow(/changes nothing/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.5, point: [2, 0] }, { files: false })).rejects.toThrow(/fraction/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.2, to_s: 0.8, point: [0.5, 0.5] }, { files: false })).rejects.toThrow(/one frame/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.8, to_s: 0.2 }, { files: false })).rejects.toThrow(/after at_s/)
+    await expect(p.suggest(nahida.id, { text: ' ' }, { files: false })).rejects.toThrow(/text/)
+
+    p.trySuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a'])
+    const before = passBefore(p.view('', null).passes, s1.id)
+    expect(before?.items.map(x => x.id)).toEqual(['a', 'b'])
+    await ready(1)
+    // Undo puts the plan back as it was
+    await p.dismissSuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.id)).toEqual(['a', 'b'])
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.state).toBe('dismissed')
+    expect(() => p.keepSuggestion(s1.id)).toThrow(/already decided/)
+    await ready(2)
+
+    // one kept without trying first is made, and the agent hears what was decided
+    const s2 = await p.suggest(nahida.id, { text: 'Crossfade into blue', at_s: 0.9, to_s: 1.5, plan: { edit: [{ id: 'b', xfade_s: 0.2 }] } }, { files: false })
+    expect(s2.cutFrames).toEqual([27, 45])
+    expect(s2.mark).toBeUndefined()
+    p.keepSuggestion(s2.id)
+    expect(p.plan().scenes.find(x => x.id === 'b')?.xfadeIn).toBeTruthy()
+    const notes = p.openNotes(nahida.id)
+    expect(notes.suggestion_decisions).toEqual([
+      { id: s2.id, text: 'Crossfade into blue', decision: 'kept' },
+      { id: s1.id, text: 'The red shot holds too long: take the blue one out?', decision: 'dismissed' }
+    ])
+    expect(p.openNotes(nahida.id).suggestion_decisions).toBeUndefined()
+  }, 60_000)
+
+  it('refuses to try one made on a plan that changed since, and sends what the person says when they dismiss it', async () => {
+    const folder = tmp()
+    const { p, pokes } = production(folder)
+    writeFileSync(join(folder, 'a.mp4'), 'x')
+    writeFileSync(join(folder, 'b.mp4'), 'x')
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    const s1 = await p.suggest(nahida.id, { text: 'Drop the second shot', plan: { remove: ['b'] } }, { files: false })
+    expect(s1).toMatchObject({ film: true, suggest: { state: 'open' } })
+    p.setPlanFrom({ edit: [{ id: 'a', in_s: 0.1 }] }, { files: false, by: 'Eric' })
+    expect(() => p.trySuggestion(s1.id)).toThrow(/plan changed since/)
+    await p.dismissSuggestion(s1.id, 'Keep both, just shorter')
+    const n = p.view('', null).notes.find(x => x.id === s1.id)!
+    expect(n.suggest?.state).toBe('dismissed')
+    expect(n.thread?.at(-1)).toMatchObject({ by: 'you', text: 'Keep both, just shorter' })
+    expect(pokes.at(-1)?.text).toContain('Keep both, just shorter')
+    // a note with no plan change only points, and can't be tried
+    const s2 = await p.suggest(nahida.id, { text: 'The end card could breathe' }, { files: false })
+    expect(() => p.trySuggestion(s2.id)).toThrow(/not waiting to be tried/)
+  })
+
+  it('tries a local agent’s suggestion that names a file here, and keeps nothing when the plan moved after the try', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    for (const f of ['a.mp4', 'b.mp4', 'a2.mp4']) writeFileSync(join(folder, f), f)
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const claude = p.join({ kind: 'claude-code', name: 'Claude' })
+    const hermes = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    // a bot elsewhere can't name a file on this computer; an agent here can, and the person can try it
+    await expect(p.suggest(hermes.id, { text: 'x', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: false })).rejects.toThrow()
+    const s1 = await p.suggest(claude.id, { text: 'The second take of the opening is warmer', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: true })
+    p.trySuggestion(s1.id)
+    expect(p.plan().scenes[0].file).toBe('a2.mp4')
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.stale).toBeUndefined()
+    // something else changes the plan before Keep: the agent isn't told its change stands
+    p.setPlanFrom({ edit: [{ id: 'b', in_s: 0.1 }] }, { files: false, by: 'Eric' })
+    expect(() => p.keepSuggestion(s1.id)).toThrow(/plan changed since you tried/)
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest).toMatchObject({ state: 'trying', stale: true })
+    // Dismiss still decides it: the plan stands as it is, and the agent hears its change may still be there
+    await p.dismissSuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.file)).toEqual(['a2.mp4', 'b.mp4'])
+    expect(p.openNotes(claude.id).suggestion_decisions).toEqual([{ id: s1.id, text: 'The second take of the opening is warmer', decision: 'dismissed', still_in_plan: expect.stringContaining('not taken back out') }])
+    // a try the plan refuses (its file went) changes nothing and stays to be decided
+    const s2 = await p.suggest(claude.id, { text: 'Use the old take', plan: { edit: [{ id: 'b', file: 'a.mp4' }] } }, { files: true })
+    rmSync(join(folder, 'a.mp4'))
+    expect(() => p.trySuggestion(s2.id)).toThrow()
+    expect(p.plan().scenes[1].file).toBe('b.mp4')
+    expect(p.view('', null).notes.find(n => n.id === s2.id)?.suggest?.state).toBe('open')
+  })
+})
+
 describe('clip scenes', () => {
   it('adds clips in order with ids from their names, and music', () => {
     const folder = tmp()
@@ -1110,6 +1217,35 @@ describe('the shelf', () => {
     expect(again.id).not.toBe(first.id)
     p.approveAsset(e.id)
     expect(p.openNotes(again.id).shelf_decisions).toEqual([{ slot: 'Card', version: 1, title: 'Card', decision: 'approved' }])
+  })
+
+  it('tells an agent that joined again under a new id what was decided about its suggestions, and nothing it already read', async () => {
+    const { p, gone } = production()
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const read = await p.suggest(first.id, { text: 'Trim the ending' }, { files: true })
+    await p.dismissSuggestion(read.id)
+    expect(p.openNotes(first.id).suggestion_decisions).toHaveLength(1)
+    const s = await p.suggest(first.id, { text: 'A slower opening' }, { files: true })
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(p.view('', null).notes.find(n => n.id === s.id)).toMatchObject({ by: again.id, to: again.id })
+    await p.dismissSuggestion(s.id)
+    expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
+  })
+
+  it('moves a suggestion the person answered on, and what the agent said under it, to the agent that joined again', async () => {
+    const { p, gone } = production()
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const s = await p.suggest(first.id, { text: 'A slower opening' }, { files: true })
+    p.say(first.id, s.id, 'Two more seconds on the sky')
+    await p.answerNote(s.id, 'Why the sky?')
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    const n = p.view('', null).notes.find(x => x.id === s.id)
+    expect(n).toMatchObject({ by: again.id, to: again.id })
+    expect(n?.thread?.map(x => x.by)).toEqual([again.id, 'you'])
+    await p.dismissSuggestion(s.id)
+    expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
   })
 
   it('finds the maker by name when it published without an id, and none once it left', async () => {
