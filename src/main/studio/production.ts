@@ -13,7 +13,8 @@
  */
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   STILL,
@@ -61,6 +62,10 @@ import {
   type Render,
   slotVersion,
   type ShelfItem,
+  type Need,
+  SHELF_FILE,
+  NEED_FILE,
+  MAX_OWN_BYTES,
   type SourceInfo,
   type StudioView,
   type Track,
@@ -112,6 +117,7 @@ interface State {
   notes: Note[]
   changes: Change[]
   shelf: ShelfItem[]
+  needs?: Need[]
   agents: Record<string, Agent>
   seq: { note: number; change: number; batch: number; pass: number }
   log: { t: number; m: string }[]
@@ -169,7 +175,11 @@ export function glanceOf(folder: string): ProductionGlance | null {
 const WORKING_MS = 8000
 /** The longest line said on a note thread. */
 const MAX_SAID = 2000
-const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache)$/
+const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache|Inbox)$/
+
+/** A folder in the production the person drops files into: each goes on the shelf as theirs, then moves to Added. */
+export const INBOX = 'Inbox'
+const INBOX_DONE = 'Added'
 const IGNORED_FILE = /\.(orig|log|jsonl|tmp|part\.mp4)$|\.bak|~$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /\.(png|jpe?g|webp|gif)$/i
@@ -1482,6 +1492,7 @@ export class Production extends EventEmitter {
   }
 
   rescan(): void {
+    this.importInbox()
     let changed = false
     // a filmstrip that failed (a file briefly locked, a full disk) gets another try with each look at the folder
     this.stripFailed.clear()
@@ -2808,6 +2819,152 @@ export class Production extends EventEmitter {
     return version ? all.find(e => e.version === version) : slotVersion(all)
   }
 
+  /**
+   * A file the person made elsewhere, put on the shelf as theirs: copied into the production and approved (they chose
+   * it). Given for a need, it fills that slot and the agent that asked is told at once.
+   */
+  async addOwn(file: string, o: { slot?: string; need?: string } = {}): Promise<ShelfItem> {
+    if (!SHELF_FILE.test(file)) throw new Error('Only stills, clips and sounds go on the shelf.')
+    const st = statSync(file)
+    if (!st.isFile()) throw new Error('That is not a file.')
+    if (st.size > MAX_OWN_BYTES) throw new Error('That file is too large for the shelf.')
+    // (on another drive, relative() is absolute: that file is outside too)
+    const rel = relative(this.data, file)
+    if (!isAbsolute(rel) && !rel.startsWith('..')) throw new Error('That file is already Studio’s own.')
+    const need = o.need ? this.needs().find(n => n.id === o.need && !n.filled && !n.dropped) : undefined
+    if (o.need && !need) throw new Error('That is no longer needed.')
+    if (need && !NEED_FILE[need.kind].includes(extname(file).slice(1).toLowerCase())) throw new Error(`This needs ${need.kind === 'video' ? 'a clip' : need.kind === 'audio' ? 'a sound' : 'a still'} (${NEED_FILE[need.kind].join(', ')}).`)
+    const title = basename(file, extname(file)).replace(/[_-]+/g, ' ').trim() || basename(file)
+    const slot = need?.slot ?? o.slot ?? title
+    const e = this.publish(this.person, file, { title: need ? slot : title, slot })
+    const own = this.s.shelf.find(x => x.id === e.id)!
+    own.mine = true
+    this.approveAsset(own.id)
+    if (need) {
+      Object.assign(need, { filled: own.id, decided: this.now() })
+      this.log(`${cap(this.person)} gave ${slot}, which ${this.s.agents[need.by]?.name ?? 'an agent'} needed`)
+      // every agent that asked hears now, on a thread of its own about that version
+      for (const to of [need.by, ...(need.also ?? [])])
+        await this.addChange({ where: 'shelf', asset: own.id, kind: 'change', text: `Here is ${slot}, the one you needed. Use it.`, now: true, to }).catch(err => this.log(`couldn't tell ${this.s.agents[to]?.name ?? 'an agent'} about ${slot}: ${(err as Error).message}`))
+    }
+    this.push()
+    return own
+  }
+
+  /** A picture the person pasted: written to a file first, then added as theirs. */
+  async addOwnBytes(name: string, bytes: Uint8Array, o: { need?: string } = {}): Promise<ShelfItem> {
+    if (bytes.byteLength > 200 * 1024 ** 2) throw new Error('That is too large to paste; drop the file instead.')
+    const safe = basename(name).replace(/[^\w. -]+/g, '-') || 'pasted.png'
+    const dir = mkdtempSync(join(tmpdir(), 'conduit-studio-'))
+    const f = join(dir, safe)
+    writeFileSync(f, bytes)
+    try {
+      return await this.addOwn(f, o)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  /** Files dropped in the production's Inbox folder go on the shelf as the person's, then move to Inbox/Added. */
+  importInbox(): void {
+    const dir = join(this.folder, INBOX)
+    let names: string[]
+    try {
+      names = readdirSync(dir)
+    } catch {
+      return
+    }
+    let later = false
+    for (const name of names) {
+      const f = join(dir, name)
+      if (!SHELF_FILE.test(name) || name.startsWith('.')) continue
+      let st
+      try {
+        st = statSync(f)
+      } catch {
+        continue
+      }
+      if (!st.isFile()) continue
+      // a file still being written (a download, a copy) waits until it stops growing
+      if (Date.now() - st.mtimeMs < 2000) {
+        later = true
+        continue
+      }
+      // a file the shelf refused, or one added that couldn't be moved out, stays put and isn't tried (or logged) again
+      // until it changes; a file another app held for a moment (an I/O error) is tried on the next scan
+      const seen = `${st.size}:${st.mtimeMs}`
+      if (this.inboxRefused.get(f) === seen) continue
+      void this.addOwn(f).then(
+        () => {
+          try {
+            const done = join(dir, INBOX_DONE)
+            mkdirSync(done, { recursive: true })
+            let to = join(done, name)
+            for (let i = 2; existsSync(to); i++) to = join(done, `${basename(name, extname(name))} ${i}${extname(name)}`)
+            renameSync(f, to)
+          } catch (e) {
+            this.inboxRefused.set(f, seen)
+            this.log(`added ${name} from the Inbox, but couldn't move it to ${INBOX}/${INBOX_DONE}: ${(e as Error).message}`)
+          }
+        },
+        e => {
+          if (!(e as NodeJS.ErrnoException).code) this.inboxRefused.set(f, seen)
+          this.log(`couldn't add ${name} from the Inbox: ${(e as Error).message}`)
+        }
+      )
+    }
+    if (later && !this.inboxLater) {
+      this.inboxLater = setTimeout(() => ((this.inboxLater = null), !this.closed && this.importInbox()), 2500)
+      this.inboxLater.unref?.()
+    }
+  }
+  private inboxLater: ReturnType<typeof setTimeout> | null = null
+  private inboxRefused = new Map<string, string>()
+
+  /** The Inbox folder, made when the person first asks for it. */
+  inbox(): string {
+    const dir = join(this.folder, INBOX)
+    mkdirSync(dir, { recursive: true })
+    return dir
+  }
+
+  needs(): Need[] {
+    return (this.s.needs ||= [])
+  }
+
+  /** An agent asks for an asset the person makes elsewhere; asking again for the same slot updates the open ask. */
+  need(agentId: string, a: { slot?: unknown; prompt?: unknown; kind?: unknown; shape?: unknown; seconds?: unknown; note?: unknown }): Need {
+    const ag = this.s.agents[agentId]
+    if (!ag) throw new Error('join the production first')
+    const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+    const slot = str(a.slot, 120)
+    const prompt = str(a.prompt, 4000)
+    if (!slot) throw new Error('slot is what it is for, e.g. "Lantern sky"; the file the person gives becomes that slot\'s version')
+    if (!prompt) throw new Error('prompt is what to make, as you would prompt a generator, for the person to copy')
+    const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
+    // asking again without a kind keeps the one asked for
+    const kind = a.kind === 'video' || a.kind === 'audio' || a.kind === 'image' ? a.kind : a.kind === undefined ? (open?.kind ?? 'image') : null
+    if (!kind) throw new Error('kind is image, video or audio')
+    const seconds = typeof a.seconds === 'number' && Number.isFinite(a.seconds) && a.seconds > 0 ? +a.seconds.toFixed(2) : undefined
+    const fields = { prompt, kind, ...(str(a.shape, 40) ? { shape: str(a.shape, 40) } : {}), ...(seconds ? { seconds } : {}), ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}) } as const
+    const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
+    // another agent asking for the same slot shares the ask, and hears its answer too
+    if (open && open.by !== agentId && !open.also?.includes(agentId)) open.also = [...(open.also ?? []), agentId]
+    if (!open) this.needs().unshift(n)
+    this.log(`${ag.name} needs ${slot}`)
+    this.push()
+    return n
+  }
+
+  /** The person says an asset an agent asked for isn't needed; the agent hears it with its notes. */
+  dropNeed(id: string): void {
+    const n = this.needs().find(x => x.id === id && !x.filled && !x.dropped)
+    if (!n) return
+    Object.assign(n, { dropped: true, decided: this.now() })
+    this.log(`${n.slot} isn't needed`)
+    this.push()
+  }
+
   // ---- agents
 
   agentState(a: Agent): AgentView['state'] {
@@ -2915,7 +3072,7 @@ export class Production extends EventEmitter {
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id. Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
-        `Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
+        `When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with need (slot, prompt, kind, shape, seconds): they make it elsewhere and drop it on that slot in Studio, and you're told with your notes. Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
@@ -2926,7 +3083,7 @@ export class Production extends EventEmitter {
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id. Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
-      `Put finished assets on the shelf with studio_publish; find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
+      `Put finished assets on the shelf with studio_publish. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with studio_need (slot, prompt, kind, shape, seconds): they make it elsewhere and drop it on that slot, and you're told. Find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)
@@ -2968,8 +3125,11 @@ export class Production extends EventEmitter {
     const decided = this.s.shelf.filter(e => this.makerOf(e) === agentId && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
     // and about its suggestions
     const suggested = this.s.notes.filter(n => n.by === agentId && n.suggest && (n.suggest.decided ?? 0) > (a?.decisionsRead ?? 0))
+    // and about what it asked the person to make
+    const answered = this.needs().filter(n => (n.by === agentId || n.also?.includes(agentId)) && (n.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
     return {
+      ...(answered.length ? { needs_answered: answered.map(n => ({ slot: n.slot, answer: n.filled ? `${this.person} gave it: shelf version ${this.s.shelf.find(e => e.id === n.filled)?.version ?? 1}, approved` : 'not needed' })) } : {}),
       ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       read_first: mine.some(n => n.batch)
@@ -3109,6 +3269,8 @@ export class Production extends EventEmitter {
         .map(n => (n.suggest?.state === 'trying' && n.suggest.tried !== version ? { ...n, suggest: { ...n.suggest, stale: true } } : n)),
       changes: this.s.changes,
       shelf: this.s.shelf,
+      // open asks first, then the newest answered, a few kept to show what was given
+      needs: [...this.needs().filter(n => !n.filled && !n.dropped), ...this.needs().filter(n => n.filled || n.dropped).slice(0, 10)],
       sources: this.sources(),
       board: this.board(),
       idea: this.idea(),

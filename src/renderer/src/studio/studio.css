@@ -3689,3 +3689,113 @@ button.ghost.blue {
 .activity-sheet .log li.day:first-child {
   margin-top: 0;
 }
+/* the person's own files: a row to add them, what agents need made elsewhere, and the window as a drop target */
+.shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.shelf-head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.needs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+.need {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px dashed var(--aura);
+  border-radius: 12px;
+  background: rgba(126, 163, 255, 0.06);
+}
+.need.over {
+  border-style: solid;
+  background: rgba(126, 163, 255, 0.14);
+}
+.need-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--aura);
+}
+.need-top b {
+  color: var(--ink);
+}
+.need-prompt {
+  margin: 0;
+  color: var(--ink);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  user-select: text;
+}
+.need .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.need .row button {
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+.need-drop {
+  text-align: right;
+}
+.needs + .shelf-body {
+  min-height: 420px;
+}
+.use-it {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.drop-over {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(6, 6, 7, 0.72);
+  pointer-events: none;
+}
+.drop-over > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 48px;
+  border: 2px dashed var(--gold);
+  border-radius: 20px;
+  color: var(--gold);
+  text-align: center;
+  max-width: 460px;
+}
+.drop-over b {
+  font-size: 18px;
+  color: var(--ink);
+}
+.drop-said {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 61;
+  max-width: 560px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--raised);
+  border: 1px solid var(--hair-2);
+  color: var(--ink);
+  white-space: pre-line;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+}

@@ -5,12 +5,13 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type ShelfItem, type StudioView } from '@shared/studio'
+import { MARK_TOOLS, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
 import { markPng, Shape } from './Held'
 import { Thread } from './Side'
+import { addOwnFiles, dropTarget } from './own'
 
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -22,6 +23,7 @@ const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ?
 
 export function stateWord(e: ShelfItem): string {
   const s = shelfState(e)
+  if (e.mine && s === 'approved') return t('Yours')
   return s === 'approved' ? t('Approved') : s === 'declined' ? t('Turned down') : s === 'said' ? t('Approved in chat') : t('Waiting for you')
 }
 
@@ -44,6 +46,7 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
   }, [v.shelf])
   const [filter, setFilter] = useState<Filter>('all')
   const [pick, setPick] = useState<string | null>(null)
+  const [error, setError] = useState('')
   useEffect(() => {
     if (focus) (setPick(focus.id), setFilter('all'))
   }, [focus])
@@ -64,10 +67,26 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
     declined: slots.filter(all => shelfState(lead(all)) === 'declined').length
   }
 
+  const needs = (v.needs ?? []).filter(n => !n.filled && !n.dropped)
+  const head = (
+    <div className="shelf-head">
+      <button onClick={() => void host().act(v.id, { op: 'add-own' }).then(r => r.error ? setError(r.error) : setError(((r.ok as { failed?: string[] } | null)?.failed ?? []).join('\n')))}>
+        <Ic n="plus" s={14} />
+        {t('Add your own…')}
+      </button>
+      <button className="ghost" title={t('Files you put in this folder go on the shelf as yours')} onClick={() => void host().act(v.id, { op: 'inbox' })}>
+        {t('Inbox folder')}
+      </button>
+      <span className="dim small grow">{t('Or drop or paste them anywhere in Studio.')}</span>
+      {error ? <span className="stale small">{error}</span> : null}
+    </div>
+  )
   if (!v.shelf.length)
     return (
       <section className="studio-view shelf-view">
-        <div className="dim empty shelf-empty">{t('Nothing on the shelf yet. Stills, clips and sounds an agent makes for this production show here for you to review.')}</div>
+        {head}
+        {needs.length ? <NeedList v={v} needs={needs} /> : null}
+        <div className="dim empty shelf-empty">{t('Nothing on the shelf yet. Stills, clips and sounds an agent makes for this production show here for you to review, with what you add yourself.')}</div>
       </section>
     )
 
@@ -81,6 +100,8 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
           </button>
         </div>
       ) : null}
+      {head}
+      {needs.length ? <NeedList v={v} needs={needs} /> : null}
       <div className="shelf-body">
         <div className="shelf-list">
           <div className="seg shelf-filter" role="tablist" aria-label={t('Which to show')}>
@@ -100,7 +121,7 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
                   <Thumb v={v} e={e} />
                   <span className="grow">
                     <b>{e.title}</b>
-                    <span className="dim small">{[e.by, all.length > 1 ? t('{n} versions', { n: all.length }) : `v${e.version}`].join(' · ')}</span>
+                    <span className="dim small">{[e.mine ? t('By you') : e.by, all.length > 1 ? t('{n} versions', { n: all.length }) : `v${e.version}`].join(' · ')}</span>
                     <span className={`chip st-${shelfState(e)}`}>{stateWord(e)}</span>
                   </span>
                 </button>
@@ -115,6 +136,62 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
   )
 }
 
+/** What agents asked the person to make elsewhere: the prompt to copy, and a place to drop what they made. */
+function NeedList({ v, needs }: { v: StudioView; needs: Need[] }) {
+  return (
+    <div className="needs" role="list" aria-label={t('Needed')}>
+      {needs.map(n => (
+        <NeedCard key={n.id} v={v} n={n} />
+      ))}
+    </div>
+  )
+}
+
+function NeedCard({ v, n }: { v: StudioView; n: Need }) {
+  const [over, setOver] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const copiedFor = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(copiedFor.current), [])
+  const [error, setError] = useState('')
+  const by = v.agents.find(a => a.id === n.by)?.name ?? t('An agent')
+  const give = (files: File[]) => void addOwnFiles(v.id, files, n.id).then(r => setError(r.error ?? ''), (e: Error) => setError(e.message))
+  const kindWord = n.kind === 'video' ? t('A clip') : n.kind === 'audio' ? t('A sound') : t('A still')
+  return (
+    <div role="listitem" className={'need card' + (over ? ' over' : '')} {...dropTarget(give, setOver)}>
+      <div className="need-top">
+        <Ic n={n.kind === 'audio' ? 'wave' : n.kind === 'video' ? 'film' : 'shelf'} s={16} />
+        <b className="grow">{n.slot}</b>
+        <span className="chip st-new">{t('Needed')}</span>
+      </div>
+      <div className="dim small">{[kindWord, n.shape, n.seconds ? t('{s} s', { s: n.seconds }) : '', t('for {name}', { name: by })].filter(Boolean).join(' · ')}</div>
+      <p className="need-prompt">{n.prompt}</p>
+      {n.note ? <div className="dim small">{n.note}</div> : null}
+      {error ? <div className="stale small">{error}</div> : null}
+      <div className="row">
+        <button
+          className="ghost"
+          onClick={() =>
+            void navigator.clipboard.writeText(n.prompt).then(
+              () => (setCopied(true), clearTimeout(copiedFor.current), (copiedFor.current = setTimeout(() => setCopied(false), 1500))),
+              () => {}
+            )
+          }
+        >
+          {copied ? t('Copied') : t('Copy prompt')}
+        </button>
+        <button className="ghost" onClick={() => void host().act(v.id, { op: 'drop-need', id: n.id })}>
+          {t('Not needed')}
+        </button>
+        <span className="grow" />
+        <button className="on" onClick={() => void host().act(v.id, { op: 'add-own', need: n.id }).then(r => setError(r.error ?? ''))}>
+          {t('Add the file…')}
+        </button>
+      </div>
+      <div className="dim small need-drop">{t('Or drop it here.')}</div>
+    </div>
+  )
+}
+
 function Thumb({ v, e }: { v: StudioView; e: ShelfItem }) {
   const url = studioFileUrl(v, e.file) ?? ''
   if (PICTURE.test(e.kind)) return <img className="thumb" src={url} alt="" loading="lazy" />
@@ -122,6 +199,67 @@ function Thumb({ v, e }: { v: StudioView; e: ShelfItem }) {
   return (
     <span className="thumb icon">
       <Ic n={AUDIO.test(e.kind) ? 'wave' : 'shelf'} s={20} />
+    </span>
+  )
+}
+
+/**
+ * Use a shelf version in the film: as another take of a shot, after one, or as the music. It goes among Your changes
+ * for an agent to make, like every other change; Studio doesn't cut it in itself.
+ */
+function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [shot, setShot] = useState(1)
+  const [as, setAs] = useState<'take' | 'after'>('take')
+  const [said, setSaid] = useState('')
+  const clear = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(clear.current), [])
+  const shots = v.cuts.working?.items.length ?? v.plan.scenes.length
+  const add = async (text: string) => {
+    const r = await host().act(v.id, { op: 'change', where: 'shelf', asset: e.id, text })
+    if (r.error) return setSaid(r.error)
+    setOpen(false)
+    setSaid(t('In Your changes, to send with the rest.'))
+    clearTimeout(clear.current)
+    clear.current = setTimeout(() => setSaid(''), 3000)
+  }
+  if (audio)
+    return (
+      <>
+        {said ? <span className="dim small">{said}</span> : null}
+        <button className="ghost" title={t('Add a change that uses this')} onClick={() => void add(t('Use this as the music instead'))}>
+          {t('Use as the music')}
+        </button>
+      </>
+    )
+  return (
+    <span className="use-it">
+      {said ? <span className="dim small">{said}</span> : null}
+      {open && shots ? (
+        <>
+          <select value={as} aria-label={t('How to use it')} onChange={x => setAs(x.target.value as 'take' | 'after')}>
+            <option value="take">{t('as another take of')}</option>
+            <option value="after">{t('after')}</option>
+          </select>
+          <select value={shot} aria-label={t('Which shot')} onChange={x => setShot(+x.target.value)}>
+            {Array.from({ length: shots }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {t('Shot {n}', { n: i + 1 })}
+              </option>
+            ))}
+          </select>
+          <button className="on" onClick={() => void add(as === 'take' ? t('Use this as another take of shot {n}', { n: shot }) : t('Put this in after shot {n}', { n: shot }))}>
+            {t('Add to Your changes')}
+          </button>
+          <button className="ghost" onClick={() => setOpen(false)}>
+            {t('Cancel')}
+          </button>
+        </>
+      ) : (
+        <button className="ghost" title={t('Add a change that uses this')} onClick={() => (shots ? setOpen(true) : void add(t('Use this')))}>
+          {t('Use in the film…')}
+        </button>
+      )}
     </span>
   )
 }
@@ -184,7 +322,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
       <div className="bar review-bar">
         <div className="title">
           <b>{e.title}</b>
-          <span className="dim">{[`v${e.version}`, e.by, e.note].filter(Boolean).join(' · ')}</span>
+          <span className="dim">{[`v${e.version}`, e.mine ? t('By you') : e.by, e.note].filter(Boolean).join(' · ')}</span>
         </div>
         <span className="grow" />
         {all.length > 1 ? (
@@ -339,14 +477,16 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
             <Ic n="check" s={14} />
             {e.approved ? t('Approved') : shelfState(e) === 'said' ? t('Confirm approval') : t('Approve')}
           </button>
-          <button onClick={() => setAsking('changes')}>{t('Ask for changes')}</button>
-          <button className="ghost" disabled={e.declined} onClick={() => setAsking('decline')}>
-            {e.declined ? t('Turned down') : t('Turn down')}
-          </button>
+          {e.mine ? null : (
+            <>
+              <button onClick={() => setAsking('changes')}>{t('Ask for changes')}</button>
+              <button className="ghost" disabled={e.declined} onClick={() => setAsking('decline')}>
+                {e.declined ? t('Turned down') : t('Turn down')}
+              </button>
+            </>
+          )}
           <span className="grow" />
-          <button className="ghost" title={t('Add a change that uses this')} onClick={() => void host().act(v.id, { op: 'change', where: 'shelf', asset: e.id, text: AUDIO.test(e.kind) ? t('Use this as the music instead') : t('Use this') })}>
-            {t('Use it…')}
-          </button>
+          <UseIt v={v} e={e} audio={AUDIO.test(e.kind)} />
         </div>
       )}
       {notes.length ? (

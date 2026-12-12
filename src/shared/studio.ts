@@ -511,6 +511,42 @@ export interface ShelfItem {
   saidApproved?: boolean
   /** when the person last approved it or turned it down. */
   decided?: number
+  /** the person added it themselves (made elsewhere, dropped in, pasted or put in the Inbox folder). */
+  mine?: boolean
+}
+
+/** What can go on the shelf: stills, clips and sounds. */
+export const SHELF_FILE = /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac)$/i
+/** The files that fill a need of each kind. */
+export const NEED_FILE: Record<'image' | 'video' | 'audio', string[]> = { image: ['png', 'jpg', 'jpeg', 'webp', 'gif'], video: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'], audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }
+
+/** Most a file the person adds may weigh. */
+export const MAX_OWN_BYTES = 4 * 1024 ** 3
+
+/**
+ * An asset an agent needs and the person makes elsewhere: the agent leaves the prompt, and the file the person drops
+ * on it becomes that slot's version, approved, and the agent is told.
+ */
+export interface Need {
+  id: string
+  slot: string
+  /** what to make, as the agent would prompt a generator, for the person to copy. */
+  prompt: string
+  kind: 'image' | 'video' | 'audio'
+  /** e.g. 16:9, 1920×1080 */
+  shape?: string
+  seconds?: number
+  note?: string
+  /** the agent that asked. */
+  by: string
+  /** other agents that asked for the same slot while it was open; they hear when it's given too. */
+  also?: string[]
+  created: number
+  /** the shelf version the person gave it. */
+  filled?: string
+  /** the person said it isn't needed. */
+  dropped?: boolean
+  decided?: number
 }
 
 /** Where a version on the shelf stands for the person reviewing it. */
@@ -612,6 +648,8 @@ export interface StudioView {
   notes: Note[]
   changes: Change[]
   shelf: ShelfItem[]
+  /** assets agents asked the person to make, open ones first. */
+  needs: Need[]
   sources: SourceInfo[]
   board: Beat[]
   /** The film in a sentence or two, as an agent put it on the Board ('' when none). */
