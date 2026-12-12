@@ -533,6 +533,8 @@ export interface Need {
   note?: string
   /** the agent that asked. */
   by: string
+  /** other agents that asked for the same slot while it was open; they hear when it's given too. */
+  also?: string[]
   created: number
   /** the shelf version the person gave it. */
   filled?: string

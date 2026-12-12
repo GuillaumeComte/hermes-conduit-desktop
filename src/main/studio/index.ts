@@ -557,6 +557,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       }
       const added: string[] = []
       const failed: string[] = []
+      if (!a.need && paths.length > 50) failed.push(t('{n} more were left out; add up to 50 at a time.', { n: paths.length - 50 }))
       for (const f of paths.slice(0, 50)) {
         try {
           added.push((await p.addOwn(f, { need: typeof a.need === 'string' ? a.need : undefined })).id)

@@ -152,7 +152,7 @@ function NeedCard({ v, n }: { v: StudioView; n: Need }) {
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const by = v.agents.find(a => a.id === n.by)?.name ?? t('An agent')
-  const give = (files: File[]) => void addOwnFiles(v.id, files, n.id).then(r => setError(r.error ?? ''))
+  const give = (files: File[]) => void addOwnFiles(v.id, files, n.id).then(r => setError(r.error ?? ''), (e: Error) => setError(e.message))
   const kindWord = n.kind === 'video' ? t('A clip') : n.kind === 'audio' ? t('A sound') : t('A still')
   return (
     <div role="listitem" className={'need card' + (over ? ' over' : '')} {...dropTarget(give, setOver)}>
@@ -210,13 +210,16 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
   const [shot, setShot] = useState(1)
   const [as, setAs] = useState<'take' | 'after'>('take')
   const [said, setSaid] = useState('')
+  const clear = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(clear.current), [])
   const shots = v.cuts.working?.items.length ?? v.plan.scenes.length
   const add = async (text: string) => {
     const r = await host().act(v.id, { op: 'change', where: 'shelf', asset: e.id, text })
     if (r.error) return setSaid(r.error)
     setOpen(false)
     setSaid(t('In Your changes, to send with the rest.'))
-    setTimeout(() => setSaid(''), 3000)
+    clearTimeout(clear.current)
+    clear.current = setTimeout(() => setSaid(''), 3000)
   }
   if (audio)
     return (
