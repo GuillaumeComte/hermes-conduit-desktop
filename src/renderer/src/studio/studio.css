@@ -3665,12 +3665,17 @@ button.on.blue {
 }
 button.ghost.blue {
   color: var(--aura);
+}
 .said .anchor.flat {
   cursor: default;
 }
-/* a paused clip keeps its controls while it is being marked */
+/* a paused clip keeps its controls while it is being marked: only the pointer surface stops above them, the drawing keeps the whole picture */
 .review .marks.on-video {
   bottom: 44px;
+}
+.review .marks.on-video > svg {
+  height: auto;
+  bottom: -44px;
 }
 /* Activity: opened from More to inspect, never beside the work */
 .activity-sheet {

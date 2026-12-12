@@ -14,7 +14,7 @@ import { Thread } from './Side'
 
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
-const VIDEO = /^(mp4|mov|webm|m4v|mkv|avi)$/
+const VIDEO = /^(mp4|mov|webm|m4v)$/
 
 type Filter = 'all' | 'waiting' | 'approved' | 'declined'
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
@@ -53,6 +53,8 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
     return filter === 'all' || (filter === 'waiting' ? s === 'new' || s === 'said' : filter === 'approved' ? s === 'approved' : s === 'declined')
   })
   const said = v.shelf.filter(e => shelfState(e) === 'said')
+  // one approval a slot: Confirm all approves the newest said version of each
+  const saidSlots = new Set(said.map(e => e.slot)).size
   const saidBy = [...new Set(said.map(e => e.by))]
   const current = v.shelf.find(e => e.id === pick) ?? (shown[0] ? lead(shown[0]) : undefined)
   const counts = {
@@ -73,9 +75,9 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
     <section className="studio-view shelf-view">
       {said.length ? (
         <div className="said-banner" role="status">
-          <span className="grow">{t('{who} says you approved {n} of these in chat.', { who: saidBy.join(', '), n: said.length })}</span>
+          <span className="grow">{t('{who} says you approved {n} of these in chat.', { who: saidBy.join(', '), n: saidSlots })}</span>
           <button className="on" onClick={() => void host().act(v.id, { op: 'confirm-said' })}>
-            {t('Confirm all {n}', { n: said.length })}
+            {t('Confirm all {n}', { n: saidSlots })}
           </button>
         </div>
       ) : null}
