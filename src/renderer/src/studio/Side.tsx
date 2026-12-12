@@ -2,10 +2,10 @@
  * Beside the Stage and the Cut: the person's changes, collected anywhere in
  * the production and sent together (or kept as pins agents preserve, or
  * parked as "just looking"); the agents in the production and whether a
- * change reaches them at once; the notes sent and what came back; the shelf;
- * what happened.
+ * change reaches them at once; the notes sent and what came back; the shelf.
+ * What happened (the log) is kept behind More > Activity, not here.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { STUDIO_FPS, lastSaid, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
@@ -70,37 +70,6 @@ function moved(v: StudioView, ch: Anchor): string | null {
 const ago = (ms: number) => {
   const s = Math.round((Date.now() - ms) / 1000)
   return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
-}
-
-const FOLDED = 'conduit.studio.folded'
-
-/** A side section that folds; what the person folded stays folded. Empty sections start folded. */
-function Section({ id, title, count, empty, children }: { id: string; title: string; count?: number; empty?: boolean; children: ReactNode }) {
-  const [folded, setFolded] = useState<boolean | null>(() => {
-    const all = JSON.parse(localStorage.getItem(FOLDED) ?? '{}') as Record<string, boolean>
-    return id in all ? all[id] : null
-  })
-  const shut = folded ?? !!empty
-  const toggle = () => {
-    const all = JSON.parse(localStorage.getItem(FOLDED) ?? '{}') as Record<string, boolean>
-    all[id] = !shut
-    localStorage.setItem(FOLDED, JSON.stringify(all))
-    setFolded(!shut)
-  }
-  return (
-    <section className={'fold' + (shut ? ' shut' : '')}>
-      <h3>
-        <button className="fold-head" aria-expanded={!shut} onClick={toggle}>
-          <span className="caret" aria-hidden="true">
-            ›
-          </span>
-          {title}
-          {count ? <span className="count">{count}</span> : null}
-        </button>
-      </h3>
-      {shut ? null : children}
-    </section>
-  )
 }
 
 const TAB = 'conduit.studio.sideTab'
@@ -396,21 +365,6 @@ export function Side({
               )
             )}
           </div>
-
-          <Section id="activity" title={t('Activity')} empty={!v.log.length}>
-            {v.log.length ? (
-              <ol className="log">
-                {v.log.slice(0, 30).map((l, i) => (
-                  <li key={`${l.t}-${i}`}>
-                    <time>{new Date(l.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-                    <span>{l.m}</span>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <div className="dim empty">{t('No activity yet.')}</div>
-            )}
-          </Section>
         </div>
       )}
       {tab === 'room' && live.length ? (

@@ -361,7 +361,8 @@ export class Production extends EventEmitter {
 
   log(m: string): void {
     this.s.log.unshift({ t: this.now(), m })
-    this.s.log = this.s.log.slice(0, 120)
+    // kept for Activity, which the person opens to inspect what happened; the view carries the newest part
+    this.s.log = this.s.log.slice(0, 600)
   }
 
   plan(): Plan {
@@ -3081,7 +3082,7 @@ export class Production extends EventEmitter {
         const { token: _t, ...a } = full
         return { ...a, state: this.agentState(full), live: c.live, why: c.why }
       }),
-      log: this.s.log.slice(0, 30),
+      log: this.s.log.slice(0, 200),
       queue: [...this.queue],
       rendering: this.job ? { ...this.job } : null,
       files,

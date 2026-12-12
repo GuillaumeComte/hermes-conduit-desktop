@@ -14,8 +14,10 @@ let root: Root
 let element: HTMLElement
 type SideProps = { v: StudioView; to?: string; onTo: () => void; onJump: () => void; onAgents: () => void }
 type CopyProps = { code: string }
+type ActivityProps = { log: { t: number; m: string }[]; onClose: () => void }
 let Side: (p: SideProps) => null
 let CopyBlock: (p: CopyProps) => null
+let ActivitySheet: (p: ActivityProps) => null
 
 const SIDE = '../src/renderer/src/studio/Side'
 const STUDIO = '../src/renderer/src/studio/Studio'
@@ -28,6 +30,7 @@ beforeEach(async () => {
   root = createRoot(element)
   Side = ((await import(/* @vite-ignore */ SIDE)) as { Side: typeof Side }).Side
   CopyBlock = ((await import(/* @vite-ignore */ STUDIO)) as { CopyBlock: typeof CopyBlock }).CopyBlock
+  ActivitySheet = ((await import(/* @vite-ignore */ STUDIO)) as { ActivitySheet: typeof ActivitySheet }).ActivitySheet
 })
 
 afterEach(() => {
@@ -66,24 +69,19 @@ const view = (log: { t: number; m: string }[]): StudioView =>
 const noop = () => {}
 const drawSide = (v: StudioView) => act(() => root.render(createElement(Side, { v, to: undefined, onTo: noop, onJump: noop, onAgents: noop })))
 
-/** A folded section's head, by the name it shows. */
-const foldHead = (name: string): HTMLButtonElement => {
-  const head = [...element.querySelectorAll<HTMLButtonElement>('button.fold-head')].find(b => b.textContent?.includes(name))
-  if (!head) throw new Error(`no ${name} section head`)
-  return head
-}
-
 describe('the Studio window, drawn', () => {
-  it('says Activity has nothing yet when it is unfolded empty, as Sent and Shelf do', () => {
-    drawSide(view([]))
-    act(() => foldHead('Activity').click())
+  it('keeps Activity out of the side panel: it opens from More, and says when it has nothing yet', () => {
+    drawSide(view([{ t: Date.now(), m: 'Approved the Cut' }]))
+    expect(element.textContent).not.toContain('Approved the Cut')
+    act(() => root.render(createElement(ActivitySheet, { log: [], onClose: noop })))
     expect(element.textContent).toContain('No activity yet.')
   })
 
-  it('lists Activity’s lines instead of the empty line once there are some', () => {
-    drawSide(view([{ t: Date.now(), m: 'Approved the Cut' }]))
-    expect(element.textContent).toContain('Approved the Cut')
-    expect(element.textContent).not.toContain('No activity yet.')
+  it('lists every Activity line, newest first, under its day', () => {
+    const now = Date.now()
+    act(() => root.render(createElement(ActivitySheet, { log: [{ t: now, m: 'Approved the Cut' }, { t: now - 1000, m: 'B-1 sent: 1 change' }], onClose: noop })))
+    expect([...element.querySelectorAll('.log li span')].map(x => x.textContent)).toEqual(['Approved the Cut', 'B-1 sent: 1 change'])
+    expect(element.querySelectorAll('.log .day')).toHaveLength(1)
   })
 
   it('keeps an agent’s unfinished steps in the Room between its calls, and lists each note as a thread, by its last line', () => {
