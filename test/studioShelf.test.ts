@@ -83,6 +83,10 @@ describe('the Shelf, drawn', () => {
     expect(element.querySelector('.said-banner')?.textContent).toContain('Nahida says you approved 1 of these in chat.')
     await act(async () => button('Confirm all 1').click())
     expect(act$).toHaveBeenCalledWith('p1', { op: 'confirm-said' })
+    // two said versions of one slot are one approval
+    draw(view([...shelf, item({ id: 'card0', slot: 'Card', version: 0, saidApproved: true, created: 5 })]))
+    expect(element.querySelector('.said-banner')?.textContent).toContain('Nahida says you approved 1 of these in chat.')
+    draw(view(shelf))
     act(() => button('Approved', element.querySelector('.shelf-filter')!).click())
     expect(cards()).toEqual([['Sky', 'Approved']])
   })
