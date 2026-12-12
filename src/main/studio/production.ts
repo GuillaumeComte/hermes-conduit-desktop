@@ -2302,7 +2302,7 @@ export class Production extends EventEmitter {
     range?: [number, number] | null
     track?: Track
     asset?: string
-    /** where 'cut': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
+    /** where 'cut' or 'film': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
     cutKey?: string
     /** where 'cut': what the person marked on the held frame, and the same drawn as a transparent PNG (base64) at the frame's size. */
     mark?: unknown
@@ -2614,9 +2614,12 @@ export class Production extends EventEmitter {
       const fps = c.fps ?? STUDIO_FPS
       const f0 = Math.min(c.frames - 1, Math.round(at * fps))
       const to = num(a.to_s)
-      const f1 = to !== undefined && to > at ? Math.min(c.frames - 1, Math.round(to * fps)) : f0
-      const mark = f1 === f0 ? this.markFrom(a.point, a.box) : undefined
-      if (f1 === f0 && (a.point !== undefined || a.box !== undefined) && !mark) throw new Error('point is [x, y] and box is [x, y, w, h], each a fraction of the frame from 0 to 1')
+      if (to !== undefined && to <= at) throw new Error('to_s ends the stretch, so it comes after at_s')
+      const f1 = to !== undefined ? Math.min(c.frames - 1, Math.round(to * fps)) : f0
+      const pointed = a.point !== undefined || a.box !== undefined
+      if (pointed && to !== undefined) throw new Error('point and box mark one frame: give at_s alone with them, or a stretch (at_s and to_s) without them')
+      const mark = this.markFrom(a.point, a.box)
+      if (pointed && !mark) throw new Error('point is [x, y] and box is [x, y, w, h], each a fraction of the frame from 0 to 1')
       where = await this.anchorFor({ where: 'cut', cut: 'working', cutKey: c.key, frame: f0, range: f1 > f0 ? [f0, f1] : null, mark, kind: 'change', text })
     } else where = { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true }
     const { id: _id, kind: _kind, status: _status, created: _created, text: _text, ...anchorOnly } = where as Change
@@ -2682,7 +2685,7 @@ export class Production extends EventEmitter {
     if (n.suggest.state === 'open' && n.suggest.plan) this.trySuggestion(id)
     else if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
     // as with Undo: once something else changed the plan, the agent can't be told its change is what stands
-    else if (n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it may not be in the Cut as suggested. Reply to ask the agent to check it.')
+    else if (n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it may not be in the Cut as suggested. Dismiss it, or reply to ask the agent to check it.')
     Object.assign(n.suggest, { state: 'kept', decided: this.now() })
     delete n.suggest.was
     this.log(`kept ${n.id}`)
@@ -2697,14 +2700,16 @@ export class Production extends EventEmitter {
   async dismissSuggestion(id: string, why?: string): Promise<Note> {
     const n = this.suggestion(id)
     if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
-    if (n.suggest.state === 'trying') {
-      if (n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it can’t be undone by itself. Keep it, or ask the agent to take it back out.')
+    // undone while nothing else changed the plan since; after that, putting the old plan back would undo the rest too,
+    // so the plan stands and the agent hears its change may still be in it
+    const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
+    if (n.suggest.state === 'trying' && !stayed) {
       writeFileSync(join(this.data, 'cut.json'), n.suggest.was ?? '')
       this.planChanged()
     }
-    Object.assign(n.suggest, { state: 'dismissed', decided: this.now() })
+    Object.assign(n.suggest, { state: 'dismissed', decided: this.now(), ...(stayed ? { stayed: true } : {}) })
     delete n.suggest.was
-    this.log(`dismissed ${n.id}`)
+    this.log(stayed ? `dismissed ${n.id}; the plan changed after it was tried, so it stays as it is` : `dismissed ${n.id}`)
     if (why?.trim()) await this.answerNote(n.id, why)
     this.push()
     return n
@@ -2847,7 +2852,13 @@ export class Production extends EventEmitter {
     const moved: Note[] = []
     for (const [oid, o] of Object.entries(this.s.agents)) {
       if (oid === id || o.name !== name || o.kind !== b.kind || !this.deps.reach.capabilities(o).gone) continue
-      for (const n of this.s.notes) if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+      for (const n of this.s.notes) {
+        if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+        // its suggestions too, so it still hears what the person decided about them
+        else if (n.suggest && n.by === oid) (n.by = id), (n.to = id)
+      }
+      // what it already read of the person's decisions isn't told again
+      if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
       delete this.s.agents[oid]
     }
     if (!prev) this.log(`${name} joined (${b.kind}${b.version ? ' ' + b.version : ''}; ${this.deps.reach.capabilities(a).live ? 'changes reach it at once' : 'changes wait until it checks'})`)
@@ -2953,7 +2964,7 @@ export class Production extends EventEmitter {
     const suggested = this.s.notes.filter(n => n.by === agentId && n.suggest && (n.suggest.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
     return {
-      ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed' })) } : {}),
+      ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       read_first: mine.some(n => n.batch)
         ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`

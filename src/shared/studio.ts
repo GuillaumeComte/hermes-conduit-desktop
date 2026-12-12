@@ -481,6 +481,8 @@ export interface Suggestion {
   was?: string
   tried?: string
   decided?: number
+  /** dismissed after the plan moved past the try, so its change wasn't taken back out. */
+  stayed?: boolean
 }
 
 /** When the last line on a note was said: what the Room orders its threads by. */
