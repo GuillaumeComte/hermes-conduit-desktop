@@ -2100,13 +2100,13 @@ export class Production extends EventEmitter {
   }
 
   /** A shelf picture, or a clip's frame at `t` seconds, kept in the production with what the person drew laid over it. */
-  private async assetFrame(e: ShelfItem, t: number | undefined, tag: string, overlay?: string): Promise<string | null> {
+  private async assetFrame(e: ShelfItem, t: number | undefined, tag: string, overlay?: string, size?: { w: number; h: number }): Promise<string | null> {
     const tools = this.deps.tools()
     if (!tools) return null
     const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
     try {
       if (t !== undefined) {
-        const [buf] = await clipFrames(tools, e.file, [t], { size: this.s.stage })
+        const [buf] = await clipFrames(tools, e.file, [t], { size: size ?? this.s.stage })
         if (!buf) return null
         writeFileSync(tmp, buf)
       } else copyFileSync(e.file, tmp)
@@ -2393,7 +2393,8 @@ export class Production extends EventEmitter {
         ...(mark ? { mark } : {})
       })
       // what the person marked on the picture, or the frame of a clip they stopped at, drawn as they saw it
-      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, at, ch.id, mark ? b.overlay : undefined).catch(() => null)) ?? ch.frame
+      // a clip's frame is taken at the size the person marked it at (its own), so the drawing lands where they drew it
+      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, at, ch.id, mark ? b.overlay : undefined, mark ? { w: mark.w, h: mark.h } : undefined).catch(() => null)) ?? ch.frame
     } else {
       const sc = this.s.stage.scene ?? undefined
       const [buf] = await this.shots(sc, [b.t ?? 0], { box: b.box })
@@ -2563,7 +2564,8 @@ export class Production extends EventEmitter {
   approveAsset(id: string): void {
     const e = this.s.shelf.find(x => x.id === id)
     if (!e) return
-    for (const x of this.s.shelf) if (x.slot === e.slot) x.approved = false
+    // one approved version a slot: what an agent said about another one no longer stands either
+    for (const x of this.s.shelf) if (x.slot === e.slot) Object.assign(x, { approved: false, saidApproved: false })
     Object.assign(e, { approved: true, declined: false, saidApproved: false, decided: this.now() })
     this.log(`approved ${e.title} v${e.version}`)
     this.push()
@@ -2571,9 +2573,11 @@ export class Production extends EventEmitter {
 
   /** Every version an agent said was approved in its chat, approved here at once: the person confirms what they already said. */
   confirmSaid(): number {
-    const said = this.s.shelf.filter(e => e.saidApproved && !e.approved && !e.declined)
-    for (const e of said) this.approveAsset(e.id)
-    return said.length
+    // a slot has one approved version: the newest one said approved
+    const said = new Map<string, ShelfItem>()
+    for (const e of this.s.shelf) if (e.saidApproved && !e.approved && !e.declined && (said.get(e.slot)?.version ?? 0) < e.version) said.set(e.slot, e)
+    for (const e of said.values()) this.approveAsset(e.id)
+    return said.size
   }
 
   /**
@@ -2792,7 +2796,8 @@ export class Production extends EventEmitter {
     const pins = this.pins()
     // what the person decided about this agent's shelf versions since it last looked
     const a = this.s.agents[agentId]
-    const decided = this.s.shelf.filter(e => (e.agent ? e.agent === agentId : e.by === a?.name) && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
+    // (by the maker as makerOf finds it: an agent that joined again under a new id still hears of its versions)
+    const decided = this.s.shelf.filter(e => this.makerOf(e) === agentId && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
     return {
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),

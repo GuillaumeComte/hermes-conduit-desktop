@@ -1027,6 +1027,22 @@ describe('the shelf', () => {
     expect(p.confirmSaid()).toBe(0)
   })
 
+  it('confirms the newest version said approved in a slot, and an approval clears what was said of the others', () => {
+    const { p } = production()
+    const src = tmp()
+    for (const f of ['a', 'b', 'c']) writeFileSync(join(src, f + '.png'), f)
+    const v1 = p.publish('Nahida', join(src, 'a.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    const v2 = p.publish('Nahida', join(src, 'b.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    expect(p.confirmSaid()).toBe(1)
+    expect(p.pickAsset('Sky')?.id).toBe(v2.id)
+    expect(p.shelfItems().find(e => e.id === v1.id)).toMatchObject({ approved: false, saidApproved: false })
+    const v3 = p.publish('Nahida', join(src, 'c.png'), { title: 'Sky', slot: 'Sky', saidApproved: true })
+    p.approveAsset(v1.id)
+    expect(p.shelfItems().find(e => e.id === v3.id)?.saidApproved).toBe(false)
+    expect(p.confirmSaid()).toBe(0)
+    expect(p.pickAsset('Sky')?.id).toBe(v1.id)
+  })
+
   it('tells the agent that made a version when the person turns it down, and what was decided since it last looked', async () => {
     const { p, pokes, live } = production()
     const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
@@ -1076,6 +1092,20 @@ describe('the shelf', () => {
     const blue = px(at.frame!, 10, 10)
     expect(blue[2]).toBeGreaterThan(150)
   }, 30_000)
+
+  it('tells an agent that joined again under a new id what was decided about what it published before', () => {
+    const { p, gone } = production()
+    const src = tmp()
+    writeFileSync(join(src, 'a.png'), 'one')
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const e = p.publish('Claude', join(src, 'a.png'), { title: 'Card', slot: 'Card', agent: first.id })
+    // its session ended, and it came back in a new one
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(again.id).not.toBe(first.id)
+    p.approveAsset(e.id)
+    expect(p.openNotes(again.id).shelf_decisions).toEqual([{ slot: 'Card', version: 1, title: 'Card', decision: 'approved' }])
+  })
 
   it('finds the maker by name when it published without an id, and none once it left', async () => {
     const { p } = production()

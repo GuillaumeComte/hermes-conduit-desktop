@@ -479,8 +479,9 @@ export function Thread({
   n: Note
   live: StudioView['agents']
   nameOf: (id: string | null) => string
-  onJump: (ch: Anchor) => void
-  onCompare: (before: string, after: string, frames: [number, number]) => void
+  /** where a note points and its before and after; the shelf's review leaves them out (it is already there). */
+  onJump?: (ch: Anchor) => void
+  onCompare?: (before: string, after: string, frames: [number, number]) => void
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -519,7 +520,7 @@ export function Thread({
             {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
           </div>
           <div className="text">{n.text}</div>
-          {n.film ? (
+          {n.film || !onJump ? (
             // the whole film is nowhere to go
             <span className="anchor flat">
               <Ic n="pin" s={11} />
@@ -545,7 +546,7 @@ export function Thread({
           </div>
         </div>
       ))}
-      {before && after ? (
+      {before && after && onCompare ? (
         <button className="ghost compare-ba" onClick={() => onCompare(before.id, after.id, (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
           <Ic n="compare" s={13} />
           {t('Compare before and after')}
