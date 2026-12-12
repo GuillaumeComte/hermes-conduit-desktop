@@ -2325,9 +2325,10 @@ export class Production extends EventEmitter {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
     if (b.where === 'film') {
-      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest
-      const c = (b.cutKey ? this.cutSeen('working', b.cutKey) : undefined) ?? this.cutById('working')
-      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true })
+      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest; one the window
+      // named that is gone keeps its key, so the before pass is that cut's kept pass or none, never a newer stand-in
+      const c = b.cutKey ? this.cutSeen('working', b.cutKey) : this.cutById('working')
+      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key ?? b.cutKey, film: true })
     } else if (b.where === 'cut') {
       const c = this.cutSeen(b.cut, b.cutKey)
       if (!c?.starts || !c.file) throw new Error('that Cut is not ready')

@@ -119,4 +119,12 @@ describe('the Shelf, drawn', () => {
     await act(async () => button('Turn it down').click())
     expect(act$).toHaveBeenCalledWith('p1', { op: 'decline-asset', id: 'sky2', why: 'Too dark' })
   })
+
+  it('links the shots that use a version when the shelf is on Windows', () => {
+    const win = shelf.map(e => ({ ...e, file: `C:\\films\\opening\\.conduit-studio\\shelf\\${e.id}.png` }))
+    draw(view(win))
+    act(() => (element.querySelectorAll('.shelf-card')[1] as HTMLButtonElement).click())
+    act(() => button('v2', element.querySelector('.versions')!).click())
+    expect(element.querySelector('.used')?.textContent).toContain('3')
+  })
 })
