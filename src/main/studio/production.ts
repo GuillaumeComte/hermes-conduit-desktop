@@ -64,6 +64,7 @@ import {
   type ShelfItem,
   type Need,
   SHELF_FILE,
+  NEED_FILE,
   MAX_OWN_BYTES,
   type SourceInfo,
   type StudioView,
@@ -2312,7 +2313,7 @@ export class Production extends EventEmitter {
     range?: [number, number] | null
     track?: Track
     asset?: string
-    /** where 'cut': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
+    /** where 'cut' or 'film': the key of the Cut the window shows, which may be one a newer Working Cut replaced. */
     cutKey?: string
     /** where 'cut': what the person marked on the held frame, and the same drawn as a transparent PNG (base64) at the frame's size. */
     mark?: unknown
@@ -2335,9 +2336,10 @@ export class Production extends EventEmitter {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
     if (b.where === 'film') {
-      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest
-      const c = (b.cutKey ? this.cutSeen('working', b.cutKey) : undefined) ?? this.cutById('working')
-      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true })
+      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest; one the window
+      // named that is gone keeps its key, so the before pass is that cut's kept pass or none, never a newer stand-in
+      const c = b.cutKey ? this.cutSeen('working', b.cutKey) : this.cutById('working')
+      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key ?? b.cutKey, film: true })
     } else if (b.where === 'cut') {
       const c = this.cutSeen(b.cut, b.cutKey)
       if (!c?.starts || !c.file) throw new Error('that Cut is not ready')
@@ -2624,9 +2626,12 @@ export class Production extends EventEmitter {
       const fps = c.fps ?? STUDIO_FPS
       const f0 = Math.min(c.frames - 1, Math.round(at * fps))
       const to = num(a.to_s)
-      const f1 = to !== undefined && to > at ? Math.min(c.frames - 1, Math.round(to * fps)) : f0
-      const mark = f1 === f0 ? this.markFrom(a.point, a.box) : undefined
-      if (f1 === f0 && (a.point !== undefined || a.box !== undefined) && !mark) throw new Error('point is [x, y] and box is [x, y, w, h], each a fraction of the frame from 0 to 1')
+      if (to !== undefined && to <= at) throw new Error('to_s ends the stretch, so it comes after at_s')
+      const f1 = to !== undefined ? Math.min(c.frames - 1, Math.round(to * fps)) : f0
+      const pointed = a.point !== undefined || a.box !== undefined
+      if (pointed && to !== undefined) throw new Error('point and box mark one frame: give at_s alone with them, or a stretch (at_s and to_s) without them')
+      const mark = this.markFrom(a.point, a.box)
+      if (pointed && !mark) throw new Error('point is [x, y] and box is [x, y, w, h], each a fraction of the frame from 0 to 1')
       where = await this.anchorFor({ where: 'cut', cut: 'working', cutKey: c.key, frame: f0, range: f1 > f0 ? [f0, f1] : null, mark, kind: 'change', text })
     } else where = { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true }
     const { id: _id, kind: _kind, status: _status, created: _created, text: _text, ...anchorOnly } = where as Change
@@ -2692,7 +2697,7 @@ export class Production extends EventEmitter {
     if (n.suggest.state === 'open' && n.suggest.plan) this.trySuggestion(id)
     else if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
     // as with Undo: once something else changed the plan, the agent can't be told its change is what stands
-    else if (n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it may not be in the Cut as suggested. Reply to ask the agent to check it.')
+    else if (n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it may not be in the Cut as suggested. Dismiss it, or reply to ask the agent to check it.')
     Object.assign(n.suggest, { state: 'kept', decided: this.now() })
     delete n.suggest.was
     this.log(`kept ${n.id}`)
@@ -2707,14 +2712,16 @@ export class Production extends EventEmitter {
   async dismissSuggestion(id: string, why?: string): Promise<Note> {
     const n = this.suggestion(id)
     if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
-    if (n.suggest.state === 'trying') {
-      if (n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it can’t be undone by itself. Keep it, or ask the agent to take it back out.')
+    // undone while nothing else changed the plan since; after that, putting the old plan back would undo the rest too,
+    // so the plan stands and the agent hears its change may still be in it
+    const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
+    if (n.suggest.state === 'trying' && !stayed) {
       writeFileSync(join(this.data, 'cut.json'), n.suggest.was ?? '')
       this.planChanged()
     }
-    Object.assign(n.suggest, { state: 'dismissed', decided: this.now() })
+    Object.assign(n.suggest, { state: 'dismissed', decided: this.now(), ...(stayed ? { stayed: true } : {}) })
     delete n.suggest.was
-    this.log(`dismissed ${n.id}`)
+    this.log(stayed ? `dismissed ${n.id}; the plan changed after it was tried, so it stays as it is` : `dismissed ${n.id}`)
     if (why?.trim()) await this.answerNote(n.id, why)
     this.push()
     return n
@@ -2821,9 +2828,12 @@ export class Production extends EventEmitter {
     const st = statSync(file)
     if (!st.isFile()) throw new Error('That is not a file.')
     if (st.size > MAX_OWN_BYTES) throw new Error('That file is too large for the shelf.')
-    if (!relative(this.data, file).startsWith('..')) throw new Error('That file is already Studio’s own.')
+    // (on another drive, relative() is absolute: that file is outside too)
+    const rel = relative(this.data, file)
+    if (!isAbsolute(rel) && !rel.startsWith('..')) throw new Error('That file is already Studio’s own.')
     const need = o.need ? this.needs().find(n => n.id === o.need && !n.filled && !n.dropped) : undefined
     if (o.need && !need) throw new Error('That is no longer needed.')
+    if (need && !NEED_FILE[need.kind].includes(extname(file).slice(1).toLowerCase())) throw new Error(`This needs ${need.kind === 'video' ? 'a clip' : need.kind === 'audio' ? 'a sound' : 'a still'} (${NEED_FILE[need.kind].join(', ')}).`)
     const title = basename(file, extname(file)).replace(/[_-]+/g, ' ').trim() || basename(file)
     const slot = need?.slot ?? o.slot ?? title
     const e = this.publish(this.person, file, { title: need ? slot : title, slot })
@@ -2880,21 +2890,28 @@ export class Production extends EventEmitter {
         later = true
         continue
       }
-      // a file the shelf refused stays put, and isn't tried (or logged) again until it changes
+      // a file the shelf refused, or one added that couldn't be moved out, stays put and isn't tried (or logged) again
+      // until it changes; a file another app held for a moment (an I/O error) is tried on the next scan
       const seen = `${st.size}:${st.mtimeMs}`
       if (this.inboxRefused.get(f) === seen) continue
-      void this.addOwn(f)
-        .then(() => {
-          const done = join(dir, INBOX_DONE)
-          mkdirSync(done, { recursive: true })
-          let to = join(done, name)
-          for (let i = 2; existsSync(to); i++) to = join(done, `${basename(name, extname(name))} ${i}${extname(name)}`)
-          renameSync(f, to)
-        })
-        .catch(e => {
-          this.inboxRefused.set(f, seen)
+      void this.addOwn(f).then(
+        () => {
+          try {
+            const done = join(dir, INBOX_DONE)
+            mkdirSync(done, { recursive: true })
+            let to = join(done, name)
+            for (let i = 2; existsSync(to); i++) to = join(done, `${basename(name, extname(name))} ${i}${extname(name)}`)
+            renameSync(f, to)
+          } catch (e) {
+            this.inboxRefused.set(f, seen)
+            this.log(`added ${name} from the Inbox, but couldn't move it to ${INBOX}/${INBOX_DONE}: ${(e as Error).message}`)
+          }
+        },
+        e => {
+          if (!(e as NodeJS.ErrnoException).code) this.inboxRefused.set(f, seen)
           this.log(`couldn't add ${name} from the Inbox: ${(e as Error).message}`)
-        })
+        }
+      )
     }
     if (later && !this.inboxLater) {
       this.inboxLater = setTimeout(() => ((this.inboxLater = null), !this.closed && this.importInbox()), 2500)
@@ -2924,11 +2941,12 @@ export class Production extends EventEmitter {
     const prompt = str(a.prompt, 4000)
     if (!slot) throw new Error('slot is what it is for, e.g. "Lantern sky"; the file the person gives becomes that slot\'s version')
     if (!prompt) throw new Error('prompt is what to make, as you would prompt a generator, for the person to copy')
-    const kind = a.kind === 'video' || a.kind === 'audio' ? a.kind : a.kind === undefined || a.kind === 'image' ? 'image' : null
+    const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
+    // asking again without a kind keeps the one asked for
+    const kind = a.kind === 'video' || a.kind === 'audio' || a.kind === 'image' ? a.kind : a.kind === undefined ? (open?.kind ?? 'image') : null
     if (!kind) throw new Error('kind is image, video or audio')
     const seconds = typeof a.seconds === 'number' && Number.isFinite(a.seconds) && a.seconds > 0 ? +a.seconds.toFixed(2) : undefined
     const fields = { prompt, kind, ...(str(a.shape, 40) ? { shape: str(a.shape, 40) } : {}), ...(seconds ? { seconds } : {}), ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}) } as const
-    const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
     const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
     // another agent asking for the same slot shares the ask, and hears its answer too
     if (open && open.by !== agentId && !open.also?.includes(agentId)) open.also = [...(open.also ?? []), agentId]
@@ -2992,7 +3010,13 @@ export class Production extends EventEmitter {
     const moved: Note[] = []
     for (const [oid, o] of Object.entries(this.s.agents)) {
       if (oid === id || o.name !== name || o.kind !== b.kind || !this.deps.reach.capabilities(o).gone) continue
-      for (const n of this.s.notes) if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+      for (const n of this.s.notes) {
+        if (n.to === oid && n.status !== 'done') (n.to = id), moved.push(n)
+        // its suggestions too, so it still hears what the person decided about them
+        else if (n.suggest && n.by === oid) (n.by = id), (n.to = id)
+      }
+      // what it already read of the person's decisions isn't told again
+      if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
       delete this.s.agents[oid]
     }
     if (!prev) this.log(`${name} joined (${b.kind}${b.version ? ' ' + b.version : ''}; ${this.deps.reach.capabilities(a).live ? 'changes reach it at once' : 'changes wait until it checks'})`)
@@ -3101,7 +3125,7 @@ export class Production extends EventEmitter {
     if (a) a.decisionsRead = this.now()
     return {
       ...(answered.length ? { needs_answered: answered.map(n => ({ slot: n.slot, answer: n.filled ? `${this.person} gave it: shelf version ${this.s.shelf.find(e => e.id === n.filled)?.version ?? 1}, approved` : 'not needed' })) } : {}),
-      ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed' })) } : {}),
+      ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       read_first: mine.some(n => n.batch)
         ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`

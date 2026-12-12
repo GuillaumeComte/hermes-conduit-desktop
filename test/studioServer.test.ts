@@ -319,6 +319,8 @@ describe('an agent suggests on the picture, and the person decides', () => {
     await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [], remove: ['b'] } }, { files: false })).rejects.toThrow(/only, not scenes/)
     await expect(p.suggest(nahida.id, { text: 'x', plan: {} }, { files: false })).rejects.toThrow(/changes nothing/)
     await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.5, point: [2, 0] }, { files: false })).rejects.toThrow(/fraction/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.2, to_s: 0.8, point: [0.5, 0.5] }, { files: false })).rejects.toThrow(/one frame/)
+    await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.8, to_s: 0.2 }, { files: false })).rejects.toThrow(/after at_s/)
     await expect(p.suggest(nahida.id, { text: ' ' }, { files: false })).rejects.toThrow(/text/)
 
     p.trySuggestion(s1.id)
@@ -384,6 +386,10 @@ describe('an agent suggests on the picture, and the person decides', () => {
     p.setPlanFrom({ edit: [{ id: 'b', in_s: 0.1 }] }, { files: false, by: 'Eric' })
     expect(() => p.keepSuggestion(s1.id)).toThrow(/plan changed since you tried/)
     expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.state).toBe('trying')
+    // Dismiss still decides it: the plan stands as it is, and the agent hears its change may still be there
+    await p.dismissSuggestion(s1.id)
+    expect(p.plan().scenes.map(x => x.file)).toEqual(['a2.mp4', 'b.mp4'])
+    expect(p.openNotes(claude.id).suggestion_decisions).toEqual([{ id: s1.id, text: 'The second take of the opening is warmer', decision: 'dismissed', still_in_plan: expect.stringContaining('not taken back out') }])
     // a try the plan refuses (its file went) changes nothing and stays to be decided
     const s2 = await p.suggest(claude.id, { text: 'Use the old take', plan: { edit: [{ id: 'b', file: 'a.mp4' }] } }, { files: true })
     rmSync(join(folder, 'a.mp4'))
@@ -431,6 +437,10 @@ describe('the person adds what they made elsewhere', () => {
     expect(p.view('', null).needs).toHaveLength(1)
     const out = tmp()
     writeFileSync(join(out, 'gen_0042.mp4'), 'clip')
+    // a file of another kind doesn't fill it
+    writeFileSync(join(out, 'song.mp3'), 'sound')
+    await expect(p.addOwn(join(out, 'song.mp3'), { need: n.id })).rejects.toThrow(/needs a clip/)
+    expect(p.view('', null).needs[0].filled).toBeUndefined()
     const e = await p.addOwn(join(out, 'gen_0042.mp4'), { need: n.id })
     expect(e).toMatchObject({ slot: 'Lantern sky', title: 'Lantern sky', mine: true, approved: true })
     expect(p.view('', null).needs[0]).toMatchObject({ filled: e.id, by: nahida.id, also: [furina.id] })
@@ -486,6 +496,16 @@ describe('the person adds what they made elsewhere', () => {
     utimesSync(f, older, older)
     p.importInbox()
     expect(add).toHaveBeenCalledTimes(2)
+    await new Promise(r => setTimeout(r, 30))
+    // a file another app held for a moment is tried again on the next scan
+    const busy = Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' })
+    const oldest = new Date(Date.now() - 8_000)
+    utimesSync(f, oldest, oldest)
+    add.mockRejectedValue(busy)
+    p.importInbox()
+    await new Promise(r => setTimeout(r, 30))
+    p.importInbox()
+    expect(add).toHaveBeenCalledTimes(4)
   })
 })
 
@@ -1306,6 +1326,20 @@ describe('the shelf', () => {
     expect(again.id).not.toBe(first.id)
     p.approveAsset(e.id)
     expect(p.openNotes(again.id).shelf_decisions).toEqual([{ slot: 'Card', version: 1, title: 'Card', decision: 'approved' }])
+  })
+
+  it('tells an agent that joined again under a new id what was decided about its suggestions, and nothing it already read', async () => {
+    const { p, gone } = production()
+    const first = p.join({ kind: 'claude-code', sessionId: 'aaaaaaaaaaaa', name: 'Claude' })
+    const read = await p.suggest(first.id, { text: 'Trim the ending' }, { files: true })
+    await p.dismissSuggestion(read.id)
+    expect(p.openNotes(first.id).suggestion_decisions).toHaveLength(1)
+    const s = await p.suggest(first.id, { text: 'A slower opening' }, { files: true })
+    gone.add(first.id)
+    const again = p.join({ kind: 'claude-code', sessionId: 'bbbbbbbbbbbb', name: 'Claude' })
+    expect(p.view('', null).notes.find(n => n.id === s.id)).toMatchObject({ by: again.id, to: again.id })
+    await p.dismissSuggestion(s.id)
+    expect(p.openNotes(again.id).suggestion_decisions).toEqual([{ id: s.id, text: 'A slower opening', decision: 'dismissed' }])
   })
 
   it('finds the maker by name when it published without an id, and none once it left', async () => {

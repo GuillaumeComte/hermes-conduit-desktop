@@ -32,6 +32,7 @@ export async function addOwnFiles(id: string, files: File[], need?: string): Pro
     errors.push(...(ok?.failed ?? []))
   }
   const take = need && paths.length ? [] : loose.slice(0, need ? 1 : 20)
+  if (need && files.length > 1) errors.push(t('Only the first file fills what was needed.'))
   if (!need && loose.length > take.length) errors.push(t('{n} more were left out; add up to 20 at a time.', { n: loose.length - take.length }))
   for (const f of take) {
     try {

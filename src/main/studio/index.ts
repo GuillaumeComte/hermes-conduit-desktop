@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os'
 import { basename, delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
-import { shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
+import { NEED_FILE, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
@@ -551,7 +551,12 @@ async function act(id: string, a: Act): Promise<unknown> {
       let paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === 'string') : null
       if (!paths) {
         if (!studioWindow) return null
-        const r = await dialog.showOpenDialog(studioWindow, { properties: ['openFile', 'multiSelections'], filters: [{ name: t('Stills, clips and sounds'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
+        // one file of the kind asked for fills a need
+        const need = typeof a.need === 'string' ? p.needs().find(n => n.id === a.need) : undefined
+        const r = await dialog.showOpenDialog(studioWindow, {
+          properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
+          filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
+        })
         if (r.canceled) return null
         paths = r.filePaths
       }

@@ -481,6 +481,8 @@ export interface Suggestion {
   was?: string
   tried?: string
   decided?: number
+  /** dismissed after the plan moved past the try, so its change wasn't taken back out. */
+  stayed?: boolean
 }
 
 /** When the last line on a note was said: what the Room orders its threads by. */
@@ -513,6 +515,8 @@ export interface ShelfItem {
 
 /** What can go on the shelf: stills, clips and sounds. */
 export const SHELF_FILE = /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm|mkv|avi|mp3|wav|m4a|aac|ogg|flac)$/i
+/** The files that fill a need of each kind. */
+export const NEED_FILE: Record<'image' | 'video' | 'audio', string[]> = { image: ['png', 'jpg', 'jpeg', 'webp', 'gif'], video: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'], audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }
 
 /** Most a file the person adds may weigh. */
 export const MAX_OWN_BYTES = 4 * 1024 ** 3
