@@ -66,15 +66,19 @@ export function markPng(m: FrameMark): string | undefined {
   return cv.toDataURL('image/png').split(',')[1]
 }
 
+/** A mark drawn on a frame of another size, at this one. */
+const scaled = (m: FrameMark, to: { w: number; h: number }): FrameMark =>
+  m.w === to.w && m.h === to.h ? m : { ...m, pts: m.pts.map(([x, y]) => [(x * to.w) / m.w, (y * to.h) / m.h]), w: to.w, h: to.h }
+
 /** Where a mark's number sits: the point itself, else the top right of what was marked. */
 const pinOf = (m: FrameMark): [number, number] => {
   const [x, y, w] = markBox(m)
   return m.tool === 'point' ? [x, y] : [x + w, y]
 }
 
-export function Shape({ m, faint }: { m: FrameMark; faint?: boolean }) {
+export function Shape({ m, faint, agent }: { m: FrameMark; faint?: boolean; agent?: boolean }) {
   const [x, y, w, h] = markBox(m)
-  const cls = 'shape' + (faint ? ' faint' : '')
+  const cls = 'shape' + (faint ? ' faint' : '') + (agent ? ' agent' : '')
   if (m.tool === 'point') return <circle className={cls} cx={x} cy={y} r={Math.max(12, m.w / 70)} />
   if (m.tool === 'circle') return <ellipse className={cls} cx={x + w / 2} cy={y + h / 2} rx={Math.max(1, w / 2)} ry={Math.max(1, h / 2)} />
   if (m.tool === 'region') return <rect className={cls + ' dashed'} x={x} y={y} width={w} height={h} rx={4} />
@@ -133,6 +137,11 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
   const saved = v.changes
     .filter(ch => ch.mark && ch.cut === 'working' && ch.cutKey === key && ch.cutFrames?.[0] === frame && ch.status !== 'sent')
     .sort((a, b) => a.created - b.created)
+  // what agents suggest on this frame, in blue: theirs to propose, the person's to decide in the Room
+  // (an agent's mark is in the production's frame size; the film draws in the Cut's own pixels)
+  const theirs = v.notes
+    .filter(n => n.suggest && (n.suggest.state === 'open' || n.suggest.state === 'trying') && n.mark && n.cut === 'working' && n.cutKey === key && n.cutFrames?.[0] === frame)
+    .map(n => ({ ...n, mark: scaled(n.mark!, size) }))
   const shotTime = timecode(frame, c.fps ?? 30)
   const where = `${label} · ${shotTime.clock}:${shotTime.frames}`
 
@@ -181,6 +190,9 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
         }}
       >
         <svg viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
+          {theirs.map(n => (
+            <Shape key={n.id} m={n.mark} agent />
+          ))}
           {saved.map(ch => (
             <Shape key={ch.id} m={ch.mark!} faint />
           ))}
@@ -189,6 +201,19 @@ export function Held({ v, c, frame, size, to, label }: { v: StudioView; c: CutSt
           ))}
           {drawing ? <Shape m={drawing} /> : null}
         </svg>
+        {theirs.map(n => {
+          // its words sit under the top left of what it points at
+          const [bx, by, , bh] = markBox(n.mark)
+          const px = bx
+          const py = n.mark.tool === 'point' ? by : by + bh
+          const left = px / size.w
+          const name = v.agents.find(a => a.id === n.by)?.name ?? ''
+          return (
+            <div key={n.id} className={'sg-label' + (left > 0.7 ? ' to-left' : '') + (py / size.h > 0.78 ? ' above' : '')} style={{ left: `${left * 100}%`, top: `${(py / size.h) * 100}%` }} title={n.text}>
+              <b>{name}</b> {n.text}
+            </div>
+          )
+        })}
         {saved.map((ch, i) => {
           const [px, py] = pinOf(ch.mark!)
           return (

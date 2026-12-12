@@ -3591,3 +3591,113 @@ button.danger {
 .review-media.two .media-box video {
   max-height: 46vh;
 }
+
+/* ---- agent suggestions: blue, the agent's colour; the person decides */
+.marks .shape.agent,
+.sg-frame .shape {
+  fill: none;
+  stroke: var(--aura);
+  stroke-width: 2.5px;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px rgba(126, 163, 255, 0.55)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+}
+.marks .shape.agent.dashed,
+.sg-frame .shape.dashed {
+  stroke-dasharray: 7 5;
+  fill: rgba(126, 163, 255, 0.1);
+}
+.sg-label {
+  position: absolute;
+  z-index: 2;
+  max-width: 260px;
+  margin: 8px 0 0 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(10, 12, 20, 0.86);
+  border: 1px solid var(--blue-line);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.35;
+  pointer-events: auto;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.sg-label {
+  --sx: 0px;
+  --sy: 0px;
+  transform: translate(var(--sx), var(--sy));
+}
+.sg-label.to-left {
+  --sx: calc(-100% - 20px);
+}
+.sg-label.above {
+  --sy: calc(-100% - 16px);
+}
+.sg-label b {
+  color: var(--aura);
+}
+.thread.suggestion {
+  border-color: var(--blue-line);
+  border-left: 3px solid var(--aura);
+}
+.st.sg-open,
+.st.sg-trying {
+  color: var(--aura);
+  background: var(--blue-soft);
+}
+.st.sg-kept {
+  color: var(--sound);
+}
+.sg-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 280px;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  line-height: 0;
+  background: var(--screen);
+}
+.sg-frame img {
+  width: 100%;
+  display: block;
+}
+.sg-frame svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.sg-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sg-note {
+  margin-top: 6px;
+}
+button.blue.on,
+button.on.blue {
+  background: var(--aura);
+  color: #0b1530;
+  border-color: transparent;
+}
+button.ghost.blue {
+  color: var(--aura);
+}

@@ -14,6 +14,7 @@ import { kindWord } from './KindSwitch'
 import { timecode } from './Timecode'
 import type { Here } from './Film'
 import { stateWord as shelfWord } from './Shelf'
+import { Shape } from './Held'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -467,6 +468,11 @@ export function Side({
 }
 
 /** A note as a thread: the first line (yours, or the agent's that started it), what was said after, and a box to answer in. */
+/** Where an agent's suggestion stands, in a word. */
+function suggestWord(state: NonNullable<Note['suggest']>['state']): string {
+  return state === 'open' ? t('suggests') : state === 'trying' ? t('trying it') : state === 'kept' ? t('kept') : t('dismissed')
+}
+
 export function Thread({
   v,
   n,
@@ -503,6 +509,20 @@ export function Thread({
       </span>
     )
   const open = n.status !== 'done'
+  const sg = n.suggest
+  const deciding = sg && (sg.state === 'open' || sg.state === 'trying')
+  const decide = async (op: 'try-suggestion' | 'keep-suggestion' | 'dismiss-suggestion') => {
+    if (busy) return
+    setBusy(true)
+    const r = await host()
+      .act(v.id, op === 'dismiss-suggestion' ? { op, note: n.id, why: text } : { op, note: n.id })
+      .finally(() => setBusy(false))
+    if (r.error) return setError(r.error)
+    setError('')
+    if (op === 'dismiss-suggestion') setText('')
+  }
+  const frame = sg ? studioFileUrl(v, n.frame) : null
+  const sgBefore = sg?.state === 'trying' ? passBefore(v.passes, n.id) : undefined
   // a note can move to another agent while it's open, or whenever the one it went to can't be reached
   const others = live.filter(a => a.id !== n.to)
   const movable = open && others.length > 0
@@ -510,15 +530,26 @@ export function Thread({
   const before = n.batch ? passBefore(v.passes, n.batch) : undefined
   const after = n.batch ? v.passes.find(p => p.auto === 'after' && p.batch === n.batch) : undefined
   return (
-    <div className={'thread' + (n.by ? ' theirs' : '')}>
+    <div className={'thread' + (n.by ? ' theirs' : '') + (sg ? ' suggestion' : '')}>
       <div className={'said' + (n.by ? '' : ' mine')}>
         {face(n.by ?? 'you')}
         <div className="grow">
           <div className="who">
             <b>{n.by ? nameOf(n.by) : t('You')}</b> <span className="dim">{ago(n.created)}</span>
             {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
+            {sg ? <span className={`st sg-${sg.state}`}>{suggestWord(sg.state)}</span> : null}
           </div>
           <div className="text">{n.text}</div>
+          {frame ? (
+            <button className="sg-frame" title={t('Go there')} onClick={() => onJump(n)}>
+              <img src={frame} alt="" loading="lazy" />
+              {n.mark ? (
+                <svg viewBox={`0 0 ${n.mark.w} ${n.mark.h}`} preserveAspectRatio="none" aria-hidden="true">
+                  <Shape m={n.mark} />
+                </svg>
+              ) : null}
+            </button>
+          ) : null}
           <button className="anchor" title={t('Go there')} onClick={() => onJump(n)}>
             <Ic n="pin" s={11} />
             {where(v, n)}
@@ -542,6 +573,30 @@ export function Thread({
           <Ic n="compare" s={13} />
           {t('Compare before and after')}
         </button>
+      ) : null}
+      {sg?.state === 'trying' ? <div className="dim small sg-note">{t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}</div> : null}
+      {deciding ? (
+        <div className="row sg-actions">
+          {sg.state === 'trying' && sgBefore ? (
+            <button className="ghost" onClick={() => onCompare(sgBefore.id, 'working', (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
+              <Ic n="compare" s={13} />
+              {t('Compare before and after')}
+            </button>
+          ) : sg.state === 'open' && sg.plan ? (
+            <button className="ghost blue" disabled={busy} onClick={() => void decide('try-suggestion')}>
+              {t('Try it')}
+            </button>
+          ) : null}
+          <span className="grow" />
+          <button className="ghost" disabled={busy} title={text.trim() ? t('Dismiss it and send what you wrote') : undefined} onClick={() => void decide('dismiss-suggestion')}>
+            {sg.state === 'trying' ? t('Undo') : t('Dismiss')}
+          </button>
+          {sg.plan ? (
+            <button className="on blue" disabled={busy} onClick={() => void decide('keep-suggestion')}>
+              {t('Keep it')}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {open && !n.by && n.status === 'sent' ? (
         <div className="dim small deliver">
