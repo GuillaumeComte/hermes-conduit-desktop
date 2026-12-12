@@ -21,7 +21,7 @@ process.stdin.on('end', () => {
   fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, text, outer: process.env.CLAUDECODE || null, key: process.env.ANTHROPIC_API_KEY || null, config: process.env.CLAUDE_CONFIG_DIR || null }) + '\\n')
   const out = m => process.stdout.write(JSON.stringify(m) + '\\n')
   out({ type: 'system', subtype: 'init', session_id: session })
-  const fail = process.env.FAKE_FAIL === 'auth' ? 'Invalid API key · Please run /login' : process.env.FAKE_FAIL === 'resume' && at >= 0 ? 'No conversation found with session ID: ' + session : ''
+  const fail = process.env.FAKE_FAIL === 'auth' || (process.env.FAKE_FAIL === 'auth-resume' && at >= 0) ? 'Invalid API key · Please run /login' : process.env.FAKE_FAIL === 'resume' && at >= 0 ? 'No conversation found with session ID: ' + session : ''
   if (fail) {
     out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: fail, session_id: session })
     process.exit(1)
@@ -129,9 +129,9 @@ describe('Claude Code started by Studio', () => {
     writeFileSync(join(dir, 'cli.js'), '')
     expect(claudeCommandFor(join(dir, 'cli.js'), '/node')).toEqual({ command: '/node', prefix: [join(dir, 'cli.js')], env: { ELECTRON_RUN_AS_NODE: '1' } })
     expect(claudeCommandFor(join(dir, 'missing'))).toBeNull()
-    expect(await findClaude(() => ({ command: 'claude', prefix: [], env: {} }), async () => '0.2.9 (Claude Code)')).toMatchObject({ found: null, why: expect.stringContaining('too old') })
+    expect(await findClaude(() => ({ command: 'claude', prefix: [], env: {} }), async () => '0.2.9 (Claude Code)')).toMatchObject({ found: null, why: expect.stringContaining('too old for Studio, which needs 1.0.0') })
     // inside an outer Claude Code session, its variables stay out but a cloud backend's stay in
-    expect(claudeEnv({ CLAUDECODE: '1', PATH: '/bin', CLAUDE_CODE_SSE_PORT: '1', ANTHROPIC_BASE_URL: 'x', CLAUDE_CONFIG_DIR: 'c', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BEDROCK_BASE_URL: 'b' }, { A: '1' })).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: 'c', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BEDROCK_BASE_URL: 'b', A: '1' })
+    expect(claudeEnv({ CLAUDECODE: '1', PATH: '/bin', CLAUDE_CODE_SSE_PORT: '1', ANTHROPIC_BASE_URL: 'x', CLAUDE_CONFIG_DIR: 'c', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_SKIP_BEDROCK_AUTH: '1', ANTHROPIC_BEDROCK_BASE_URL: 'b' }, { A: '1' })).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: 'c', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_SKIP_BEDROCK_AUTH: '1', ANTHROPIC_BEDROCK_BASE_URL: 'b', A: '1' })
     // started normally, the person's own settings all stay
     expect(claudeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'mine', ANTHROPIC_BASE_URL: 'x' }, {})).toEqual({ PATH: '/bin', ANTHROPIC_API_KEY: 'mine', ANTHROPIC_BASE_URL: 'x' })
   })
@@ -152,5 +152,16 @@ describe('Claude Code started by Studio', () => {
     expect(lines.some(l => l.includes('couldn’t pick up its conversation'))).toBe(true)
     expect(savedClaude(p.data)!.sessionId).toBe('sess-1')
     host.stop()
+    // signed out later: the conversation is kept for when they sign back in, not swapped for a new one
+    const later = setup(40, 'auth-resume')
+    expect(await later.host.start(later.p, '')).toEqual({ ok: true })
+    await later.settle(1)
+    const same = { id: 'a1', kind: 'claude-code', name: 'Claude', sessionId: savedClaude(later.p.data)!.key } as Agent
+    expect(await later.host.poke(same, later.p, 'B-2 is waiting')).toEqual({ ok: false, why: 'Invalid API key · Please run /login' })
+    await later.settle(2)
+    expect(later.calls().map(c => c.argv.includes('--resume'))).toEqual([false, true])
+    expect(savedClaude(later.p.data)!.sessionId).toBe('sess-1')
+    expect(later.lines.some(l => l.includes('couldn’t pick up its conversation'))).toBe(false)
+    later.host.stop()
   })
 })

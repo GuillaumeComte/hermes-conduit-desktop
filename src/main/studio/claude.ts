@@ -78,7 +78,7 @@ export function claudeEnv(env: NodeJS.ProcessEnv, extra: Record<string, string>)
   const outer = !!env.CLAUDECODE
   const out: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(env)) {
-    const backend = /^(CLAUDE_CODE_USE_|ANTHROPIC_(VERTEX|BEDROCK|FOUNDRY)_)/.test(k)
+    const backend = /^(CLAUDE_CODE_(USE|SKIP)_|ANTHROPIC_(VERTEX|BEDROCK|FOUNDRY)_)/.test(k)
     if (!outer || backend || !/^(CLAUDECODE|CLAUDE_CODE_|ANTHROPIC_)/.test(k)) out[k] = v
   }
   return { ...out, ...extra }
@@ -99,7 +99,7 @@ export async function findClaude(locate = locateClaude, version = claudeVersion)
   const text = await version(c)
   const v = text ? parseVersion(text) : null
   if (!v) return { found: null, why: 'Claude Code didn’t say its version' }
-  if (!atLeast(v, MIN_CLAUDE)) return { found: null, why: `Claude Code ${v.join('.')} is too old for Studio; update it (claude update)` }
+  if (!atLeast(v, MIN_CLAUDE)) return { found: null, why: `Claude Code ${v.join('.')} is too old for Studio, which needs ${MIN_CLAUDE.join('.')} or newer; update it (claude update)` }
   return { found: { ...c, version: v.join('.') }, why: '' }
 }
 
@@ -214,8 +214,10 @@ export class ClaudeSession {
       })
       proc.on('exit', code => {
         this.proc = null
-        if ((code !== 0 || failed) && resumed && !heard && !fresh && !this.ended) {
-          // the saved conversation couldn't be picked up (history cleared, another computer): start a new one
+        // only when the saved conversation itself is gone (history cleared, another computer): a turn that failed for
+        // another reason (signed out, no credits) keeps it, to pick up again once that's fixed
+        const gone = /no conversation found/i.test(`${failed}\n${err}`)
+        if ((code !== 0 || failed) && resumed && gone && !heard && !fresh && !this.ended) {
           this.o.events.log(`Claude Code couldn’t pick up its conversation (${failed || `it stopped (${code})`}); starting a new one`)
           this.sessionId = null
           this.o.events.session(null)
@@ -231,6 +233,8 @@ export class ClaudeSession {
         // what came in meanwhile goes as one turn
         if (!this.ended && this.queued.length) void this.turn(this.queued.splice(0).join('\n\n'))
       })
+      // a child that dies before reading its prompt reports through exit; the pipe's own error mustn't throw
+      proc.stdin.on('error', () => {})
       proc.stdin.end(text)
     })
   }
@@ -299,6 +303,9 @@ export class ClaudeHost {
       this.finding = null
       throw new Error(r.why)
     }
+    // a Start and a poke that came in together while Claude Code was being found share one session
+    const meanwhile = this.sessions.get(p.id)
+    if (meanwhile) return meanwhile
     const key = saved?.key ?? `${STUDIO_CLAUDE}${randomBytes(6).toString('hex')}`
     // Studio's server, the only one it gets; written beside the production's data, never in a shared config
     const mcpFile = join(p.data, 'claude-mcp.json')
