@@ -132,18 +132,22 @@ export function Cut({
 
   useEffect(() => {
     if (!focus) return
+    // a cut that has to load first lands on the frame too, not where the last one was
+    goTo.current = Math.max(0, Math.min((cutOf(v, focus.cut)?.frames ?? 1) - 1, focus.frames[0]))
     setPick(focus.cut)
-    if (focus.compare) setTimeout(() => setCmp(focus.compare!), 0)
+    const pair = focus.compare ? setTimeout(() => setCmp(focus.compare!), 0) : undefined
     const timer = setTimeout(() => {
       a.current?.pause()
       // clamp to the cut being jumped to: this render's total is the one shown before
       const n = cutOf(v, focus.cut)?.frames ?? total
       const f = Math.max(0, Math.min(n - 1, focus.frames[0]))
       if (a.current) a.current.currentTime = f / (cutOf(v, focus.cut)?.fps ?? fps) + 0.001
+      // the cut was already loaded: nothing is left to land on later
+      if (a.current?.dataset.src === fileUrl(v, cutOf(v, focus.cut))) goTo.current = null
       setFrame(f)
       setRng(focus.frames[1] > focus.frames[0] ? { a: focus.frames[0], b: focus.frames[1], track: focus.track } : null)
     }, 50)
-    return () => clearTimeout(timer)
+    return () => (clearTimeout(timer), clearTimeout(pair))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus])
 

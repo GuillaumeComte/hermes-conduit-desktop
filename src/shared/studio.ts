@@ -308,11 +308,17 @@ export interface Pass extends CutState {
   batch?: string
   /** later batches sent while this cut was the one watched: it is their "before" too. */
   beforeFor?: string[]
+  /** other batches closed on this same cut: it is their "after" too. */
+  afterFor?: string[]
 }
 
 /** The pass a batch was sent on: kept for it, or an earlier one of Studio's still showing then. */
 export const passBefore = (passes: Pass[], batch: string): Pass | undefined =>
   passes.find(p => (p.auto === 'before' && p.batch === batch) || p.beforeFor?.includes(batch))
+
+/** The pass a batch came back as: the newest kept for it (a batch answered and closed again gets a newer one). */
+export const passAfter = (passes: Pass[], batch: string): Pass | undefined =>
+  [...passes].reverse().find(p => (p.auto === 'after' && p.batch === batch) || p.afterFor?.includes(batch))
 
 /** How many passes Studio saves by itself before the oldest goes (the person's own are never cleared). */
 export const AUTO_PASSES = 20

@@ -3590,4 +3590,6 @@ button.danger {
 .review-media.two .media-box img,
 .review-media.two .media-box video {
   max-height: 46vh;
+.said .anchor.flat {
+  cursor: default;
 }

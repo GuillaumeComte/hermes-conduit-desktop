@@ -37,6 +37,8 @@ import {
   type AgentStep,
   type AgentView,
   AUTO_PASSES,
+  lastSaid,
+  passBefore as beforePassOf,
   type Anchor,
   type Beat,
   type Change,
@@ -2023,8 +2025,8 @@ export class Production extends EventEmitter {
     return n
   }
 
-  savePass(name: string, auto?: { when: 'before' | 'after'; batch: string }): Pass | null {
-    const w = this.s.cuts.working
+  savePass(name: string, auto?: { when: 'before' | 'after'; batch: string }, cut?: CutState): Pass | null {
+    const w = cut ?? this.s.cuts.working
     if (!w?.items?.length || !w.key) return null
     const id = `P-${++this.s.seq.pass}`
     const p: Pass = { ...w, id, name: name || `Pass ${this.s.seq.pass}`, at: this.now(), ...(auto ? { auto: auto.when, batch: auto.batch } : {}) }
@@ -2040,14 +2042,18 @@ export class Production extends EventEmitter {
     return p
   }
 
-  /** The cut being watched when a batch goes out, kept to compare with what comes back (once per cut: two batches sent on one cut share it). */
-  private passBefore(batch: string): void {
-    const w = this.s.cuts.working
+  /**
+   * The cut the person was watching when a batch went out (the one its changes were made on, which a newer Working
+   * Cut may have replaced since), kept to compare with what comes back; once per cut: two batches sent on one cut
+   * share it. One no longer kept is never stood in for by the newest.
+   */
+  private passBefore(batch: string, seenKey: string | undefined): void {
+    const w = seenKey ? this.cutSeen('working', seenKey) : this.s.cuts.working
+    ;(this.s.after ??= []).push(batch)
     if (!w?.key) return
     const last = [...this.s.passes].reverse().find(x => x.key === w.key)
     if (last) (last.beforeFor ??= []).push(batch)
-    else this.savePass(`Before ${batch}`, { when: 'before', batch })
-    ;(this.s.after ??= []).push(batch)
+    else this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
   }
 
   /**
@@ -2061,8 +2067,13 @@ export class Production extends EventEmitter {
       const notes = this.s.notes.filter(n => n.batch === batch)
       if (notes.some(n => n.status !== 'done')) continue
       this.s.after = this.s.after.filter(x => x !== batch)
-      if (!w?.key || this.s.passes.some(x => x.key === w.key)) continue
-      this.savePass(`After ${batch}`, { when: 'after', batch })
+      if (!w?.key) continue
+      // the agent changed nothing on the picture: no after
+      if (beforePassOf(this.s.passes, batch)?.key === w.key) continue
+      // a cut already kept (another batch closed on it too) is this batch's after as well
+      const kept = [...this.s.passes].reverse().find(x => x.key === w.key)
+      if (kept) (kept.afterFor ??= []).push(batch)
+      else this.savePass(`After ${batch}`, { when: 'after', batch })
     }
   }
 
@@ -2442,7 +2453,8 @@ export class Production extends EventEmitter {
       notes.push(n)
     }
     this.log(`${batch} sent: ${notes.length} change${notes.length > 1 ? 's' : ''}`)
-    this.passBefore(batch)
+    // the cut those changes were made on, as the window showed it
+    this.passBefore(batch, notes.find(n => n.cut === 'working' && n.cutKey)?.cutKey)
     await this.deliver(notes)
     this.push()
     return batch
@@ -2460,7 +2472,7 @@ export class Production extends EventEmitter {
     const text =
       answer !== undefined
         ? `Conduit Studio: ${this.person} answered on ${n.id} in "${this.s.title}": "${answer.slice(0, 200)}". Call ${notes} to read the whole thread with its frame, then answer with ${reply} or make the change and close it with ${ack}.${this.stillOpen(a.id, ns)}`
-        : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch}): ${ns
+        : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch ?? n.id}): ${ns
             .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
             .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.${this.stillOpen(a.id, ns)}`
     if (caps.live) {
@@ -2468,7 +2480,7 @@ export class Production extends EventEmitter {
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
-    this.log(`${n.batch} to ${a.name}: ${n.delivery}`)
+    this.log(`${n.batch ?? n.id} to ${a.name}: ${n.delivery}`)
   }
 
   /** Notes sent to this agent earlier and never closed (a poke that didn't reach it, say): named too, so none is left open. */
@@ -2509,7 +2521,11 @@ export class Production extends EventEmitter {
     const line = text.trim().slice(0, MAX_SAID)
     if (!n || !line) return null
     ;(n.thread ??= []).push({ by: 'you', text: line, t: this.now() })
-    if (n.status === 'done') Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
+    if (n.status === 'done') {
+      Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
+      // its batch gets a new after once the agent closes it again
+      if (n.batch && !this.s.after?.includes(n.batch)) (this.s.after ??= []).push(n.batch)
+    }
     this.log(`you answered on ${n.id}`)
     await this.deliver([n], line)
     this.push()
@@ -2907,7 +2923,8 @@ export class Production extends EventEmitter {
       plan: this.plan(),
       cuts: this.s.cuts,
       passes: this.s.passes,
-      notes: this.s.notes.slice(0, 60),
+      // the Room orders threads by their last line: an old note answered just now stays in it
+      notes: [...this.s.notes].sort((a, b) => lastSaid(b) - lastSaid(a)).slice(0, 60),
       changes: this.s.changes,
       shelf: this.s.shelf,
       sources: this.sources(),
