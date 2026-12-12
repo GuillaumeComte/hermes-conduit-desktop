@@ -540,7 +540,12 @@ export function Thread({
           {t('Compare before and after')}
         </button>
       ) : null}
-      {sg?.state === 'trying' ? <div className="dim small sg-note">{t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}</div> : null}
+      {sg?.state === 'trying' ? (
+        <div className="dim small sg-note">
+          {sg.stale ? t('The plan changed after you tried it, so dismissing it leaves the plan as it is.') : t('Trying it in the Working Cut. Keep it, or Undo puts the plan back.')}
+        </div>
+      ) : null}
+      {sg?.state === 'dismissed' && sg.stayed ? <div className="dim small sg-note">{t('The plan changed after you tried it, so its change stays in the plan.')}</div> : null}
       {deciding ? (
         <div className="row sg-actions">
           {sg.state === 'trying' && sgBefore && onCompare ? (
@@ -555,7 +560,7 @@ export function Thread({
           ) : null}
           <span className="grow" />
           <button className="ghost" disabled={busy} title={text.trim() ? t('Dismiss it and send what you wrote') : undefined} onClick={() => void decide('dismiss-suggestion')}>
-            {sg.state === 'trying' ? t('Undo') : t('Dismiss')}
+            {sg.state === 'trying' && !sg.stale ? t('Undo') : t('Dismiss')}
           </button>
           {sg.plan ? (
             <button className="on blue" disabled={busy} onClick={() => void decide('keep-suggestion')}>

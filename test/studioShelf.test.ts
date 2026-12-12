@@ -146,4 +146,12 @@ describe('the Shelf, drawn', () => {
     await act(async () => button('Add to Your changes').click())
     expect(act$).toHaveBeenCalledWith('p1', { op: 'change', where: 'shelf', asset: 'mine', text: 'Use this as another take of shot 2' })
   })
+
+  it('links the shots that use a version when the shelf is on Windows', () => {
+    const win = shelf.map(e => ({ ...e, file: `C:\\films\\opening\\.conduit-studio\\shelf\\${e.id}.png` }))
+    draw(view(win))
+    act(() => (element.querySelectorAll('.shelf-card')[1] as HTMLButtonElement).click())
+    act(() => button('v2', element.querySelector('.versions')!).click())
+    expect(element.querySelector('.used')?.textContent).toContain('3')
+  })
 })
