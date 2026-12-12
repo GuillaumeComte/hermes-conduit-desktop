@@ -21,6 +21,11 @@ process.stdin.on('end', () => {
   fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ argv, text, outer: process.env.CLAUDECODE || null, key: process.env.ANTHROPIC_API_KEY || null, config: process.env.CLAUDE_CONFIG_DIR || null }) + '\\n')
   const out = m => process.stdout.write(JSON.stringify(m) + '\\n')
   out({ type: 'system', subtype: 'init', session_id: session })
+  const fail = process.env.FAKE_FAIL === 'auth' ? 'Invalid API key · Please run /login' : process.env.FAKE_FAIL === 'resume' && at >= 0 ? 'No conversation found with session ID: ' + session : ''
+  if (fail) {
+    out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: fail, session_id: session })
+    process.exit(1)
+  }
   setTimeout(() => {
     out({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] }, session_id: session })
     out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: session })
@@ -39,7 +44,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-function setup(turnMs = 40) {
+function setup(turnMs = 40, fail = '') {
   const dir = tmp()
   const script = join(dir, 'claude.js')
   writeFileSync(script, FAKE)
@@ -52,7 +57,7 @@ function setup(turnMs = 40) {
   const p = { id: 'p1', title: 'Opening', folder, data, log: (l: string) => lines.push(l), changed: () => changes++ }
   const host = new ClaudeHost({
     mcp: (_id, key) => ({ command: 'conduit', args: ['studio-mcp.js'], env: { STUDIO_SESSION_ID: key } }),
-    find: async () => ({ found: { command: process.execPath, prefix: [script], env: { FAKE_LOG: log, FAKE_TURN_MS: String(turnMs) }, version: '2.1.0' }, why: '' })
+    find: async () => ({ found: { command: process.execPath, prefix: [script], env: { FAKE_LOG: log, FAKE_TURN_MS: String(turnMs), FAKE_FAIL: fail }, version: '2.1.0' }, why: '' })
   })
   const calls = () =>
     readFileSync(log, 'utf8')
@@ -124,6 +129,28 @@ describe('Claude Code started by Studio', () => {
     writeFileSync(join(dir, 'cli.js'), '')
     expect(claudeCommandFor(join(dir, 'cli.js'), '/node')).toEqual({ command: '/node', prefix: [join(dir, 'cli.js')], env: { ELECTRON_RUN_AS_NODE: '1' } })
     expect(claudeCommandFor(join(dir, 'missing'))).toBeNull()
-    expect(claudeEnv({ PATH: '/bin', CLAUDE_CODE_SSE_PORT: '1', ANTHROPIC_BASE_URL: 'x', CLAUDE_CONFIG_DIR: 'c' }, { A: '1' })).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: 'c', A: '1' })
+    expect(await findClaude(() => ({ command: 'claude', prefix: [], env: {} }), async () => '0.2.9 (Claude Code)')).toMatchObject({ found: null, why: expect.stringContaining('too old') })
+    // inside an outer Claude Code session, its variables stay out but a cloud backend's stay in
+    expect(claudeEnv({ CLAUDECODE: '1', PATH: '/bin', CLAUDE_CODE_SSE_PORT: '1', ANTHROPIC_BASE_URL: 'x', CLAUDE_CONFIG_DIR: 'c', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BEDROCK_BASE_URL: 'b' }, { A: '1' })).toEqual({ PATH: '/bin', CLAUDE_CONFIG_DIR: 'c', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BEDROCK_BASE_URL: 'b', A: '1' })
+    // started normally, the person's own settings all stay
+    expect(claudeEnv({ PATH: '/bin', ANTHROPIC_API_KEY: 'mine', ANTHROPIC_BASE_URL: 'x' }, {})).toEqual({ PATH: '/bin', ANTHROPIC_API_KEY: 'mine', ANTHROPIC_BASE_URL: 'x' })
+  })
+
+  it('says why when a turn fails before the model answers, and starts a new conversation when the saved one is gone', async () => {
+    const signedOut = setup(40, 'auth')
+    expect(await signedOut.host.start(signedOut.p, '')).toEqual({ ok: false, why: 'Invalid API key · Please run /login' })
+    signedOut.host.stop()
+    const { host, p, calls, settle, lines } = setup(40, 'resume')
+    expect(await host.start(p, '')).toEqual({ ok: true })
+    await settle(1)
+    const agent = { id: 'a1', kind: 'claude-code', name: 'Claude', sessionId: savedClaude(p.data)!.key } as Agent
+    // the saved session is refused, so the poke runs again as a new conversation
+    expect(await host.poke(agent, p, 'B-1 is waiting')).toEqual({ ok: true })
+    await settle(3)
+    expect(calls().map(c => c.argv.includes('--resume'))).toEqual([false, true, false])
+    expect(calls()[2].text).toBe('B-1 is waiting')
+    expect(lines.some(l => l.includes('couldn’t pick up its conversation'))).toBe(true)
+    expect(savedClaude(p.data)!.sessionId).toBe('sess-1')
+    host.stop()
   })
 })

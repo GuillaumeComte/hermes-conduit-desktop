@@ -145,16 +145,16 @@ let claude: ClaudeHost | null = null
 const reach = reachWith(
   localReach,
   () => relay,
-  () => codex && { capabilities: a => codex!.capabilities(a, codexProductionOf(a)), poke: (a, text) => codex!.poke(a, codexProductionOf(a), text) },
-  () => claude && { capabilities: a => claude!.capabilities(a, codexProductionOf(a)), poke: (a, text) => claude!.poke(a, codexProductionOf(a), text) }
+  () => codex && { capabilities: a => codex!.capabilities(a, agentProductionOf(a)), poke: (a, text) => codex!.poke(a, agentProductionOf(a), text) },
+  () => claude && { capabilities: a => claude!.capabilities(a, agentProductionOf(a)), poke: (a, text) => claude!.poke(a, agentProductionOf(a), text) }
 )
 
 function asCodexProduction(p: Production): CodexProduction {
   return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed() }
 }
 
-/** The open production a Codex agent belongs to, by the thread Studio kept for it. */
-function codexProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
+/** The open production a Codex or Claude Code agent belongs to, by the thread or session Studio kept for it. */
+function agentProductionOf(a: { sessionId?: string; id?: string }): CodexProduction | undefined {
   const open = [...productions.values()]
   const p = open.find(x => !!a.sessionId && (savedThread(x.data)?.key === a.sessionId || savedClaude(x.data)?.key === a.sessionId)) ?? open.find(x => !!a.id && !!x.agentById(a.id))
   return p && asCodexProduction(p)

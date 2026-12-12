@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { STUDIO_CLAUDE, type Agent } from '../../shared/studio'
-import { parseVersion, type CodexProduction, type McpEntry } from './codex'
+import { atLeast, parseVersion, type CodexProduction, type McpEntry } from './codex'
 
 export interface ClaudeCommand {
   command: string
@@ -70,12 +70,22 @@ export function locateClaude(): ClaudeCommand | null {
   return null
 }
 
-/** The environment Claude Code runs with: the person's own, without an outer Claude Code session's variables. */
+/**
+ * The environment Claude Code runs with: the person's own. When Conduit itself was started from inside a Claude Code
+ * session (CLAUDECODE is set), that session's variables stay out, all but the ones that pick a cloud backend.
+ */
 export function claudeEnv(env: NodeJS.ProcessEnv, extra: Record<string, string>): NodeJS.ProcessEnv {
+  const outer = !!env.CLAUDECODE
   const out: NodeJS.ProcessEnv = {}
-  for (const [k, v] of Object.entries(env)) if (!/^(CLAUDECODE|CLAUDE_CODE_|ANTHROPIC_)/.test(k)) out[k] = v
+  for (const [k, v] of Object.entries(env)) {
+    const backend = /^(CLAUDE_CODE_USE_|ANTHROPIC_(VERTEX|BEDROCK|FOUNDRY)_)/.test(k)
+    if (!outer || backend || !/^(CLAUDECODE|CLAUDE_CODE_|ANTHROPIC_)/.test(k)) out[k] = v
+  }
   return { ...out, ...extra }
 }
+
+/** The oldest Claude Code with every flag a turn uses (--input-format, --strict-mcp-config). */
+export const MIN_CLAUDE = [1, 0, 0] as const
 
 export function claudeVersion(c: ClaudeCommand): Promise<string | null> {
   return new Promise(done => {
@@ -89,6 +99,7 @@ export async function findClaude(locate = locateClaude, version = claudeVersion)
   const text = await version(c)
   const v = text ? parseVersion(text) : null
   if (!v) return { found: null, why: 'Claude Code didn’t say its version' }
+  if (!atLeast(v, MIN_CLAUDE)) return { found: null, why: `Claude Code ${v.join('.')} is too old for Studio; update it (claude update)` }
   return { found: { ...c, version: v.join('.') }, why: '' }
 }
 
@@ -114,7 +125,7 @@ export interface ClaudeOptions {
   mcpFile: string
   key: string
   sessionId?: string
-  events: { log(line: string): void; changed(): void; session(id: string): void }
+  events: { log(line: string): void; changed(): void; session(id: string | null): void }
   spawnFn?: (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcessWithoutNullStreams
 }
 
@@ -146,8 +157,9 @@ export class ClaudeSession {
     return this.turn(text)
   }
 
-  private turn(text: string): Promise<{ ok: boolean; why?: string }> {
+  private turn(text: string, fresh = false): Promise<{ ok: boolean; why?: string }> {
     const { found, cwd } = this.o
+    const resumed = !!this.sessionId
     const spawnFn = this.o.spawnFn ?? ((cmd, args, opts) => spawn(cmd, args, { ...opts, windowsHide: true, stdio: 'pipe' }))
     return new Promise(done => {
       let settled = false
@@ -166,6 +178,7 @@ export class ClaudeSession {
       let buf = ''
       let err = ''
       let failed = ''
+      let heard = false
       proc.stdout.setEncoding('utf8')
       proc.stdout.on('data', (d: string) => {
         buf += d
@@ -184,9 +197,11 @@ export class ClaudeSession {
             this.sessionId = m.session_id
             this.o.events.session(m.session_id)
           }
-          // its first line: it started on the person's text
-          answer({ ok: true })
           if (m.type === 'result' && m.is_error) failed = typeof m.result === 'string' ? m.result.slice(0, 300) : m.subtype ?? 'error'
+          // it's on it once the model answers; a turn that fails before that (signed out, no credits) says why
+          if (m.type === 'assistant') (heard = true), answer({ ok: true })
+          // (a resumed turn that fails waits for its exit, which may start a new conversation instead)
+          else if (m.type === 'result' && !(failed && resumed && !fresh)) answer(failed ? { ok: false, why: failed } : { ok: true })
         }
       })
       proc.stderr.setEncoding('utf8')
@@ -199,6 +214,14 @@ export class ClaudeSession {
       })
       proc.on('exit', code => {
         this.proc = null
+        if ((code !== 0 || failed) && resumed && !heard && !fresh && !this.ended) {
+          // the saved conversation couldn't be picked up (history cleared, another computer): start a new one
+          this.o.events.log(`Claude Code couldn’t pick up its conversation (${failed || `it stopped (${code})`}); starting a new one`)
+          this.sessionId = null
+          this.o.events.session(null)
+          void this.turn(text, true).then(answer)
+          return
+        }
         if (code !== 0 || failed) {
           const why = failed || err.trim().split('\n').at(-1) || `it stopped (${code})`
           this.o.events.log(`Claude Code: ${why}`)
