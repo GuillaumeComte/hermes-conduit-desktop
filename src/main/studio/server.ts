@@ -162,14 +162,16 @@ export const STUDIO_TOOLS = [
   },
   {
     name: 'studio_publish',
-    description: 'Put a finished asset (image, clip, audio) on the production shelf so the person and the other agents can find it. A new version in the same slot never replaces an approved one.',
+    description:
+      'Put an asset you made for the production (image, clip, audio) on its shelf as soon as it exists, before asking the person about it: they review it in Studio, large and beside its other versions, and approve it, ask for changes (a note to you, on that version) or turn it down. A new version in the same slot never replaces an approved one.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'the file, absolute or relative to your working folder' },
         title: { type: 'string' },
         slot: { type: 'string', description: 'what it is for, e.g. "Closing card background"; versions share a slot' },
-        note: { type: 'string' }
+        note: { type: 'string' },
+        approved_in_chat: { type: 'boolean', description: 'true only when the person told you in your chat that they approve this exact file; Studio shows it as approved in chat until they confirm it there' }
       },
       required: ['path', 'title']
     }
@@ -666,7 +668,7 @@ export class StudioServer {
         const f = resolve(cwd, str('path') ?? '')
         if (!existsSync(f) || !statSync(f).isFile()) throw new Error(`no such file: ${f}`)
         const by = p.touch(agent)?.name ?? 'an agent'
-        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note') })
+        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true })
         return { id: e.id, slot: e.slot, title: e.title, version: e.version, unchanged: e.unchanged ?? false, approved: e.approved }
       }
       case 'studio_find': {

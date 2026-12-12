@@ -13,6 +13,7 @@ import { Ic } from './icons'
 import { kindWord } from './KindSwitch'
 import { timecode } from './Timecode'
 import type { Here } from './Film'
+import { stateWord as shelfWord } from './Shelf'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -120,6 +121,7 @@ export function Side({
   onJump,
   onAgents,
   onCompare,
+  onShelf,
   shownKey
 }: {
   v: StudioView
@@ -131,6 +133,7 @@ export function Side({
   onJump: (ch: Anchor) => void
   onAgents: () => void
   onCompare: (before: string, after: string, frames: [number, number]) => void
+  onShelf: (id: string) => void
 }) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
@@ -375,8 +378,11 @@ export function Side({
                     <div className="card shelf row">
                       {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : x.e.kind === 'mp4' ? <video src={studioFileUrl(v, x.e.file) ?? ''} muted /> : <span className="chip">{x.e.kind}</span>}
                       <div className="grow">
-                        <b>{x.e.title}</b> <span className="dim">v{x.e.version}</span>
-                        <div className="dim">{x.e.approved ? t('Shelf · approved') : t('Shelf · not approved yet')}</div>
+                        <button className="link" title={t('Review it on the shelf')} onClick={() => onShelf(x.e.id)}>
+                          <b>{x.e.title}</b>
+                        </button>{' '}
+                        <span className="dim">v{x.e.version}</span>
+                        <div className="dim">{t('Shelf · {state}', { state: shelfWord(x.e) })}</div>
                       </div>
                       <div className="col">
                         {x.e.approved ? null : <button onClick={() => act({ op: 'approve-asset', id: x.e.id })}>{t('Approve')}</button>}
@@ -464,7 +470,7 @@ export function Side({
 }
 
 /** A note as a thread: the first line (yours, or the agent's that started it), what was said after, and a box to answer in. */
-function Thread({
+export function Thread({
   v,
   n,
   live,
@@ -476,8 +482,9 @@ function Thread({
   n: Note
   live: StudioView['agents']
   nameOf: (id: string | null) => string
-  onJump: (ch: Anchor) => void
-  onCompare: (before: string, after: string, frames: [number, number]) => void
+  /** where a note points and its before and after; the shelf's review leaves them out (it is already there). */
+  onJump?: (ch: Anchor) => void
+  onCompare?: (before: string, after: string, frames: [number, number]) => void
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -516,7 +523,7 @@ function Thread({
             {n.by ? null : <span className={`st ${n.status}`}>{n.status === 'done' ? t('done') : n.status === 'opened' ? t('agent is on it') : t('sent')}</span>}
           </div>
           <div className="text">{n.text}</div>
-          {n.film ? (
+          {n.film || !onJump ? (
             // the whole film is nowhere to go
             <span className="anchor flat">
               <Ic n="pin" s={11} />
@@ -542,7 +549,7 @@ function Thread({
           </div>
         </div>
       ))}
-      {before && after ? (
+      {before && after && onCompare ? (
         <button className="ghost compare-ba" onClick={() => onCompare(before.id, after.id, (n.cutFrames as [number, number] | undefined) ?? [0, 0])}>
           <Ic n="compare" s={13} />
           {t('Compare before and after')}

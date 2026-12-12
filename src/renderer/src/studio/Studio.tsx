@@ -13,6 +13,7 @@ import { codexToml } from './layout'
 import { Ic } from './icons'
 import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
+import { Shelf } from './Shelf'
 import type { Here } from './Film'
 
 const LAST = 'conduit.studio.last'
@@ -180,7 +181,9 @@ function HomePage({ onOpen }: { onOpen: (id: string) => void }) {
 function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
-  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | null>(null)
+  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
+  const [shelfFocus, setShelfFocus] = useState<{ seq: number; id: string } | null>(null)
+  const openShelf = (id: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id }))
   const [to, setTo] = useState<string | undefined>()
   const [agents, setAgents] = useState(false)
   const [setup, setSetup] = useState(false)
@@ -261,6 +264,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
     setCutFocus({ seq: Date.now(), cut: before, frames, track: 'picture', compare: after })
   }
   const empty = !v.plan.scenes.length && !v.stageScene
+  // shelf versions nobody has decided on yet, the newest of each slot
+  const waiting = new Set(v.shelf.filter(e => !e.approved && !e.declined && !v.shelf.some(x => x.slot === e.slot && (x.approved || x.version > e.version))).map(e => e.slot)).size
 
   return (
     <div className="studio">
@@ -273,9 +278,10 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <span className="sub">{summary(v)}</span>
         </div>
         <nav className="places" role="tablist" aria-label={t('Places in the production')}>
-          {(['board', 'stage', 'cut'] as const).map(k => (
+          {(['board', 'stage', 'cut', 'shelf'] as const).map(k => (
             <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
-              {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : t('Cut@@studio')}
+              {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : k === 'cut' ? t('Cut@@studio') : t('Shelf@@studio')}
+              {k === 'shelf' && waiting ? <span className="n" title={t('{n} waiting for you', { n: waiting })}>{waiting}</span> : null}
             </button>
           ))}
         </nav>
@@ -361,6 +367,15 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           />
         ) : shown === 'stage' ? (
           <Stage v={v} to={to} focus={stageFocus} onHere={setHere} onShown={setShownCut} />
+        ) : shown === 'shelf' ? (
+          <Shelf
+            v={v}
+            focus={shelfFocus}
+            onStage={scene => {
+              setTab('stage')
+              setStageFocus({ seq: Date.now(), scene, t: 0, live: false })
+            }}
+          />
         ) : (
           <Cut
             v={v}
@@ -377,7 +392,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             }}
           />
         )}
-        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} shownKey={shownCut?.key} /> : <span />}
+        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} shownKey={shownCut?.key} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
     </div>

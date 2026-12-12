@@ -2106,12 +2106,25 @@ export class Production extends EventEmitter {
     return { frame: this.keepFrame(buf), version: this.s.scenes[this.s.stage.scene ?? '']?.version }
   }
 
-  /** A Cut's frame kept in the production, with what the person drew laid over it when there's a drawing (a PNG, base64). */
-  private async cutFrame(c: CutState, f: number, tag: string, overlay?: string): Promise<string> {
+  /** A shelf picture, or a clip's frame at `t` seconds, kept in the production with what the person drew laid over it. */
+  private async assetFrame(e: ShelfItem, t: number | undefined, tag: string, overlay?: string, size?: { w: number; h: number }): Promise<string | null> {
     const tools = this.deps.tools()
-    if (!tools || !c.file) throw new Error('that Cut is not ready')
+    if (!tools) return null
     const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
-    await frameOf(tools, c.file, f, tmp, c.fps ?? STUDIO_FPS)
+    try {
+      if (t !== undefined) {
+        const [buf] = await clipFrames(tools, e.file, [t], { size: size ?? this.s.stage })
+        if (!buf) return null
+        writeFileSync(tmp, buf)
+      } else copyFileSync(e.file, tmp)
+      return await this.withOverlay(tools, tmp, tag, overlay)
+    } finally {
+      rmSync(tmp, { force: true })
+    }
+  }
+
+  /** A frame on disk kept in the production, with a drawing (a PNG, base64) laid over it when there's one. */
+  private async withOverlay(tools: Tools, frame: string, tag: string, overlay?: string): Promise<string> {
     const over = typeof overlay === 'string' && overlay.length < 12_000_000 ? Buffer.from(overlay, 'base64') : null
     const png = over && over.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     const tmpOver = join(this.data, 'frames', `tmp-${tag}-over.png`)
@@ -2120,12 +2133,25 @@ export class Production extends EventEmitter {
       if (png) {
         writeFileSync(tmpOver, over)
         // the frame stays as it is when the drawing can't be laid on it: the mark's words still say where
-        const marked = await drawOver(tools, tmp, tmpOver, tmpOut).catch(() => null)
+        const marked = await drawOver(tools, frame, tmpOver, tmpOut).catch(() => null)
         if (marked) return this.keepFrame(readFileSync(marked))
       }
-      return this.keepFrame(readFileSync(tmp))
+      return this.keepFrame(readFileSync(frame))
     } finally {
-      for (const x of [tmp, tmpOver, tmpOut]) rmSync(x, { force: true })
+      for (const x of [tmpOver, tmpOut]) rmSync(x, { force: true })
+    }
+  }
+
+  /** A Cut's frame kept in the production, with what the person drew laid over it when there's a drawing (a PNG, base64). */
+  private async cutFrame(c: CutState, f: number, tag: string, overlay?: string): Promise<string> {
+    const tools = this.deps.tools()
+    if (!tools || !c.file) throw new Error('that Cut is not ready')
+    const tmp = join(this.data, 'frames', `tmp-${tag}.png`)
+    await frameOf(tools, c.file, f, tmp, c.fps ?? STUDIO_FPS)
+    try {
+      return await this.withOverlay(tools, tmp, tag, overlay)
+    } finally {
+      rmSync(tmp, { force: true })
     }
   }
 
@@ -2280,9 +2306,10 @@ export class Production extends EventEmitter {
     const kind = b.kind ?? 'change'
     const ch: Change = { id: `C-${++this.s.seq.change}`, kind, text: (b.text ?? '').trim(), created: this.now(), status: statusFor(kind), track: b.track ?? 'picture' }
     if (b.where === 'film') {
-      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest
-      const c = (b.cutKey ? this.cutSeen('working', b.cutKey) : undefined) ?? this.cutById('working')
-      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key, film: true })
+      // the Working Cut the person had on screen (a newer one may wait behind it), else the newest; one the window
+      // named that is gone keeps its key, so the before pass is that cut's kept pass or none, never a newer stand-in
+      const c = b.cutKey ? this.cutSeen('working', b.cutKey) : this.cutById('working')
+      Object.assign(ch, { seenIn: this.cutName('working'), cut: 'working', cutKey: c?.key ?? b.cutKey, film: true })
     } else if (b.where === 'cut') {
       const c = this.cutSeen(b.cut, b.cutKey)
       if (!c?.starts || !c.file) throw new Error('that Cut is not ready')
@@ -2364,12 +2391,19 @@ export class Production extends EventEmitter {
     } else if (b.where === 'shelf') {
       const e = this.s.shelf.find(x => x.id === b.asset)
       if (!e) throw new Error('no such asset on the shelf')
+      const mark = cleanMark(b.mark)
+      const at = !PICTURE.test(e.file) && !AUDIO.test(e.kind) && typeof b.t === 'number' && b.t >= 0 ? b.t : undefined
       Object.assign(ch, {
         seenIn: 'the shelf',
         track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
         asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
-        frame: PICTURE.test(e.file) ? e.file : null
+        frame: PICTURE.test(e.file) ? e.file : null,
+        ...(at !== undefined ? { t: at } : {}),
+        ...(mark ? { mark } : {})
       })
+      // what the person marked on the picture, or the frame of a clip they stopped at, drawn as they saw it
+      // a clip's frame is taken at the size the person marked it at (its own), so the drawing lands where they drew it
+      if (mark || at !== undefined) ch.frame = (await this.assetFrame(e, at, ch.id, mark ? b.overlay : undefined, mark ? { w: mark.w, h: mark.h } : undefined).catch(() => null)) ?? ch.frame
     } else {
       const sc = this.s.stage.scene ?? undefined
       const [buf] = await this.shots(sc, [b.t ?? 0], { box: b.box })
@@ -2539,14 +2573,45 @@ export class Production extends EventEmitter {
   approveAsset(id: string): void {
     const e = this.s.shelf.find(x => x.id === id)
     if (!e) return
-    for (const x of this.s.shelf) if (x.slot === e.slot) x.approved = false
-    e.approved = true
+    // one approved version a slot: what an agent said about another one no longer stands either
+    for (const x of this.s.shelf) if (x.slot === e.slot) Object.assign(x, { approved: false, saidApproved: false })
+    Object.assign(e, { approved: true, declined: false, saidApproved: false, decided: this.now() })
     this.log(`approved ${e.title} v${e.version}`)
     this.push()
   }
 
+  /** Every version an agent said was approved in its chat, approved here at once: the person confirms what they already said. */
+  confirmSaid(): number {
+    // a slot has one approved version: the newest one said approved
+    const said = new Map<string, ShelfItem>()
+    for (const e of this.s.shelf) if (e.saidApproved && !e.approved && !e.declined && (said.get(e.slot)?.version ?? 0) < e.version) said.set(e.slot, e)
+    for (const e of said.values()) this.approveAsset(e.id)
+    return said.size
+  }
+
+  /**
+   * The person turns a version down: it is never the slot's approved one, and the agent that made it gets a note
+   * saying so (with why, when they said), on that version.
+   */
+  async declineAsset(id: string, why?: string): Promise<ShelfItem | null> {
+    const e = this.s.shelf.find(x => x.id === id)
+    if (!e) return null
+    Object.assign(e, { approved: false, declined: true, saidApproved: false, decided: this.now() })
+    this.log(`turned down ${e.title} v${e.version}`)
+    const reason = (why ?? '').trim()
+    await this.addChange({ where: 'shelf', asset: e.id, kind: 'change', text: reason ? `Turned down: ${reason}` : 'Turned down: not this one.', now: true, to: this.makerOf(e) ?? undefined })
+    this.push()
+    return e
+  }
+
+  /** The agent that made a shelf version, while it's in the production: by the id it published with, else by its name. */
+  makerOf(e: ShelfItem): string | null {
+    if (e.agent && this.s.agents[e.agent]) return e.agent
+    return Object.values(this.s.agents).find(a => a.name === e.by)?.id ?? null
+  }
+
   /** Puts a file on the shelf; the same bytes again in a slot are no new version. */
-  publish(by: string, file: string, o: { title: string; slot?: string; note?: string }): ShelfItem & { unchanged?: boolean } {
+  publish(by: string, file: string, o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean }): ShelfItem & { unchanged?: boolean } {
     const buf = readFileSync(file)
     const sha = createHash('sha1').update(buf).digest('hex').slice(0, 12)
     const ext = extname(file).toLowerCase() || '.bin'
@@ -2554,12 +2619,32 @@ export class Production extends EventEmitter {
     const same = this.s.shelf.filter(x => x.slot === slot)
     const dup = same.find(x => x.sha === sha)
     if (dup) {
+      // the same file again, now said approved in the agent's chat: marked so, for the person to confirm
+      if (o.saidApproved && !dup.approved && !dup.declined && !dup.saidApproved) {
+        dup.saidApproved = true
+        this.push()
+      }
       this.log(`${by} published ${o.title} again: same file as v${dup.version}`)
       return { ...dup, unchanged: true }
     }
     const dest = join(this.data, 'shelf', sha + ext)
     if (!existsSync(dest)) copyFileSync(file, dest)
-    const e: ShelfItem = { id: `A-${sha}`, sha, slot, title: o.title, kind: ext.slice(1), note: o.note ?? '', by, version: same.length + 1, approved: false, created: this.now(), file: dest, bytes: buf.length }
+    const e: ShelfItem = {
+      id: `A-${sha}`,
+      sha,
+      slot,
+      title: o.title,
+      kind: ext.slice(1),
+      note: o.note ?? '',
+      by,
+      version: same.length + 1,
+      approved: false,
+      created: this.now(),
+      file: dest,
+      bytes: buf.length,
+      ...(o.agent ? { agent: o.agent } : {}),
+      ...(o.saidApproved ? { saidApproved: true } : {})
+    }
     this.s.shelf.unshift(e)
     this.log(`${by} published ${o.title} v${e.version}`)
     this.push()
@@ -2718,7 +2803,13 @@ export class Production extends EventEmitter {
       }
     this.push()
     const pins = this.pins()
+    // what the person decided about this agent's shelf versions since it last looked
+    const a = this.s.agents[agentId]
+    // (by the maker as makerOf finds it: an agent that joined again under a new id still hears of its versions)
+    const decided = this.s.shelf.filter(e => this.makerOf(e) === agentId && (e.decided ?? 0) > (a?.decisionsRead ?? 0))
+    if (a) a.decisionsRead = this.now()
     return {
+      ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       read_first: mine.some(n => n.batch)
         ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`
         : undefined,

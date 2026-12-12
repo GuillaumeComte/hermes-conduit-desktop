@@ -72,7 +72,7 @@ const pinOf = (m: FrameMark): [number, number] => {
   return m.tool === 'point' ? [x, y] : [x + w, y]
 }
 
-function Shape({ m, faint }: { m: FrameMark; faint?: boolean }) {
+export function Shape({ m, faint }: { m: FrameMark; faint?: boolean }) {
   const [x, y, w, h] = markBox(m)
   const cls = 'shape' + (faint ? ' faint' : '')
   if (m.tool === 'point') return <circle className={cls} cx={x} cy={y} r={Math.max(12, m.w / 70)} />

@@ -3284,6 +3284,321 @@ button.gold-soft:hover:not(:disabled) {
   font-size: 12.5px;
   color: var(--blue-text);
 }
+
+/* ── The shelf, to review: every slot an agent filled, one large with its versions beside it ── */
+.places button .n {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--gold);
+  color: var(--gold-ink);
+}
+.shelf-view {
+  gap: 12px;
+}
+.shelf-empty {
+  margin: auto;
+  max-width: 420px;
+  text-align: center;
+}
+.said-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-line);
+  color: var(--ink);
+}
+.shelf-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) 1fr;
+  gap: 18px;
+}
+.shelf-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.shelf-filter {
+  align-self: flex-start;
+  flex-wrap: wrap;
+  border-radius: 14px;
+}
+.shelf-filter button {
+  padding: 5px 8px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.shelf-filter button .n {
+  margin-left: 4px;
+}
+.shelf-filter button .n {
+  margin-left: 5px;
+  color: var(--ink-3);
+}
+.shelf-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+.shelf-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--raised);
+  border: 1px solid var(--hair);
+  color: var(--ink);
+}
+.shelf-card.on,
+.shelf-card.on:hover:not(:disabled) {
+  border-color: var(--gold);
+  background: linear-gradient(var(--gold-soft), var(--gold-soft)), var(--raised);
+  color: var(--ink);
+  box-shadow: none;
+}
+.shelf-card .grow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.shelf-card b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thumb {
+  flex: none;
+  width: 72px;
+  height: 46px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--screen);
+}
+.thumb.icon {
+  display: grid;
+  place-items: center;
+  color: var(--sound);
+}
+.chip.st-approved,
+figcaption.st-approved {
+  color: var(--gold-text);
+}
+.chip.st-said,
+figcaption.st-said {
+  color: var(--gold-text);
+  opacity: 0.85;
+}
+.chip.st-declined,
+figcaption.st-declined {
+  color: var(--problem);
+}
+.chip.st-new,
+figcaption.st-new {
+  color: var(--ink-2);
+}
+.shelf-card .chip {
+  align-self: flex-start;
+  font-size: 11.5px;
+}
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+/* the review scrolls as one column: nothing in it gives up its height to the talk below */
+.review > * {
+  flex-shrink: 0;
+}
+.review-bar .title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.review-bar .title .dim {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-media {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  min-height: 0;
+}
+.review-media.two {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.review-media figure {
+  position: relative;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.review-media .tools {
+  top: 10px;
+}
+.media-box {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--screen);
+}
+.media-box img,
+.media-box video {
+  display: block;
+  max-width: 100%;
+  max-height: 58vh;
+  object-fit: contain;
+}
+.audio-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 28px;
+  line-height: normal;
+  color: var(--sound);
+}
+.review-media figcaption {
+  font-size: 12px;
+}
+.versions {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.version {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--ink-2);
+}
+.version.on {
+  border-color: var(--gold-line);
+  color: var(--ink);
+}
+.version .dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+.version .dot.st-approved,
+.version .dot.st-said {
+  background: var(--gold);
+}
+.version .dot.st-declined {
+  background: var(--problem);
+}
+.used {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.used .anchor,
+.said .anchor {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.used .anchor {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--gold-text);
+  background: rgba(224, 171, 71, 0.12);
+  border: 1px solid rgba(224, 171, 71, 0.3);
+}
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.review-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+button.gold:not(:disabled) {
+  background: var(--gold);
+  color: var(--gold-ink);
+  border-color: var(--gold);
+}
+button.danger {
+  background: rgba(255, 122, 102, 0.16);
+  color: var(--problem);
+  border-color: rgba(255, 122, 102, 0.45);
+}
+.review .ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.review .ask textarea {
+  width: 100%;
+  resize: none;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--hair-2);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.review-talk {
+  max-width: 720px;
+}
+.feed .said .link b {
+  color: var(--ink);
+}
+/* two versions stay side by side at every width, each as large as its half allows */
+.review-media.two .media-box img,
+.review-media.two .media-box video {
+  max-height: 46vh;
+}
 .said .anchor.flat {
   cursor: default;
+}
+/* a paused clip keeps its controls while it is being marked: only the pointer surface stops above them, the drawing keeps the whole picture */
+.review .marks.on-video {
+  bottom: 44px;
+}
+.review .marks.on-video > svg {
+  height: auto;
+  bottom: -44px;
 }
