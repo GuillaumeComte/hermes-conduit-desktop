@@ -474,6 +474,8 @@ export interface Suggestion {
   plan?: Record<string, unknown>
   /** the plan's version it was made against: trying it on another plan is refused. */
   base?: string
+  /** made by an agent on this computer, so its plan may name files here (checked again when tried). */
+  files?: boolean
   state: 'open' | 'trying' | 'kept' | 'dismissed'
   /** cut.json before it was tried, and the plan's version once tried: Undo puts the first back while the second holds. */
   was?: string

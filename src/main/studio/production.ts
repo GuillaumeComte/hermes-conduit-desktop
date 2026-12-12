@@ -2590,6 +2590,8 @@ export class Production extends EventEmitter {
     if (a.plan !== undefined && a.plan !== null) {
       if (typeof a.plan !== 'object' || Array.isArray(a.plan)) throw new Error(`plan is what the suggestion changes, as a plan action's fields: ${SUGGEST_PLAN_KEYS.join(', ')}`)
       const given = a.plan as Record<string, unknown>
+      const other = Object.keys(given).filter(k => given[k] !== undefined && !(SUGGEST_PLAN_KEYS as readonly string[]).includes(k))
+      if (other.length) throw new Error(`a suggestion changes the plan with ${SUGGEST_PLAN_KEYS.join(', ')} only, not ${other.join(', ')}`)
       plan = Object.fromEntries(SUGGEST_PLAN_KEYS.filter(k => given[k] !== undefined).map(k => [k, given[k]]))
       if (!Object.keys(plan).length) throw new Error(`plan changes nothing: give ${SUGGEST_PLAN_KEYS.join(', ')} (a whole new plan isn't a suggestion)`)
       // checked whole now, so the person never tries one that can't be made
@@ -2619,7 +2621,8 @@ export class Production extends EventEmitter {
       created: this.now(),
       status: 'done',
       thread: [],
-      suggest: { ...(plan ? { plan, base: this.planVersion() } : {}), state: 'open' }
+      // a local agent's plan may name files on this computer: trying it later is checked the same way
+      suggest: { ...(plan ? { plan, base: this.planVersion(), ...(o.files ? { files: true } : {}) } : {}), state: 'open' }
     }
     this.s.notes.unshift(n)
     this.log(`${ag.name} suggested on ${n.id}: ${text.slice(0, 120)}`)
@@ -2653,10 +2656,11 @@ export class Production extends EventEmitter {
     if (n.suggest.state !== 'open' || !n.suggest.plan) throw new Error('this suggestion is not waiting to be tried')
     if (n.suggest.base !== this.planVersion()) throw new Error('The plan changed since this was suggested. Reply to ask for it on the plan as it is now.')
     const by = this.s.agents[n.by ?? '']?.name ?? 'an agent'
+    // checked before anything is kept, so a refused try leaves no pass behind
+    const plan = this.planFrom({ ...n.suggest.plan, base_version: n.suggest.base }, { files: !!n.suggest.files })
     this.savePass(`Before ${n.id}`, { when: 'before', batch: n.id })
     const file = join(this.data, 'cut.json')
     const was = existsSync(file) ? readFileSync(file, 'utf8') : ''
-    const plan = this.planFrom({ ...n.suggest.plan, base_version: n.suggest.base }, { files: false })
     this.log(`trying ${by}'s suggestion ${n.id}`)
     this.setPlan(plan)
     Object.assign(n.suggest, { state: 'trying', was, tried: this.planVersion() })
@@ -2669,6 +2673,8 @@ export class Production extends EventEmitter {
     const n = this.suggestion(id)
     if (n.suggest.state === 'open' && n.suggest.plan) this.trySuggestion(id)
     else if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
+    // as with Undo: once something else changed the plan, the agent can't be told its change is what stands
+    else if (n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()) throw new Error('The plan changed since you tried this, so it may not be in the Cut as suggested. Reply to ask the agent to check it.')
     Object.assign(n.suggest, { state: 'kept', decided: this.now() })
     delete n.suggest.was
     this.log(`kept ${n.id}`)

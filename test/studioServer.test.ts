@@ -315,7 +315,9 @@ describe('an agent suggests on the picture, and the person decides', () => {
     // nothing changes until the person tries it
     expect(p.plan().scenes.map(x => x.id)).toEqual(['a', 'b'])
     await expect(p.suggest(nahida.id, { text: 'x', plan: { remove: ['nope'] } }, { files: false })).rejects.toThrow()
-    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [] } }, { files: false })).rejects.toThrow(/changes nothing/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [] } }, { files: false })).rejects.toThrow(/only, not scenes/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: { scenes: [], remove: ['b'] } }, { files: false })).rejects.toThrow(/only, not scenes/)
+    await expect(p.suggest(nahida.id, { text: 'x', plan: {} }, { files: false })).rejects.toThrow(/changes nothing/)
     await expect(p.suggest(nahida.id, { text: 'x', at_s: 0.5, point: [2, 0] }, { files: false })).rejects.toThrow(/fraction/)
     await expect(p.suggest(nahida.id, { text: ' ' }, { files: false })).rejects.toThrow(/text/)
 
@@ -364,6 +366,30 @@ describe('an agent suggests on the picture, and the person decides', () => {
     // a note with no plan change only points, and can't be tried
     const s2 = await p.suggest(nahida.id, { text: 'The end card could breathe' }, { files: false })
     expect(() => p.trySuggestion(s2.id)).toThrow(/not waiting to be tried/)
+  })
+
+  it('tries a local agent’s suggestion that names a file here, and keeps nothing when the plan moved after the try', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    for (const f of ['a.mp4', 'b.mp4', 'a2.mp4']) writeFileSync(join(folder, f), f)
+    p.setPlan({ page: null, scenes: [{ id: 'a', file: 'a.mp4' }, { id: 'b', file: 'b.mp4' }], music: null })
+    const claude = p.join({ kind: 'claude-code', name: 'Claude' })
+    const hermes = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    // a bot elsewhere can't name a file on this computer; an agent here can, and the person can try it
+    await expect(p.suggest(hermes.id, { text: 'x', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: false })).rejects.toThrow()
+    const s1 = await p.suggest(claude.id, { text: 'The second take of the opening is warmer', plan: { edit: [{ id: 'a', file: 'a2.mp4' }] } }, { files: true })
+    p.trySuggestion(s1.id)
+    expect(p.plan().scenes[0].file).toBe('a2.mp4')
+    // something else changes the plan before Keep: the agent isn't told its change stands
+    p.setPlanFrom({ edit: [{ id: 'b', in_s: 0.1 }] }, { files: false, by: 'Eric' })
+    expect(() => p.keepSuggestion(s1.id)).toThrow(/plan changed since you tried/)
+    expect(p.view('', null).notes.find(n => n.id === s1.id)?.suggest?.state).toBe('trying')
+    // a try the plan refuses (its file went) changes nothing and stays to be decided
+    const s2 = await p.suggest(claude.id, { text: 'Use the old take', plan: { edit: [{ id: 'b', file: 'a.mp4' }] } }, { files: true })
+    rmSync(join(folder, 'a.mp4'))
+    expect(() => p.trySuggestion(s2.id)).toThrow()
+    expect(p.plan().scenes[1].file).toBe('b.mp4')
+    expect(p.view('', null).notes.find(n => n.id === s2.id)?.suggest?.state).toBe('open')
   })
 })
 
