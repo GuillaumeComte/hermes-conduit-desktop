@@ -219,9 +219,13 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   }, [id])
 
   const live = v?.agents.filter(a => a.state !== 'gone') ?? []
+  // until the person picks, changes go to an agent Studio can wake (a bot, Claude Code, a Codex it started), not a chat that only checks when told
+  const [picked, setPicked] = useState(false)
+  const reachable = live.find(a => a.live) ?? live[0]
   useEffect(() => {
-    if (!to || !live.some(a => a.id === to)) setTo(live[0]?.id)
-  }, [live, to])
+    if (!to || !live.some(a => a.id === to) || (!picked && reachable && reachable.id !== to && !live.find(a => a.id === to)?.live)) setTo(reachable?.id)
+  }, [live, to, picked, reachable])
+  const pickTo = (id: string) => (setPicked(true), setTo(id))
 
   if (missing)
     return (
@@ -250,6 +254,11 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       if (v.stageScene !== ch.scene) void host().act(v.id, { op: 'stage', scene: ch.scene })
       setStageFocus({ seq: Date.now(), t: ch.t ?? 0, live: !v.cuts.working?.items.some(x => x.id === ch.scene) || ch.seenIn === 'the live Stage' })
     }
+  }
+  // a batch's two passes side by side in the Cut, at the frame the note was made on
+  const compareBatch = (before: string, after: string, frames: [number, number]) => {
+    setTab('cut')
+    setCutFocus({ seq: Date.now(), cut: before, frames, track: 'picture', compare: after })
   }
   const empty = !v.plan.scenes.length && !v.stageScene
 
@@ -368,7 +377,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             }}
           />
         )}
-        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={setTo} onJump={jump} onAgents={() => setAgents(true)} /> : <span />}
+        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} shownKey={shownCut?.key} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
     </div>

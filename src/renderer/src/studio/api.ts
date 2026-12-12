@@ -15,6 +15,7 @@ export type Act =
   | { op: 'approve-asset'; id: string }
   | { op: 'command'; key: string; allow: boolean }
   | { op: 'reassign'; note: string; to: string }
+  | { op: 'answer'; note: string; text: string }
   | { op: 'forget-agent'; agent: string }
   | { op: 'peaks'; cut: string }
   | { op: 'hold'; t: number }

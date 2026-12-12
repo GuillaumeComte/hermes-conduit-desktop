@@ -303,7 +303,25 @@ export interface CutState {
 export interface Pass extends CutState {
   id: string
   name: string
+  /** saved by Studio itself around a batch: the cut watched when it was sent, and the cut once the agent closed it. */
+  auto?: 'before' | 'after'
+  batch?: string
+  /** later batches sent while this cut was the one watched: it is their "before" too. */
+  beforeFor?: string[]
+  /** other batches closed on this same cut: it is their "after" too. */
+  afterFor?: string[]
 }
+
+/** The pass a batch was sent on: kept for it, or an earlier one of Studio's still showing then. */
+export const passBefore = (passes: Pass[], batch: string): Pass | undefined =>
+  passes.find(p => (p.auto === 'before' && p.batch === batch) || p.beforeFor?.includes(batch))
+
+/** The pass a batch came back as: the newest kept for it (a batch answered and closed again gets a newer one). */
+export const passAfter = (passes: Pass[], batch: string): Pass | undefined =>
+  [...passes].reverse().find(p => (p.auto === 'after' && p.batch === batch) || p.afterFor?.includes(batch))
+
+/** How many passes Studio saves by itself before the oldest goes (the person's own are never cleared). */
+export const AUTO_PASSES = 20
 
 export type ChangeKind = 'change' | 'keep' | 'look'
 export type Track = 'picture' | 'music' | 'sound'
@@ -417,6 +435,15 @@ export interface Change extends Anchor {
   batch?: string
 }
 
+/** One line said on a note's thread: by the person ('you') or by an agent (its id). */
+export interface Said {
+  by: string
+  text: string
+  t: number
+  /** the agent closed the note with this line. */
+  done?: boolean
+}
+
 export interface Note extends Anchor {
   id: string
   batch?: string
@@ -427,10 +454,18 @@ export interface Note extends Anchor {
   status: 'sent' | 'opened' | 'done'
   opened?: number
   closed?: number
+  /** the agent's last line on it (kept for older productions; the thread has every line). */
   reply?: string
   delivery?: string
   pokes?: number
+  /** the agent that started it, when an agent did (it is then that agent's, and done until the person answers). */
+  by?: string
+  /** what was said on it after the first line, oldest first. */
+  thread?: Said[]
 }
+
+/** When the last line on a note was said: what the Room orders its threads by. */
+export const lastSaid = (n: Note): number => n.thread?.at(-1)?.t ?? n.created
 
 export interface ShelfItem {
   id: string

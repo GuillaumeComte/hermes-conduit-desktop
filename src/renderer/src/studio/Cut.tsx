@@ -11,7 +11,7 @@
  * Change…, Keep or Other takes.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type StudioView, type Track } from '@shared/studio'
+import { STUDIO_FPS, cutFileUrl, itemAt, type ChangeKind, type CutState, type Pass, type StudioView, type Track } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { cutOf, host } from './api'
 import { Compose } from './Compose'
@@ -28,9 +28,20 @@ export interface CutFocus {
   cut: string
   frames: [number, number]
   track: Track
+  /** a cut to compare it with, side by side (a batch's "after" pass beside its "before"). */
+  compare?: string
 }
 
-const cutName = (v: StudioView, id: string) => (id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : (v.passes.find(p => p.id === id)?.name ?? id))
+/** A pass by its name; one Studio kept around a batch says when, and which side of the changes it is. */
+export const passName = (p: Pass): string => {
+  const time = new Date(p.at ?? 0).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return p.auto === 'before' ? t('Before your changes · {time}', { time }) : p.auto === 'after' ? t('After your changes · {time}', { time }) : p.name
+}
+
+const cutName = (v: StudioView, id: string) => {
+  const p = v.passes.find(x => x.id === id)
+  return id === 'working' ? t('Working Cut') : id === 'approved' ? t('Approved Cut') : p ? passName(p) : id
+}
 const fileUrl = cutFileUrl
 
 export function Cut({
@@ -121,17 +132,24 @@ export function Cut({
 
   useEffect(() => {
     if (!focus) return
+    // a cut that has to load first lands on the frame too, not where the last one was; a cut that's gone (a pass
+    // trimmed since) arms nothing, so the next cut that loads keeps the person's place
+    const target = cutOf(v, focus.cut)
+    goTo.current = target?.file && target.frames ? Math.max(0, Math.min(target.frames - 1, focus.frames[0])) : null
     setPick(focus.cut)
+    const pair = focus.compare ? setTimeout(() => setCmp(focus.compare!), 0) : undefined
     const timer = setTimeout(() => {
       a.current?.pause()
       // clamp to the cut being jumped to: this render's total is the one shown before
       const n = cutOf(v, focus.cut)?.frames ?? total
       const f = Math.max(0, Math.min(n - 1, focus.frames[0]))
       if (a.current) a.current.currentTime = f / (cutOf(v, focus.cut)?.fps ?? fps) + 0.001
+      // the cut was already loaded: nothing is left to land on later
+      if (a.current?.dataset.src === fileUrl(v, cutOf(v, focus.cut))) goTo.current = null
       setFrame(f)
       setRng(focus.frames[1] > focus.frames[0] ? { a: focus.frames[0], b: focus.frames[1], track: focus.track } : null)
     }, 50)
-    return () => clearTimeout(timer)
+    return () => (clearTimeout(timer), clearTimeout(pair))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus])
 
@@ -191,7 +209,7 @@ export function Cut({
   const cuts: [string, string][] = [
     ['working', t('Working Cut')],
     ['approved', t('Approved Cut')],
-    ...v.passes.map(p => [p.id, p.name] as [string, string])
+    ...v.passes.map(p => [p.id, passName(p)] as [string, string])
   ]
   const pa = c && rng ? itemAt(c, rng.a) : here
   const pb = c && rng ? itemAt(c, rng.b) : null
@@ -251,7 +269,7 @@ export function Cut({
           <select value={pick} aria-label={t('Which pass')} onChange={e => (setPick(e.target.value), setRng(null))}>
             {v.passes.map(p => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                {passName(p)}
               </option>
             ))}
           </select>

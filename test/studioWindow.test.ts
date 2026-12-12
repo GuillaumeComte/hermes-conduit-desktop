@@ -86,7 +86,7 @@ describe('the Studio window, drawn', () => {
     expect(element.textContent).not.toContain('No activity yet.')
   })
 
-  it('keeps an agent’s unfinished steps in the Room between its calls, and lists what was said oldest first', () => {
+  it('keeps an agent’s unfinished steps in the Room between its calls, and lists each note as a thread, by its last line', () => {
     localStorage.setItem('conduit.studio.sideTab', 'room')
     const now = Date.now()
     const v = {
@@ -109,7 +109,7 @@ describe('the Studio window, drawn', () => {
           ]
         }
       ],
-      notes: [{ id: 'N-1', where: 'film', text: 'Warmer overall', created: now - 30_000, status: 'done', to: 'a1', reply: 'Warmed the grade', closed: now - 10_000 }],
+      notes: [{ id: 'N-1', where: 'film', text: 'Warmer overall', created: now - 30_000, status: 'done', to: 'a1', reply: 'Warmed the grade', closed: now - 10_000, thread: [{ by: 'a1', text: 'Warmed the grade', t: now - 10_000, done: true }] }],
       rendering: { id: 's07', progress: 0.5 },
       shelf: [{ id: 'e1', slot: 'Glow', title: 'Glow', kind: 'txt', file: 'glow.txt', version: 1, by: 'Ana', created: now - 20_000, approved: false }]
     } as unknown as StudioView
@@ -124,7 +124,10 @@ describe('the Studio window, drawn', () => {
     expect(element.textContent).toContain('2 of 3')
     const said = [...element.querySelectorAll('.feed .said .text')].map(x => x.textContent)
     expect(said).toEqual(['Warmer overall', 'Warmed the grade'])
-    expect(element.querySelector('.feed')!.textContent!.indexOf('Glow')).toBeGreaterThan(element.querySelector('.feed')!.textContent!.indexOf('Warmer overall'))
+    // a thread sits where its last line was said: the answer came after the shelf item, so the thread is below it
+    expect(element.querySelector('.feed')!.textContent!.indexOf('Glow')).toBeLessThan(element.querySelector('.feed')!.textContent!.indexOf('Warmer overall'))
+    expect([...element.querySelectorAll('.thread .st.done')].map(x => x.textContent)).toEqual(['done', 'closed it'])
+    expect(element.querySelector('.thread .answer textarea')?.getAttribute('placeholder')).toBe('Answer to open it again')
     localStorage.removeItem('conduit.studio.sideTab')
   })
 

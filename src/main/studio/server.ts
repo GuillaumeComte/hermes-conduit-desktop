@@ -75,7 +75,7 @@ const MIME: Record<string, string> = {
 }
 
 export const STUDIO_INSTRUCTIONS =
-  'Conduit Studio: the person directing watches your scene live and sends changes on exact frames, often several at once. When told Studio changes are waiting, call studio_notes. Close each with studio_ack. Use studio_kit once to add the scene hook, studio_publish and studio_fetch for the shared shelf.'
+  'Conduit Studio: the person directing watches your scene live and sends changes on exact frames, often several at once. When told Studio changes are waiting, call studio_notes. Close each with studio_ack; ask or answer on a note with studio_reply. Use studio_kit once to add the scene hook, studio_publish and studio_fetch for the shared shelf.'
 
 /** A time in a scene: the clip's own frames as { value, rate }, or a number of frames at the Cut's rate. */
 const TIME = { type: ['number', 'object'], properties: { value: { type: 'number' }, rate: { type: 'number' } } } as const
@@ -153,6 +153,12 @@ export const STUDIO_TOOLS = [
     description:
       'Close a note after handling it, with one line on what you changed. Studio answers with the frames around the change as they look now next to the frame the person saw: check them. done=false says you are still on it, or reopens a note the frames show is not fixed.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' }, summary: { type: 'string' }, done: { type: 'boolean' } }, required: ['id', 'summary'] }
+  },
+  {
+    name: 'studio_reply',
+    description:
+      "Say something to the person in Studio, where they work: on a note's thread (id from studio_notes: ask what they meant, say what you're trying, answer what they wrote there) without closing it, or with no id, a thread of your own about the whole film. They read Studio, not your chat, and their answer comes back on the same thread with the note.",
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'the note it answers; leave out for a new thread on the whole film' }, text: { type: 'string' } }, required: ['text'] }
   },
   {
     name: 'studio_publish',
@@ -649,6 +655,12 @@ export class StudioServer {
         const r = await p.ack(agent, str('id') ?? '', str('summary') ?? '', a.done !== false)
         if (!r) throw new Error(`no open note ${str('id')} for you; studio_notes lists yours`)
         return r as unknown as Out
+      }
+      case 'studio_reply': {
+        const id = str('id')?.trim() || undefined
+        const n = p.say(agent, id, str('text') ?? '')
+        if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
+        return { ok: true, note: n.id }
       }
       case 'studio_publish': {
         const f = resolve(cwd, str('path') ?? '')
