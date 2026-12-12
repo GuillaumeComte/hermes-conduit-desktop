@@ -119,11 +119,14 @@ export function Side({
   onTo,
   onJump,
   onAgents,
-  onCompare
+  onCompare,
+  shownKey
 }: {
   v: StudioView
   to: string | undefined
   here: Here | null
+  /** the Working Cut on screen (a newer one may wait behind it): a whole-film note was seen on it. */
+  shownKey?: string
   onTo: (id: string) => void
   onJump: (ch: Anchor) => void
   onAgents: () => void
@@ -149,7 +152,7 @@ export function Side({
   const [filmNote, setFilmNote] = useState<string | null>(null)
   const addFilmNote = async () => {
     if (!filmNote?.trim()) return setFilmNote(null)
-    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: filmNote })
+    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: filmNote, cutKey: shownKey })
     if (r.error) return setError(r.error)
     setFilmNote(null)
   }
@@ -172,7 +175,7 @@ export function Side({
   const [talk, setTalk] = useState('')
   const sendTalk = async () => {
     if (!talk.trim() || !to) return
-    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: talk, now: true, to })
+    const r = await host().act(v.id, { op: 'change', where: 'film', kind: 'change', text: talk, now: true, to, cutKey: shownKey })
     if (r.error) return setError(r.error)
     setTalk('')
   }
