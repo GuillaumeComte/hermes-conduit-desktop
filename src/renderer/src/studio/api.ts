@@ -28,6 +28,8 @@ export type Act =
   | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'save-cut'; file: string; name: string }
+  | { op: 'export-cut'; cut: 'working' | 'approved' }
+  | { op: 'export-stop' }
   | { op: 'add-clips' }
   | { op: 'add-own'; paths?: string[]; need?: string }
   | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }

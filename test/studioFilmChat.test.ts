@@ -40,7 +40,8 @@ function production(a: Agent, ...more: Agent[]): ChatProduction & { logs: string
     logs,
     agentById: id => agents[id],
     pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
-    // as production.ts keeps them: a note left is never owed, and no notes owed reads as none
+    // only how production.ts clears them (a note left is never owed, and no notes owed reads as none); its caps
+    // are tested against the real Production in studioServer.test.ts
     noteLeft: (id, key) => {
       if (!agents[id].noted?.includes(key)) agents[id].noted = [...(agents[id].noted ?? []), key]
       const { [key]: _left, ...rest } = agents[id].owed ?? {}
@@ -257,6 +258,21 @@ describe('the Bot Chat hearing where a film stands', () => {
     expect(notes.map(n => (n.body as { key: string }).key)).toEqual(['p1:approved:cut-1'])
     expect(a.owed).toBeUndefined()
     expect(a.noted).toEqual(['moved', 'approved:cut-1'])
+  })
+
+  it('still sends a note, and again later, when the production couldn’t keep it as owed', async () => {
+    const { link, notes } = hermes()
+    const a = { ...nahida(), chat: 'film-1', noted: ['moved'] }
+    const p = production(a)
+    p.noteOwed = () => {
+      throw new Error('disk full')
+    }
+    const chats = new FilmChats({ link: () => link })
+    expect(await chats.botChatNote(p, a, 'approved:cut-1', 'approved')).toBe(true)
+    expect(notes).toHaveLength(1)
+    // and the host away: no unhandled rejection, just not left
+    const away = new FilmChats({ link: () => ({ ...link, isOpen: () => false }) as typeof link })
+    expect(await away.botChatNote(p, a, 'approved:cut-2', 'approved again')).toBe(false)
   })
 
   it('owes a note while its request is out, so a quit then doesn’t lose it', async () => {

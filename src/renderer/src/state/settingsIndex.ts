@@ -163,6 +163,13 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Bots you pick can see this screen, click and type, wherever their Hermes runs')]
     },
     {
+      id: 'browser.thisComputer',
+      label: t('Let bots run commands on this computer'),
+      page: 'browser',
+      section: t('Run on this computer'),
+      terms: [t('Bots you pick can run commands and read and edit files here, from a Hermes on another computer')]
+    },
+    {
       id: 'browser.studio',
       label: t('Direct videos your agents make'),
       page: 'browser',
@@ -171,6 +178,7 @@ function drawnSettings(): IndexedSetting[] {
     },
     { id: 'browser.pcName', label: t('This computer’s name'), page: 'browser', section: t('Control from Hermes') },
     { id: 'browser.pcBots', label: t('Bots allowed'), page: 'browser', section: t('Control from Hermes') },
+    { id: 'browser.thisComputerBots', label: t('Bots allowed'), page: 'browser', section: t('Run on this computer') },
     {
       id: 'browser.links',
       label: t('Open links in'),

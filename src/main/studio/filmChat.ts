@@ -192,16 +192,26 @@ export class FilmChats {
     if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
     const k = `${p.id}\n${a.id}\n${key}`
     // not left yet (the host away, a dropped request): the production keeps it, and the next reach sends it
-    const wait = () => p.noteOwed(a.id, key, text)
+    // (a production that couldn't keep it only means the note isn't left, like any other failure here)
+    const wait = () => {
+      try {
+        p.noteOwed(a.id, key, text)
+      } catch {
+        // the note goes again the next time Studio asks for it
+      }
+    }
     const link = this.deps.link(a.host)
-    if (!link?.isOpen()) return wait(), false
+    if (!link?.isOpen()) {
+      wait()
+      return false
+    }
     const now = this.now()
     const last = this.refused.get(k)
     if (this.noting.has(k) || (last !== undefined && now - last < NOTE_RETRY_MS)) return false
     this.noting.add(k)
-    // owed before it's sent, so a quit while the request is out doesn't lose it; leaving it clears it
-    wait()
     try {
+      // owed before it's sent, so a quit while the request is out doesn't lose it; leaving it clears it
+      wait()
       const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
       await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
       this.refused.delete(k)

@@ -50,6 +50,18 @@ chat asks you first, naming the Hermes that asks, and while a bot is in
 control a bar on top of your screen says so, with Stop (Ctrl+Alt+Shift+S, or
 ⌘⌥⇧S on the Mac). Windows and the Mac; plugin 0.203 or later.
 
+Settings > Browser & this computer > Run on this computer lets bots you pick,
+on a Hermes on another computer, run commands and read, write and search
+files on this one, over Conduit's own connection, with no SSH back to it.
+It's Hermes' "Execution on this computer": Hermes 1.0.3 or later gives those
+bots' `terminal`, `read_file`, `write_file`, `patch` and `search_files` a
+`device="user"` choice, and Conduit runs each call. It's off until you turn
+it on and tick a bot (per dashboard); each chat asks you first (Allow Once,
+Allow in This Chat or Don't Allow), Hermes' own approvals still apply, and
+Stop there takes every chat's permission back and ends what's running.
+Commands run as you with bash (Git Bash on Windows, from Git for Windows),
+and the step shows "On this computer" in the chat.
+
 The side panel's **Browser** is a browser you and your bot share: real
 pages with tabs, an address bar and sign-ins that stay, beside the chat or
 in a window of its own. Each bot keeps its own tabs and sign-ins. Browse in

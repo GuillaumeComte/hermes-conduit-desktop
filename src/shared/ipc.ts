@@ -335,6 +335,15 @@ export interface ConduitApi {
     /** Windows' Startup apps page, for the Microsoft Store's copy. */
     openSystemSettings(): void
   }
+  /** Run on this computer (main/thisComputer.ts): bots on another Hermes run commands and edit files here. */
+  thisComputer: {
+    state(): Promise<ThisComputerState>
+    /** `bot` ticks or unticks one dashboard's bot against the list main holds. */
+    set(change: { on?: boolean; bot?: { name: string; host: string; on: boolean } }): Promise<ThisComputerState>
+    /** Takes back every chat's permission and ends what's running. */
+    stop(): void
+    onState(listener: (state: ThisComputerState) => void): () => void
+  }
   /** Control from Hermes (main/pcControl.ts): bots drive this computer. */
   pcControl: {
     state(): Promise<PcControlState>
@@ -952,6 +961,10 @@ export const IPC = {
   graphicsChanged: 'conduit:graphics-changed',
   updateState: 'conduit:update-state',
   loginItem: 'conduit:login-item',
+  thisComputerState: 'conduit:this-computer-state',
+  thisComputerSet: 'conduit:this-computer-set',
+  thisComputerStop: 'conduit:this-computer-stop',
+  thisComputerChanged: 'conduit:this-computer-changed',
   pcControlState: 'conduit:pc-control-state',
   pcControlSet: 'conduit:pc-control-set',
   pcControlInstall: 'conduit:pc-control-install',
@@ -1028,6 +1041,23 @@ export function mintedSocket(response: unknown): MintedSocket {
   }
   if (!url.searchParams.has('access_token')) url.searchParams.set('access_token', token)
   return { ok: true, url: url.toString(), model: text(r.model), voice: text(r.voice) }
+}
+
+/** Run on this computer (main/thisComputer.ts), as Settings keeps it. */
+export interface ThisComputerSettings {
+  on: boolean
+  /** The bots allowed, each a dashboard's address and a profile id (shared/pcControl.ts pcAllowKey). */
+  bots: string[]
+}
+
+export interface ThisComputerState extends ThisComputerSettings {
+  /** The shell commands run with ("Git Bash (not installed)" when there's none). */
+  shell: string
+  shellReady: boolean
+  platform: 'windows' | 'mac' | 'linux'
+  /** Commands running here now, and asks on screen. */
+  running: number
+  asking: number
 }
 
 /** Control from Hermes, as Settings keeps it. */
