@@ -260,6 +260,21 @@ describe('the Bot Chat hearing where a film stands', () => {
     expect(a.noted).toEqual(['moved', 'approved:cut-1'])
   })
 
+  it('still sends a note, and again later, when the production couldn’t keep it as owed', async () => {
+    const { link, notes } = hermes()
+    const a = { ...nahida(), chat: 'film-1', noted: ['moved'] }
+    const p = production(a)
+    p.noteOwed = () => {
+      throw new Error('disk full')
+    }
+    const chats = new FilmChats({ link: () => link })
+    expect(await chats.botChatNote(p, a, 'approved:cut-1', 'approved')).toBe(true)
+    expect(notes).toHaveLength(1)
+    // and the host away: no unhandled rejection, just not left
+    const away = new FilmChats({ link: () => ({ ...link, isOpen: () => false }) as typeof link })
+    expect(await away.botChatNote(p, a, 'approved:cut-2', 'approved again')).toBe(false)
+  })
+
   it('owes a note while its request is out, so a quit then doesn’t lose it', async () => {
     let answer = () => {}
     const { link, notes } = hermes({ noteHeld: new Promise<void>(r => (answer = r)) })

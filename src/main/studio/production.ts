@@ -3147,7 +3147,7 @@ export class Production extends EventEmitter {
       if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
       // the Bot Chat notes it's owed still go. Not the ones it was left: a new id is another Hermes (or profile),
       // whose Bot Chat never got them, the moved note above all
-      if (o.owed) {
+      if (o.owed || a.owed) {
         const owed = Object.entries({ ...o.owed, ...a.owed }).filter(([k]) => !a.noted?.includes(k)).slice(-20)
         a.owed = owed.length ? Object.fromEntries(owed) : undefined
       }

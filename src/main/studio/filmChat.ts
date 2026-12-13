@@ -192,7 +192,14 @@ export class FilmChats {
     if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
     const k = `${p.id}\n${a.id}\n${key}`
     // not left yet (the host away, a dropped request): the production keeps it, and the next reach sends it
-    const wait = () => p.noteOwed(a.id, key, text)
+    // (a production that couldn't keep it only means the note isn't left, like any other failure here)
+    const wait = () => {
+      try {
+        p.noteOwed(a.id, key, text)
+      } catch {
+        // the note goes again the next time Studio asks for it
+      }
+    }
     const link = this.deps.link(a.host)
     if (!link?.isOpen()) return wait(), false
     const now = this.now()
