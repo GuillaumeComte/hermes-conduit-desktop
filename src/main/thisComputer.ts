@@ -38,7 +38,7 @@ import {
 } from '../vendor/hermes-shared/user-device'
 import { isThisComputer } from './localFolders'
 import { chooseThisComputer, thisComputerSettings } from './settings'
-import { detectDeviceFacts, realDescriptorHost, type DescriptorHost, type DeviceExecSpec, type DeviceFacts, type RunningDeviceExec } from './thisComputerExec'
+import { detectDeviceFacts, deviceExecEnv, realDescriptorHost, type DescriptorHost, type DeviceExecSpec, type DeviceFacts, type RunningDeviceExec } from './thisComputerExec'
 
 /** How long a grant lives: one chat's working day, as Hermes Desktop's. */
 export const GRANT_TTL_S = 12 * 60 * 60
@@ -77,6 +77,12 @@ const FINISHED_KEEP = 8
 const FINISHED_TTL_MS = 15 * 60_000
 
 export interface AuthorityDeps {
+  /**
+   * A command that drives the screen (Hermes' computer_use runs `cua-driver`) started: Control from
+   * Hermes' bar shows who until `screenEnded` (then it lingers as after any action).
+   */
+  screen?: (bot: string, host: string) => void
+  screenEnded?: () => void
   deviceId: () => string
   settings: () => ThisComputerSettings
   shell: () => string | null
@@ -275,6 +281,18 @@ export class DeviceAuthority {
       timeoutMs: timeoutS * 1000
     })
     this.running.set(execId, { agent: who.key, sessionId, exec: running })
+    // The bar is a notice, never a reason not to answer: one that can't be drawn (the app quitting) leaves the command be.
+    // On Linux this path doesn't hide the bar from the bot's screenshots (Control from Hermes wraps its own
+    // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
+    let screen = false
+    if (/\bcua-driver\b/.test(str(params.command))) {
+      try {
+        this.deps.screen?.(who.profile, host)
+        screen = true
+      } catch {
+        screen = false
+      }
+    }
     this.deps.changed()
     try {
       const result = await running.done
@@ -283,6 +301,7 @@ export class DeviceAuthority {
       while (this.finished.size > FINISHED_KEEP) this.finished.delete(this.finished.keys().next().value!)
       return { ok: true, result }
     } finally {
+      if (screen) this.deps.screenEnded?.()
       this.running.delete(execId)
       this.deps.changed()
     }
@@ -374,6 +393,9 @@ export function initThisComputer(deps: {
   notify: (state: ThisComputerState) => void
   /** Every connection sends its declaration again (the setting changed). */
   redeclare: () => void
+  /** Control from Hermes' bar, while a bot uses the screen. */
+  screen?: (bot: string, host: string) => void
+  screenEnded?: () => void
 }): DeviceAuthority {
   hostFacts = deps.host
   notify = deps.notify
@@ -382,12 +404,21 @@ export function initThisComputer(deps: {
     deviceId,
     settings: thisComputerSettings,
     shell: () => deviceFacts().shell,
-    execHost: () => ({ env: process.env, isWindows: process.platform === 'win32', spawnCwd: os.homedir() }),
+    execHost: () => ({ env: deviceExecEnv(process.env, deviceFacts().cuaDriver), isWindows: process.platform === 'win32', spawnCwd: os.homedir() }),
     run: deps.run,
+    screen: deps.screen,
+    screenEnded: deps.screenEnded,
     ask: askDevice,
     changed: () => notify(thisComputerState())
   })
   return authority
+}
+
+/** The driver was downloaded or deleted: what this computer offers changed, so every connection says so again. */
+export function deviceFactsChanged(): void {
+  facts = null
+  notify(thisComputerState())
+  redeclare()
 }
 
 export function deviceAuthority(): DeviceAuthority | null {
@@ -410,6 +441,7 @@ export function thisComputerState(): ThisComputerState {
     bots: settings.bots,
     shell: shown.descriptor.shell,
     shellReady: shown.shell !== null,
+    screen: shown.cuaDriver !== null,
     platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux',
     running: authority?.runningCount ?? 0,
     asking: authority?.askingCount ?? 0

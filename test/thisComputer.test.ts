@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
 const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, OFF_REASON } = await import('../src/main/thisComputer')
-const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
+const { detectDeviceFacts, deviceExecEnv, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { applyEvent, attachBoards, emptyTranscript, refusedOnUser, fromHistory, onUserComputer } = await import('../src/renderer/src/state/transcript')
 
 import type { AskAnswer, AuthorityDeps } from '../src/main/thisComputer'
@@ -238,6 +238,7 @@ const linuxHost = (extra: Partial<DescriptorHost> = {}): DescriptorHost => ({
   version: '#1 SMP',
   env: { PATH: '/usr/bin' },
   appVersion: '1.2.3',
+  cuaDriver: null,
   exists: file => file === '/bin/bash',
   readText: () => 'PRETTY_NAME="Ubuntu 24.04 LTS"\n',
   run: () => '',
@@ -250,6 +251,47 @@ describe('Run on this computer: what a Hermes is told', () => {
   it('describes the computer and its shell', () => {
     expect(facts.shell).toBe('/bin/bash')
     expect(facts.descriptor).toMatchObject({ os: 'linux', os_version: 'Ubuntu 24.04 LTS', hostname: 'laptop', cwd: '/home/me', shell_available: true, computer_use: false })
+  })
+
+  it('offers the screen once Control from Hermes’ driver is downloaded, with the driver first on PATH', () => {
+    const withDriver = detectDeviceFacts(linuxHost({ cuaDriver: '/data/cua-driver/0.52.0/cua-driver' }), DEVICE)
+    expect(withDriver.descriptor.computer_use).toBe(true)
+    expect(deviceExecEnv({ PATH: '/usr/bin' }, withDriver.cuaDriver).PATH).toBe('/data/cua-driver/0.52.0:/usr/bin')
+    expect(deviceExecEnv({ PATH: '/usr/bin' }, null).PATH).toBe('/usr/bin')
+    // No shell, no way for Hermes to reach the driver.
+    const noShell = detectDeviceFacts(linuxHost({ cuaDriver: '/d/cua-driver', exists: () => false }), DEVICE)
+    expect(noShell.descriptor.computer_use).toBe(false)
+  })
+
+  it('shows Control from Hermes’ bar while a bot drives the screen through a command', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const shown: string[] = []
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    let ended = 0
+    deps.screen = (bot, host) => shown.push(`${bot}@${host}`)
+    deps.screenEnded = () => ended++
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const grant = granted.ok ? granted.result.grant! : ''
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'ls' } as never)
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e2', grant, command: 'touch hb; cua-driver call click \'{}\'' } as never)
+    await Promise.resolve()
+    expect(shown).toEqual([`atlas@${HOST}`])
+    // Held while it runs: it ends with the command, not before.
+    expect(ended).toBe(0)
+    h.finish[1]!(0)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(ended).toBe(1)
+  })
+
+  it('runs a granted command even when the bar can’t be drawn', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    ;(h.authority as unknown as { deps: AuthorityDeps }).deps.screen = () => {
+      throw new Error('quitting')
+    }
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const running = h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant: granted.ok ? granted.result.grant! : '', command: 'cua-driver status' } as never)
+    h.finish[0]!(0)
+    expect((await running).ok).toBe(true)
   })
 
   it('tells a Hermes nothing about the computer while it’s off or no bot there is ticked', () => {
