@@ -267,9 +267,9 @@ describe('Run on this computer: what a Hermes is told', () => {
     const h = harness(on('atlas'), ['chat'])
     const shown: string[] = []
     const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
-    let ended = 0
+    const ended: boolean[] = []
     deps.screen = (bot, host) => shown.push(`${bot}@${host}`)
-    deps.screenEnded = () => ended++
+    deps.screenEnded = stopped => ended.push(stopped)
     const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
     const grant = granted.ok ? granted.result.grant! : ''
     void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'ls' } as never)
@@ -277,10 +277,17 @@ describe('Run on this computer: what a Hermes is told', () => {
     await Promise.resolve()
     expect(shown).toEqual([`atlas@${HOST}`])
     // Held while it runs: it ends with the command, not before.
-    expect(ended).toBe(0)
+    expect(ended).toEqual([])
     h.finish[1]!(0)
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(ended).toBe(1)
+    expect(ended).toEqual([false])
+    // One the user stopped says so, so the bar goes at once rather than lingering.
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e3', grant, command: 'cua-driver serve' } as never)
+    await Promise.resolve()
+    h.authority.revoke()
+    h.finish[2]!(1)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(ended).toEqual([false, true])
   })
 
   it('runs a granted command even when the bar can’t be drawn', async () => {

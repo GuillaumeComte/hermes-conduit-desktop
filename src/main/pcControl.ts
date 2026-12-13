@@ -156,15 +156,25 @@ export function deletePcDriver(): PcControlState {
  * runs Conduit's driver through a command). The same bar shows who, and its Stop ends that too.
  */
 export function showScreenBar(botName: string, host: string) {
-  screenUses++
-  // Held while the command runs, with no timer, as during Control from Hermes' own actions.
+  // Held while the command runs, with no timer, as during Control from Hermes' own actions. Counted
+  // only once it shows: a bar that couldn't be drawn leaves nothing for a later Stop to end.
   showBar(botName, host, '')
+  screenUses++
 }
 
-/** A screen command ended: the bar lingers as after any action, once none is running. */
-export function endScreenBar() {
+/**
+ * A screen command ended: the bar lingers as after any action, once none is running. One the user
+ * stopped (Run on this computer's Stop, or turning it off) takes the bar away at once, unless a
+ * Control from Hermes action still holds it.
+ */
+export function endScreenBar(stopped = false) {
   screenUses = Math.max(0, screenUses - 1)
-  if (!screenUses && bar) holdBar()
+  if (screenUses || !bar) return
+  if (stopped && !running) {
+    active = null
+    hideBar()
+    changed()
+  } else holdBar()
 }
 
 const ASK_URL = 'conduit-ask://'
@@ -487,6 +497,9 @@ export function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
 
 function holdBar() {
   if (barTimer) clearTimeout(barTimer)
+  barTimer = null
+  // A screen command still running keeps the bar with no timer; its end arms this.
+  if (screenUses) return
   barTimer = setTimeout(() => {
     active = null
     hideBar()
