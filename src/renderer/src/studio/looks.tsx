@@ -9,6 +9,7 @@ import type { AgentView, StudioView } from '@shared/studio'
 import { avatarUrl, keptColor, rosterFromProfiles } from '../state/bots'
 import { assignGlows, glowFor, paletteOf, readPicks, rgbFromHex, subscribePicks, type RGB } from '../state/glowColors'
 import { starterFace } from '../state/starterFaces'
+import { useFace } from '../state/useFace'
 import { StarterFaceArt } from '../components/StarterFaceArt'
 import { host } from './api'
 
@@ -130,9 +131,11 @@ export function useLookOf(agents: AgentView[]): (who: string | null | undefined)
 
 /** An agent's face: its picture or starter face when it is a Hermes bot, else its letter. */
 export function AgentFace({ name, look, className, title, style }: { name: string; look?: Look; className?: string; title?: string; style?: CSSProperties }) {
+  // a moving picture shows its first frame, as the main window's rows keep it
+  const avatar = useFace(look?.avatar ?? null, false)
   return (
     <span className={`face${className ? ` ${className}` : ''}${look ? ' pictured' : ''}`} style={{ ['--face' as string]: look?.color ?? letterColor(name), ...style }} title={title}>
-      {look ? look.avatar ? <img src={look.avatar} alt="" draggable={false} /> : <StarterFaceArt face={starterFace(look.face)} background={look.kept} /> : Array.from(name)[0]?.toUpperCase()}
+      {look ? look.avatar ? avatar ? <img src={avatar} alt="" draggable={false} /> : null : <StarterFaceArt face={starterFace(look.face)} background={look.kept} /> : Array.from(name)[0]?.toUpperCase()}
     </span>
   )
 }

@@ -77,6 +77,21 @@ describe('Studio agent looks', () => {
       expect(asked.map(x => x.fresh)).toEqual([false, true])
     })
 
+    it('keeps a moving picture still, as the main window’s rows do', async () => {
+      const gif = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+      const was = (globalThis as { createImageBitmap?: unknown }).createImageBitmap
+      ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () => ({ width: 1, height: 1, close: () => {} })
+      try {
+        await act(async () => root.render(createElement(AgentFace, { name: 'Nahida', look: { color: '#1e8cc8', avatar: gif, face: 1 } })))
+        await act(async () => await new Promise(r => setTimeout(r, 0)))
+        const src = el.querySelector('.face img')?.getAttribute('src')
+        expect(src).toBeTruthy()
+        expect(src).not.toBe(gif)
+      } finally {
+        ;(globalThis as { createImageBitmap?: unknown }).createImageBitmap = was
+      }
+    })
+
     it('draws a picture, a starter face, or a letter', () => {
       act(() =>
         root.render(
