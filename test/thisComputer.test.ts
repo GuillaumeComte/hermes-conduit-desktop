@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, OFF_REASON } = await import('../src/main/thisComputer')
+const { DeviceAuthority, declarationFor, devicePage, driverSocket, GRANT_TTL_S, OFF_REASON } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, deviceExecEnv, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { applyEvent, attachBoards, emptyTranscript, refusedOnUser, fromHistory, onUserComputer } = await import('../src/renderer/src/state/transcript')
 
@@ -290,6 +290,49 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(ended).toEqual([false, true])
   })
 
+  it('names the bot by its display name and the dashboard by its name, in the ask and on the bar', async () => {
+    const h = harness(on('default'), ['chat'])
+    const shown: string[] = []
+    ;(h.authority as unknown as { deps: AuthorityDeps }).deps.screen = (bot, host) => shown.push(`${bot}@${host}`)
+    const title = (profile: string) => (profile === 'default' ? 'Furina' : profile)
+    const granted = await h.authority.authorize(HOST, 'Home', 'r1', authorize('default'), title)
+    expect(h.asked[0]!.bot).toBe('Furina')
+    const grant = granted.ok ? granted.result.grant! : ''
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'default', session_id: 's1', exec_id: 'e1', grant, command: 'cua-driver status' } as never, 'Home', title)
+    await Promise.resolve()
+    expect(shown).toEqual(['Furina@Home'])
+  })
+
+  it('ends a screen driver a bot left running when it loses access, and only that bot’s', async () => {
+    const h = harness(on('atlas', 'nova'), ['chat', 'chat'])
+    const grantOf = async (profile: string) => {
+      const answer = await h.authority.authorize(HOST, 'hermes', `r-${profile}`, authorize(profile))
+      return answer.ok ? answer.result.grant! : ''
+    }
+    const atlas = await grantOf('atlas')
+    const nova = await grantOf('nova')
+    const serve = (socket: string) => `touch x; cua-driver status --socket '${socket}' >/dev/null 2>&1 || { nohup sh -c 'cua-driver serve --socket ${socket}' & }`
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant: atlas, command: serve('/tmp/hcua-a.sock') } as never)
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n', grant: nova, command: serve('/tmp/hcua-n.sock') } as never)
+    h.finish[0]!(0)
+    h.finish[1]!(0)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.authority.revoke(agent => agent === `${HOST}\nnova`)
+    expect(h.runs.slice(2).map(run => run.command)).toEqual(["cua-driver stop --socket '/tmp/hcua-a.sock' >/dev/null 2>&1; true"])
+    h.authority.revoke()
+    expect(h.runs.slice(3).map(run => run.command)).toEqual(["cua-driver stop --socket '/tmp/hcua-n.sock' >/dev/null 2>&1; true"])
+    // Ended once: a later Stop finds none.
+    h.authority.revoke()
+    expect(h.runs).toHaveLength(4)
+  })
+
+  it('reads the socket a cua-driver command names', () => {
+    expect(driverSocket("cua-driver call click '{}' --socket '/tmp/hcua-1.sock'")).toBe('/tmp/hcua-1.sock')
+    expect(driverSocket('cua-driver status --socket //./pipe/hcua-2 >/dev/null')).toBe('//./pipe/hcua-2')
+    expect(driverSocket('ls --socket /x')).toBeNull()
+    expect(driverSocket('cua-driver status')).toBeNull()
+  })
+
   it('runs a granted command even when the bar can’t be drawn', async () => {
     const h = harness(on('atlas'), ['chat'])
     ;(h.authority as unknown as { deps: AuthorityDeps }).deps.screen = () => {
@@ -383,6 +426,11 @@ describe('Run on this computer: the step row’s mark', () => {
     // Ran here and failed: still on this computer.
     expect(refusedOnUser('{"success": false, "error": "File not found: a.txt"}')).toBe(false)
     expect(refusedOnUser('{"success": false, "error": "The user\'s computer did not allow this action (off)."}')).toBe(true)
+    // Unticked after the chat began: Hermes answers Off itself, before asking this computer.
+    expect(refusedOnUser({ success: false, error: 'The user turned off "Execution on this computer" for you in the Hermes Desktop app, so nothing can run.' })).toBe(true)
+    // computer_use words a refusal inside its own error.
+    expect(refusedOnUser('{"error": "capture failed: The user declined to let you capture the screen on their computer (declined)."}')).toBe(true)
+    expect(refusedOnUser('{"error": "capture failed: no window matched"}')).toBe(false)
     let state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't1', name: 'terminal', args: { command: 'ls', device: 'user' } } })
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 't1', name: 'terminal', result: refused } })
     expect(state.items.at(-1)).toMatchObject({ kind: 'tool', onUser: true, notRun: true })

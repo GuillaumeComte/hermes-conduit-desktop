@@ -508,6 +508,26 @@ describe('the bar for Run on this computer', () => {
     }
   })
 
+  it('keeps the bar past the minute while a Control from Hermes action still runs', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    const run = runPcRequest(request('long', { needs_ok: false, action: 'wait', args: {} }))
+    await tick()
+    vi.useFakeTimers()
+    try {
+      // A screen command ends while the action still runs: no timer yet.
+      showScreenBar('Furina', 'Home')
+      endScreenBar()
+      vi.advanceTimersByTime(120_000)
+      expect(liveBars()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+    drive.runs[0].done()
+    await run
+    stopControl(false)
+  })
+
   it('takes the bar away at once when the user stopped the command', () => {
     stopControl(false)
     showScreenBar('Furina', 'Home')

@@ -68384,21 +68384,6 @@
     "zh-Hans": "未在这台电脑上运行",
     "zh-Hant": "未在這台電腦上執行"
   },
-  "They can also see and use the screen with Control from Hermes’ driver. Its bar shows who while they do, with Stop.": {
-    "de": "Sie können mit dem Treiber von „Steuerung durch Hermes“ auch den Bildschirm sehen und bedienen. Solange sie das tun, zeigt dessen Leiste wer, mit Stopp.",
-    "es": "También pueden ver y usar la pantalla con el controlador de Control desde Hermes. Mientras lo hacen, su barra muestra quién, con Detener.",
-    "fr": "Ils peuvent aussi voir et utiliser l’écran avec le pilote de Contrôle par Hermes. Pendant ce temps, sa barre indique qui, avec Arrêter.",
-    "id": "Mereka juga bisa melihat dan memakai layar dengan driver Kendali dari Hermes. Selama itu, bilahnya menunjukkan siapa, dengan Berhenti.",
-    "it": "Possono anche vedere e usare lo schermo con il driver di Controllo da Hermes. Nel frattempo la sua barra mostra chi, con Interrompi.",
-    "ja": "「Hermes からの操作」のドライバーで画面を見て操作することもできます。その間はバーに誰が操作しているかと停止ボタンが表示されます。",
-    "ko": "Hermes에서 제어의 드라이버로 화면을 보고 사용할 수도 있습니다. 그동안 막대에 누가 사용 중인지와 중지가 표시됩니다.",
-    "pl": "Mogą też widzieć i używać ekranu dzięki sterownikowi Sterowania z Hermesa. W tym czasie jego pasek pokazuje kto, z przyciskiem Zatrzymaj.",
-    "pt-BR": "Eles também podem ver e usar a tela com o driver do Controle pelo Hermes. Enquanto isso, a barra mostra quem, com Parar.",
-    "ru": "С драйвером «Управления из Hermes» они могут также видеть экран и пользоваться им. В это время его панель показывает, кто это, с кнопкой «Стоп».",
-    "tr": "Hermes'ten Kontrol sürücüsüyle ekranı görüp kullanabilirler de. Bu sırada çubuğu kim olduğunu ve Durdur'u gösterir.",
-    "zh-Hans": "借助“由 Hermes 控制”的驱动，它们也能查看和使用屏幕。使用期间，其横条会显示是谁，并提供停止按钮。",
-    "zh-Hant": "藉由「由 Hermes 控制」的驅動程式，它們也能查看和使用螢幕。使用期間，其橫條會顯示是誰，並提供停止按鈕。"
-  },
   "To let them also see and use the screen, download the driver under Control from Hermes.": {
     "de": "Damit sie auch den Bildschirm sehen und bedienen können, lade den Treiber unter „Steuerung durch Hermes“ herunter.",
     "es": "Para que también puedan ver y usar la pantalla, descarga el controlador en Control desde Hermes.",
@@ -68413,5 +68398,20 @@
     "tr": "Ekranı da görüp kullanabilmeleri için sürücüyü Hermes'ten Kontrol altında indirin.",
     "zh-Hans": "若要让它们也能查看和使用屏幕，请在“由 Hermes 控制”下载驱动。",
     "zh-Hant": "若要讓它們也能查看和使用螢幕，請在「由 Hermes 控制」下載驅動程式。"
+  },
+  "Bots with Hermes’ computer_use tool can also see and use the screen with Control from Hermes’ driver. Its bar shows who while they do, with Stop.": {
+    "de": "Bots mit dem computer_use-Werkzeug von Hermes können mit dem Treiber von „Steuerung durch Hermes“ auch den Bildschirm sehen und bedienen. Solange sie das tun, zeigt dessen Leiste wer, mit Stopp.",
+    "es": "Los bots con la herramienta computer_use de Hermes también pueden ver y usar la pantalla con el controlador de Control desde Hermes. Mientras lo hacen, su barra muestra quién, con Detener.",
+    "fr": "Les bots qui ont l’outil computer_use de Hermes peuvent aussi voir et utiliser l’écran avec le pilote de Contrôle par Hermes. Pendant ce temps, sa barre indique qui, avec Arrêter.",
+    "id": "Bot yang punya alat computer_use Hermes juga bisa melihat dan memakai layar dengan driver Kendali dari Hermes. Selama itu, bilahnya menunjukkan siapa, dengan Berhenti.",
+    "it": "I bot con lo strumento computer_use di Hermes possono anche vedere e usare lo schermo con il driver di Controllo da Hermes. Nel frattempo la sua barra mostra chi, con Interrompi.",
+    "ja": "Hermes の computer_use ツールを持つボットは、「Hermes からの操作」のドライバーで画面を見て操作することもできます。その間はバーに誰が操作しているかと停止ボタンが表示されます。",
+    "ko": "Hermes의 computer_use 도구가 있는 봇은 Hermes에서 제어의 드라이버로 화면을 보고 사용할 수도 있습니다. 그동안 막대에 누가 사용 중인지와 중지가 표시됩니다.",
+    "pl": "Boty z narzędziem computer_use Hermesa mogą też widzieć i używać ekranu przez sterownik Sterowania z Hermesa. W tym czasie jego pasek pokazuje kto, z przyciskiem Zatrzymaj.",
+    "pt-BR": "Bots com a ferramenta computer_use do Hermes também podem ver e usar a tela com o driver do Controle pelo Hermes. Enquanto isso, a barra mostra quem, com Parar.",
+    "ru": "Боты с инструментом computer_use в Hermes могут также видеть экран и пользоваться им через драйвер «Управления из Hermes». В это время его панель показывает, кто это, с кнопкой «Стоп».",
+    "tr": "Hermes'in computer_use aracına sahip botlar Hermes'ten Kontrol sürücüsüyle ekranı görüp kullanabilir de. Bu sırada çubuğu kim olduğunu ve Durdur'u gösterir.",
+    "zh-Hans": "拥有 Hermes computer_use 工具的机器人也能借助“由 Hermes 控制”的驱动查看和使用屏幕。使用期间，其横条会显示是谁，并提供停止按钮。",
+    "zh-Hant": "擁有 Hermes computer_use 工具的機器人也能藉由「由 Hermes 控制」的驅動程式查看和使用螢幕。使用期間，其橫條會顯示是誰，並提供停止按鈕。"
   }
 }
