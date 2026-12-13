@@ -141,11 +141,14 @@ export class FilmChats {
     }
     const stored = made?.stored_session_id || made?.session_id
     if (!made || !stored) throw new Error('Hermes made no chat')
+    const session = made.session_id || stored
+    // the handoff goes in before the pin where it isn't seeded: if it fails, the next note or Try again makes the chat
+    // again (a titled create there reopens the same chat) and hands over then, rather than finding a chat with none
+    if (owned) await this.hidden(link, session, a.profile, [handoff, first?.trim() || `Answer in one short line that you're ready to work on "${p.title}" here.`].join('\n\n'))
     // an untitled chat pins '' as its name: Studio names no chat to the bot, rather than the title another chat has
     p.pinChat(a.id, stored, home, name ?? '')
     p.log(`${a.name} has a chat for this film now`)
-    const opening = owned ? [handoff, first?.trim() || `Answer in one short line that you're ready to work on "${p.title}" here.`].join('\n\n') : first?.trim()
-    if (opening) await this.hidden(link, made.session_id || stored, a.profile, opening)
+    if (!owned && first?.trim()) await this.hidden(link, session, a.profile, first)
     return stored
   }
 
