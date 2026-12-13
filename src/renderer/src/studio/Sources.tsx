@@ -12,6 +12,7 @@ import type { ChangeKind, Segment, SourceInfo, StudioView } from '@shared/studio
 import { t } from '@shared/i18n'
 import { host, sourceUrl } from './api'
 import { KindSwitch } from './KindSwitch'
+import { FrameBar, stepKey } from './FrameBar'
 
 type Pick = { a: number; b: number } | null
 
@@ -180,7 +181,19 @@ export function Sources({ v, scene, to }: { v: StudioView; scene: string | null;
       {src ? (
         <div className="src-body">
           {src.kind === 'video' ? (
-            <video key={src.file} ref={media} src={sourceUrl(v, src.file)} preload="metadata" playsInline controls onTimeUpdate={e => setAt(e.currentTarget.currentTime)} />
+            <div className="src-video">
+              <video
+                key={src.file}
+                ref={media}
+                src={sourceUrl(v, src.file)}
+                preload="metadata"
+                playsInline
+                controls
+                onTimeUpdate={e => setAt(e.currentTarget.currentTime)}
+                onKeyDown={e => stepKey(e.key, e.currentTarget, src.rate) && e.preventDefault()}
+              />
+              <FrameBar video={media} fps={src.rate} src={src.file} />
+            </div>
           ) : (
             <audio key={src.file} ref={media} src={sourceUrl(v, src.file)} preload="metadata" controls onTimeUpdate={e => setAt(e.currentTarget.currentTime)} />
           )}

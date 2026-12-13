@@ -212,7 +212,7 @@ export const STUDIO_TOOLS = [
       required: ['slot', 'prompt']
     }
   },
-  { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
+  { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it, and a clip's own frame rate (fps). The person sees a clip's frames in the Shelf counted from 0 at that rate: name frames that way.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
   {
     name: 'studio_fetch',
     description: 'Copy a shelf asset into your project. Defaults to the approved version, else the newest. Returns the path written.',
@@ -246,7 +246,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_plan',
     description:
-      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip or a still (from the shelf, asset: its slot, optionally version, or a file in this folder; a still shows for out_s seconds), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (ops), so change those numbers here rather than render the shot again; colour, keying, text animation and effects belong to the tools that render scenes. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null, at musicGain dB with musicFadeIn and musicFadeOut seconds; audio is the sounds under the Cut (effects, a voice), each placed at seconds into the Cut, or into a scene so it moves with it. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds, and its version: send it back as base_version so a change made against an older plan is refused.",
+      "Read the Cut's plan, or change it. Scenes play in order, each a scene written in code (just its id), a clip or a still (from the shelf, asset: its slot, optionally version, or a file in this folder; a still shows for out_s seconds), or a scene another tool renders (render: its command, which the person allows once per production; the plan answers how each stands). A scene's in and out are where it starts and stops in its clip: in_s and out_s in seconds, or in and out as the clip's own frames, counted from 0 as the person sees them in the Shelf, { value: 37, rate: 24 } (a plain number is frames at the Cut's rate). xfade_s crossfades it over the scene before. Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (ops), so change those numbers here rather than render the shot again; colour, keying, text animation and effects belong to the tools that render scenes. The Cut runs at rate frames a second (30 unless set; set it to the footage's rate, which studio_sources gives, so cuts land on its exact frames). Change one or a few scenes with edit (each scene's id and only what changes; after places it, or a new scene) and take scenes out with remove; scenes replaces the whole plan. music is a shelf audio slot or a file, or null, at musicGain dB with musicFadeIn and musicFadeOut seconds; audio is the sounds under the Cut (effects, a voice), each placed at seconds into the Cut, or into a scene so it moves with it. The plan keeps the exact version it names, so a newer version on the shelf never replaces one silently. Answers with the plan, each time as given and in seconds, and its version: send it back as base_version so a change made against an older plan is refused.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -269,7 +269,7 @@ export const STUDIO_TOOLS = [
               in_s: { type: 'number', description: 'where it starts in its clip, in seconds' },
               out_s: { type: 'number', description: 'where it stops in its clip, in seconds' },
               xfade_s: { type: 'number', description: 'crossfade from the scene before, in seconds' },
-              in: { ...TIME, description: 'first frame: the clip’s own, { value, rate }, or a number at the Cut’s rate' },
+              in: { ...TIME, description: 'first frame: the clip’s own, counted from 0, { value, rate }, or a number at the Cut’s rate' },
               out: { ...TIME, description: 'the frame after the last' },
               xfadeIn: { ...TIME, description: 'crossfade from the scene before' },
               render: RENDER,
@@ -728,9 +728,9 @@ export class StudioServer {
         const q = (str('query') ?? '').toLowerCase()
         return {
           assets: p
-            .shelfItems()
+            .shelfView()
             .filter(e => !q || `${e.title} ${e.slot} ${e.note} ${e.by}`.toLowerCase().includes(q))
-            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined }))
+            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined, ...(e.fps ? { fps: e.fps } : {}) }))
         }
       }
       case 'studio_fetch': {

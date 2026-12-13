@@ -24,6 +24,9 @@ import {
   cleanMark,
   composes,
   cutRate,
+  clipFrame,
+  frameTime,
+  lastFrame,
   describeAnchor,
   fpsOf,
   itemAt,
@@ -282,6 +285,7 @@ export class Production extends EventEmitter {
   /** The folder's video and audio files, found at each rescan. */
   private media: string[] = []
   private probing: Promise<void> | null = null
+  private probeAgain = false
   private probingRenders: Promise<void> | null = null
   /** The scenes the plan listed when it last changed (null until the production first reads it). */
   private planIds: Set<string> | null = null
@@ -676,22 +680,27 @@ export class Production extends EventEmitter {
 
   /** Reads the length of every source not known yet (one FFprobe at a time), then shows them. */
   probeSources(): Promise<void> {
-    if (this.probing) return this.probing
+    // asked while a pass runs (a clip just published to the Shelf): that pass read the list before it, so one more
+    if (this.probing) return ((this.probeAgain = true), this.probing)
     this.probing = (async () => {
       const tools = this.deps.tools()
       if (!tools) return
       let found = false
-      for (const src of this.sources()) {
-        const abs = absOf(this.folder, src.file)
-        const stamp = this.stampOf(abs)
-        if (!stamp || this.lengths.get(abs)?.stamp === stamp) continue
-        try {
-          const len = await probeSeconds(tools, abs)
-          this.lengths.set(abs, { stamp, s: len, rate: VIDEO_FILE.test(abs) ? await probeRate(tools, abs).catch(() => null) : null })
-          found = true
-        } catch {
-          this.lengths.set(abs, { stamp, s: 0 })
+      for (let again = true; again; ) {
+        this.probeAgain = false
+        for (const src of this.sources()) {
+          const abs = absOf(this.folder, src.file)
+          const stamp = this.stampOf(abs)
+          if (!stamp || this.lengths.get(abs)?.stamp === stamp) continue
+          try {
+            const len = await probeSeconds(tools, abs)
+            this.lengths.set(abs, { stamp, s: len, rate: VIDEO_FILE.test(abs) ? await probeRate(tools, abs).catch(() => null) : null })
+            found = true
+          } catch {
+            this.lengths.set(abs, { stamp, s: 0 })
+          }
         }
+        again = this.probeAgain
       }
       if (found) this.push()
     })().finally(() => (this.probing = null))
@@ -784,6 +793,27 @@ export class Production extends EventEmitter {
     return this.stripping
   }
 
+  /** A video's own frame rate, once FFprobe has read it (probeSources reads every source, the shelf's clips too). */
+  private rateOf(abs: string): number | null {
+    return this.probed(abs)?.rate ?? null
+  }
+
+  /** What FFprobe read of a file still as it is (its length, a video's rate), or null. */
+  private probed(abs: string): { s: number; rate?: number | null } | null {
+    // read under the spelling the sources list took (the plan's, where case doesn't matter and it spells it otherwise)
+    const key = this.lengths.has(abs) ? abs : ([...this.lengths.keys()].find(k => samePath(k, abs, this.folds)) ?? abs)
+    const l = this.lengths.get(key)
+    return l && l.stamp === this.stampOf(key) ? l : null
+  }
+
+  /** The shelf as Studio and the agents see it: each clip with its own frame rate, once known. */
+  shelfView(): ShelfItem[] {
+    return this.s.shelf.map(e => {
+      const fps = VIDEO_FILE.test(e.file) ? this.rateOf(absOf(this.folder, e.file)) : null
+      return fps ? { ...e, fps } : e
+    })
+  }
+
   sources(): SourceInfo[] {
     return listSources({
       folder: this.folder,
@@ -799,10 +829,7 @@ export class Production extends EventEmitter {
       cutFrames: this.s.cuts.working?.frames ?? 0,
       cutFps: this.s.cuts.working?.frames ? (this.s.cuts.working.fps ?? STUDIO_FPS) : undefined,
       hasTranscript: abs => hasTranscript(this.data, this.folder, abs),
-      rate: abs => {
-        const l = this.lengths.get(abs)
-        return l && l.stamp === this.stampOf(abs) ? (l.rate ?? null) : null
-      },
+      rate: abs => this.rateOf(abs),
       copies: new Map(Object.entries(readCopies(this.data, this.folds)).map(([c, of]) => [absOf(this.folder, c), absOf(this.folder, of)])),
       foldCase: this.folds
     })
@@ -2490,13 +2517,19 @@ export class Production extends EventEmitter {
       const e = this.s.shelf.find(x => x.id === b.asset)
       if (!e) throw new Error('no such asset on the shelf')
       const mark = cleanMark(b.mark)
-      const at = !PICTURE.test(e.file) && !AUDIO.test(e.kind) && typeof b.t === 'number' && b.t >= 0 ? b.t : undefined
+      let at = !PICTURE.test(e.file) && !AUDIO.test(e.kind) && typeof b.t === 'number' && b.t >= 0 ? b.t : undefined
+      // the clip's own rate, so the frame the agent hears is the one the person saw (never the Cut's rate)
+      const read = at !== undefined && VIDEO_FILE.test(e.file) ? this.probed(absOf(this.folder, e.file)) : null
+      const rate = read?.rate ?? null
+      // paused at the very end, the player sits past the last frame: the note is at the last frame they saw
+      if (at !== undefined && rate && read && read.s > 0) at = Math.min(at, frameTime(lastFrame(read.s, rate), rate))
       Object.assign(ch, {
         seenIn: 'the shelf',
         track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
         asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
         frame: PICTURE.test(e.file) ? e.file : null,
         ...(at !== undefined ? { t: at } : {}),
+        ...(rate ? { fps: rate } : {}),
         ...(mark ? { mark } : {})
       })
       // what the person marked on the picture, or the frame of a clip they stopped at, drawn as they saw it
@@ -2884,6 +2917,8 @@ export class Production extends EventEmitter {
     this.s.shelf.unshift(e)
     this.log(`${who} ${o.mine ? 'added' : 'published'} ${o.title} v${e.version}`)
     this.push()
+    // a clip's length and own frame rate, for the Shelf's frame numbers
+    if (VIDEO_FILE.test(dest)) void this.probeSources()
     return e
   }
 
@@ -3213,7 +3248,7 @@ export class Production extends EventEmitter {
       return [
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
-        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
+        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames, counted from 0 as the person sees them in the Shelf: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${
           chat
             ? `Ask a question about a note, or answer one they wrote on its thread, with reply (id, text). Anything about the whole film goes in your chat for this film${chatName ? ` ("${chatName}")` : ''}, in plain words: ${this.person} reads it in Studio's Room.${o.from && o.from !== chat ? ` You're calling from another chat: finish what you're doing here, and leave the rest of the film's work to that chat, where Studio sends its notes.` : ''}`
@@ -3226,7 +3261,7 @@ export class Production extends EventEmitter {
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames, counted from 0 as ${this.person} sees them in the Shelf ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${
@@ -3298,8 +3333,10 @@ export class Production extends EventEmitter {
         scene: n.scene,
         scene_version_seen: n.sceneVersion,
         time_s: n.t,
+        // a shelf clip's frame is the one showing at its own rate (none when that rate isn't known, never the Cut's);
         // a Cut note with no `fps` was assembled at 30; a stage note's seconds are the production's, as it renders
-        frame: n.t != null ? Math.round(n.t * (n.fps ?? (n.cutFrames ? STUDIO_FPS : this.fps()))) : undefined,
+        frame: n.t == null ? undefined : n.asset ? (n.fps ? clipFrame(n.t, n.fps) : undefined) : Math.round(n.t * (n.fps ?? (n.cutFrames ? STUDIO_FPS : this.fps()))),
+        ...(n.asset && n.fps && n.t != null ? { clip_fps: n.fps } : {}),
         track: n.track,
         cut_frames: n.cutFrames,
         ...(n.cutFrames ? { cut_fps: n.fps ?? STUDIO_FPS } : {}),
@@ -3461,7 +3498,7 @@ export class Production extends EventEmitter {
         // a try the plan moved past: the Room's Undo would no longer put the plan back, so it says so
         .map(n => (n.suggest?.state === 'trying' && n.suggest.tried !== version ? { ...n, suggest: { ...n.suggest, stale: true } } : n)),
       changes: this.s.changes,
-      shelf: this.s.shelf,
+      shelf: this.shelfView(),
       // open asks first, then the newest answered, a few kept to show what was given
       needs: [...this.needs().filter(n => !n.filled && !n.dropped), ...this.needs().filter(n => n.filled || n.dropped).slice(0, 10)],
       sources: this.sources(),

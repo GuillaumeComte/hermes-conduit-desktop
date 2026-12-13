@@ -104,3 +104,19 @@ describe('a note on a source with nothing picked', () => {
     expect(sent?.seconds).toEqual([6.4, 6.4])
   })
 })
+
+describe('a source’s frames', () => {
+  it('shows a video’s frames at its own rate, and waits for a rate Studio hasn’t read', async () => {
+    const rated = { ...view, sources: [{ ...source('short.mp4', 10, []), rate: 24 }, source('long.mp4', 120, [])] }
+    act(() => root.render(createElement(Sources, { v: rated, scene: 'open', to: undefined })))
+    await settle()
+    expect(element.querySelector('.src-video .frame-bar')?.textContent).toContain('24 fps')
+    const select = element.querySelector('select') as HTMLSelectElement
+    act(() => {
+      select.value = 'long.mp4'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await settle()
+    expect(element.querySelector('.src-video .frame-bar')?.textContent).toContain('Frame numbers show once Studio has read the clip’s frame rate.')
+  })
+})
