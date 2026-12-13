@@ -487,8 +487,13 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.submit(a.ids, a.to)
     case 'approve-scene':
       return p.approveScene(a.id, a.hash)
-    case 'approve-cut':
-      return p.approveCut(typeof a.key === 'string' ? a.key : undefined)
+    case 'approve-cut': {
+      const key = typeof a.key === 'string' ? a.key : undefined
+      const n = p.approveCut(key)
+      // the bots' Bot Chats say where the film stands
+      if (n && filmChats) void filmChats.approved(p, key ?? String(Date.now()), n)
+      return n
+    }
     case 'save-pass':
       return p.savePass(a.name)
     case 'approve-asset':

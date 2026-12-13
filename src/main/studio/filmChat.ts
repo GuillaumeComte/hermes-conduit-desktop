@@ -18,6 +18,8 @@ export interface ChatProduction {
   agentById(id: string): Agent | undefined
   /** Pins the agent to its film chat (by the title it got, when it got one): Studio reaches it only there from now on. */
   pinChat(agentId: string, chat: string, home?: string, name?: string): void
+  /** A note was left in the bot's Bot Chat under this key. */
+  noteLeft(agentId: string, key: string): void
   log(line: string): void
 }
 
@@ -25,6 +27,8 @@ export interface FilmChatDeps {
   link(host: string): HermesLink | null
   /** Who directs, as the bot reads it ("Eric"; "the person directing" when unknown). */
   person?: () => string
+  /** The clock (tests). */
+  now?: () => number
 }
 
 interface Transcript {
@@ -33,6 +37,11 @@ interface Transcript {
   content?: unknown
   display_kind?: string | null
 }
+
+const BASE = '/api/plugins/conduit_push'
+
+/** A note's key as the plugin takes it: letters, digits and :._-, at most 160. */
+export const noteKey = (production: string, key: string): string => `${production}:${key}`.replace(/[^A-Za-z0-9:._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 160)
 
 /** The most of the earlier chat the handoff carries. */
 export const HANDOFF_CHARS = 6000
@@ -61,11 +70,18 @@ export function handoffFrom(messages: Transcript[], title: string, max = HANDOFF
   return lines.join('\n')
 }
 
+/** How long a refused Bot Chat note waits before Studio tries it again. */
+export const NOTE_RETRY_MS = 30 * 60_000
+
 export class FilmChats {
   /** Chats being made, so a note and the Room opening at once make one. */
   private making = new Map<string, Promise<string>>()
 
   constructor(private deps: FilmChatDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
 
   private person(): string {
     return this.deps.person?.() || 'the person directing'
@@ -77,7 +93,11 @@ export class FilmChats {
 
   /** The bot's film chat, made (with its handoff) the first time; `first` is a hidden turn that starts it. */
   async ensure(p: ChatProduction, a: Agent, first?: string): Promise<{ chat: string; started: boolean }> {
-    if (a.chat) return { chat: a.chat, started: false }
+    if (a.chat) {
+      // a chat made before Studio said so in the Bot Chat (Anime's): it says so now, once
+      void this.moved(p, a)
+      return { chat: a.chat, started: false }
+    }
     if (a.kind !== 'hermes' || !a.host) throw new Error('Only a Hermes bot has a film chat here.')
     const k = `${p.id}\n${a.id}`
     const making = this.making.get(k)
@@ -148,8 +168,61 @@ export class FilmChats {
     // an untitled chat pins '' as its name: Studio names no chat to the bot, rather than the title another chat has
     p.pinChat(a.id, stored, home, name ?? '')
     p.log(`${a.name} has a chat for this film now`)
+    void this.moved(p, p.agentById(a.id) ?? a)
     if (!owned && first?.trim()) await this.hidden(link, session, a.profile, first)
     return stored
+  }
+
+  /** Notes being left, so two callers at once leave one. */
+  private noting = new Set<string>()
+  /** When a note was last refused (an older plugin without the route, say): tried again only after a while, and logged once. */
+  private refused = new Map<string, number>()
+
+  /**
+   * A note in the bot's Bot Chat, with no turn (the plugin's POST /studio/note): what Studio tells the person and the
+   * bot there, so the Bot Chat says where the film stands. Left once per key; false when it wasn't. The host away
+   * tries again the next time Studio reaches the bot; a refusal (an older plugin) is logged once and tried again only
+   * after `NOTE_RETRY_MS`, so a plugin without the route doesn't fill Activity.
+   */
+  async botChatNote(p: ChatProduction, a: Agent, key: string, text: string): Promise<boolean> {
+    if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
+    const link = this.deps.link(a.host)
+    if (!link?.isOpen()) return false
+    const k = `${p.id}\n${a.id}\n${key}`
+    const now = this.now()
+    const last = this.refused.get(k)
+    if (this.noting.has(k) || (last !== undefined && now - last < NOTE_RETRY_MS)) return false
+    this.noting.add(k)
+    try {
+      const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
+      await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
+      this.refused.delete(k)
+      p.noteLeft(a.id, key)
+      return true
+    } catch (e) {
+      if (last === undefined) p.log(`${a.name}'s Bot Chat didn't get Studio's note: ${(e as Error).message || 'refused'}`)
+      this.refused.set(k, now)
+      return false
+    } finally {
+      this.noting.delete(k)
+    }
+  }
+
+  /** The Bot Chat hears that work on the film moved to the bot's chat for it. */
+  moved(p: ChatProduction, a: Agent): Promise<boolean> {
+    const name = a.chatName ?? filmChatTitle(p.title)
+    return this.botChatNote(
+      p,
+      a,
+      'moved',
+      `Conduit Studio: work on the film "${p.title}" moved to its own chat${name ? `, "${name}"` : ''}. Studio's notes and changes for the film go there now.`
+    )
+  }
+
+  /** Each bot's Bot Chat hears that the person approved a cut of the film. */
+  async approved(p: ChatProduction & { filmChatAgents(): Agent[] }, cut: string, shots: number): Promise<void> {
+    const text = `Conduit Studio: the cut of "${p.title}" was approved in Studio (${shots === 1 ? '1 shot' : `${shots} shots`} newly approved).`
+    await Promise.all(p.filmChatAgents().map(a => this.botChatNote(p, a, `approved:${cut}`, text)))
   }
 
   private async hidden(link: HermesLink, session_id: string, profile: string | undefined, text: string): Promise<void> {

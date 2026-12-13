@@ -3115,6 +3115,19 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  /** A note Studio left in the bot's Bot Chat (filmChat.ts), so it is left once. */
+  noteLeft(agentId: string, key: string): void {
+    const a = this.s.agents[agentId]
+    if (!a || a.noted?.includes(key)) return
+    a.noted = [...(a.noted ?? []), key].slice(-50)
+    this.push()
+  }
+
+  /** The bots with a chat for this film. */
+  filmChatAgents(): Agent[] {
+    return Object.values(this.s.agents).filter(a => a.kind === 'hermes' && !!a.chat)
+  }
+
   /** A bot's chat for this film: Studio reaches it only there from now on (filmChat.ts). */
   pinChat(agentId: string, chat: string, home?: string, name?: string): void {
     const a = this.s.agents[agentId]
