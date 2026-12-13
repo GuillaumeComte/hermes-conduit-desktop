@@ -113,16 +113,18 @@ export class FilmChats {
     ]
       .filter(Boolean)
       .join('\n\n')
+    // a gateway that owns its sessions (Hermes 1.0) takes only its own create fields: no terminal width and no
+    // seeded messages, so the handoff goes in as the chat's first turn, hidden
+    const owned = link.current?.().sessionAuthority === true
+    const seed = [
+      { role: 'user', content: handoff, display_kind: 'hidden' },
+      { role: 'assistant', content: `Understood. I'll work on "${p.title}" here.`, display_kind: 'hidden' }
+    ]
     const create = (title?: string) =>
       link.rpc<{ session_id?: string; stored_session_id?: string }>('session.create', {
-        cols: 96,
-        source: 'desktop',
+        ...(owned ? { source: 'gui' } : { cols: 96, source: 'desktop', messages: seed }),
         ...profile,
-        ...(title ? { title } : {}),
-        messages: [
-          { role: 'user', content: handoff, display_kind: 'hidden' },
-          { role: 'assistant', content: `Understood. I'll work on "${p.title}" here.`, display_kind: 'hidden' }
-        ]
+        ...(title ? { title } : {})
       })
     // a title another chat already has (another bot's chat for this film, an older one of the same name): the bot's
     // name goes on it, and only past that is it made untitled (Hermes titles it from its first turn)
@@ -141,7 +143,8 @@ export class FilmChats {
     if (!made || !stored) throw new Error('Hermes made no chat')
     p.pinChat(a.id, stored, home, name)
     p.log(`${a.name} has a chat for this film now`)
-    if (first?.trim()) await this.hidden(link, made.session_id || stored, a.profile, first)
+    const opening = owned ? [handoff, first?.trim() || `Answer in one short line that you're ready to work on "${p.title}" here.`].join('\n\n') : first?.trim()
+    if (opening) await this.hidden(link, made.session_id || stored, a.profile, opening)
     return stored
   }
 
