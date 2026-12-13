@@ -352,6 +352,8 @@ export function Cut({
             onClick={async () => {
               if (asking) return
               setAsking(true)
+              // a new try shows its outcome, even one that reads as the last one closed
+              setExportSeen('')
               const r = await host()
                 .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
                 .finally(() => setAsking(false))
