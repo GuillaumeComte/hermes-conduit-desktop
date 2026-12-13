@@ -344,7 +344,7 @@ export interface Anchor {
   cutKey?: string
   /** First and last frame selected in that Cut. */
   cutFrames?: [number, number]
-  /** The Cut's frame rate then, which its frames count in (STUDIO_FPS when none). */
+  /** The Cut's frame rate then, which its frames count in (STUDIO_FPS when none); for a shelf clip, the clip's own rate. */
   fps?: number
   sceneParts?: ScenePart[]
   track?: Track
@@ -513,6 +513,8 @@ export interface ShelfItem {
   decided?: number
   /** the person added it themselves (made elsewhere, dropped in, pasted or put in the Inbox folder). */
   mine?: boolean
+  /** a clip's own frame rate, once FFprobe has read it (the view's, never stored): its frames count in it, from 0. */
+  fps?: number
 }
 
 /** What can go on the shelf: stills, clips and sounds. */
@@ -737,6 +739,15 @@ export interface ProductionCard extends ProductionEntry {
   working?: { id: string; name: string; doing?: string }[]
 }
 
+/**
+ * The frame of a clip showing at `t` seconds, at the clip's own rate, counted from 0 (as a plan's { value, rate }
+ * counts): the Shelf's frame readout, a shelf note's frame and what the agent is told all use it.
+ */
+export const clipFrame = (t: number, fps: number): number => Math.max(0, Math.floor(t * fps + 1e-6))
+
+/** Where to seek a clip so it shows frame `f`: the middle of the frame, so rounding never lands on its neighbour. */
+export const frameTime = (f: number, fps: number): number => (Math.max(0, Math.round(f)) + 0.5) / fps
+
 /** Seconds as the Studio shows them, for a frame at `fps`. */
 export const secs = (frame: number, fps: number = STUDIO_FPS): string => (frame / fps).toFixed(2)
 
@@ -807,7 +818,9 @@ export function describeAnchor(c: Anchor): string {
   if (c.asset) {
     // what the person marked on the picture, or the moment of the clip they stopped at
     const on = c.mark ? `${describeMark(c.mark)} on ` : ''
-    const at = typeof c.t === 'number' ? `${c.t.toFixed(2)} s of ` : ''
+    // a clip read at its own rate also names the frame, counted from 0, as the person sees it in the Shelf
+    const frame = typeof c.t === 'number' && c.fps ? ` (frame ${clipFrame(c.t, c.fps)} at ${c.fps} fps, from 0)` : ''
+    const at = typeof c.t === 'number' ? `${c.t.toFixed(2)} s${frame} of ` : ''
     return `${on}${at}${c.asset.title} v${c.asset.version} from the shelf`
   }
   if (c.film) return `the whole film (${c.seenIn ?? 'the Cut'})`

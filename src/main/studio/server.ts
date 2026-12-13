@@ -212,7 +212,7 @@ export const STUDIO_TOOLS = [
       required: ['slot', 'prompt']
     }
   },
-  { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
+  { name: 'studio_find', description: "Look for assets on the shelf (anyone's): title, slot, version, whether the person approved it, who made it, and a clip's own frame rate (fps). The person sees a clip's frames in the Shelf counted from 0 at that rate: name frames that way.", inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
   {
     name: 'studio_fetch',
     description: 'Copy a shelf asset into your project. Defaults to the approved version, else the newest. Returns the path written.',
@@ -728,9 +728,9 @@ export class StudioServer {
         const q = (str('query') ?? '').toLowerCase()
         return {
           assets: p
-            .shelfItems()
+            .shelfView()
             .filter(e => !q || `${e.title} ${e.slot} ${e.note} ${e.by}`.toLowerCase().includes(q))
-            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined }))
+            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined, ...(e.fps ? { fps: e.fps } : {}) }))
         }
       }
       case 'studio_fetch': {

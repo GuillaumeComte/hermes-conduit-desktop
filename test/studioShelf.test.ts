@@ -147,6 +147,52 @@ describe('the Shelf, drawn', () => {
     expect(act$).toHaveBeenCalledWith('p1', { op: 'change', where: 'shelf', asset: 'mine', text: 'Use this as another take of shot 2' })
   })
 
+  it('shows a clip’s frames at its own rate from 0, steps and goes to a frame, and asks for changes at that frame', async () => {
+    draw(view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4', fps: 24 })]))
+    act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
+    const video = element.querySelector<HTMLVideoElement>('.review video')!
+    // a 4 s clip at 24 fps, paused at its start
+    let time = 0
+    Object.defineProperties(video, {
+      duration: { get: () => 4 },
+      paused: { get: () => true },
+      pause: { value: () => undefined },
+      currentTime: { get: () => time, set: (x: number) => ((time = x), video.dispatchEvent(new Event('seeked'))) }
+    })
+    act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+    const bar = element.querySelector('.frame-bar')!
+    const input = bar.querySelector('input')!
+    expect(input.value).toBe('0')
+    expect(bar.textContent).toContain('of 0–95 · 24 fps')
+    act(() => (bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click())
+    expect(time).toBeCloseTo(1.5 / 24)
+    expect(input.value).toBe('1')
+    // typed: frame 48 is the middle of 2.0–2.04 s; past the end stays on the last frame
+    const type = (x: string) =>
+      act(() => {
+        input.focus()
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, x)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      })
+    type('500')
+    expect(time).toBeCloseTo(95.5 / 24)
+    type('48')
+    expect(time).toBeCloseTo(48.5 / 24)
+    expect(input.value).toBe('48')
+    // , steps back, as in other players
+    act(() => void video.dispatchEvent(new KeyboardEvent('keydown', { key: ',', bubbles: true })))
+    expect(input.value).toBe('47')
+    act(() => button('Ask for changes').click())
+    expect(element.querySelector('.review .ask .where')?.textContent).toBe('Change v1 at frame 47 (1.98 s)')
+  })
+
+  it('says a clip’s frame numbers wait for its frame rate', () => {
+    draw(view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4' })]))
+    act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
+    expect(element.querySelector('.frame-bar')?.textContent).toContain('Frame numbers show once Studio has read the clip’s frame rate.')
+  })
+
   it('links the shots that use a version when the shelf is on Windows', () => {
     const win = shelf.map(e => ({ ...e, file: `C:\\films\\opening\\.conduit-studio\\shelf\\${e.id}.png` }))
     draw(view(win))

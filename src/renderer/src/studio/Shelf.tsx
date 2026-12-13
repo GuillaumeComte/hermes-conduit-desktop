@@ -5,13 +5,14 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView } from '@shared/studio'
+import { MARK_TOOLS, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
 import { markPng, Shape } from './Held'
 import { Thread } from './Side'
 import { addOwnFiles, dropTarget } from './own'
+import { FrameBar, stepKey } from './FrameBar'
 
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -278,6 +279,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
   const [error, setError] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const vid = useRef<HTMLVideoElement>(null)
+  const vid2 = useRef<HTMLVideoElement>(null)
   const url = studioFileUrl(v, e.file) ?? ''
   const other = compare && compare !== e.id ? all.find(x => x.id === compare) : undefined
   const used = shotsUsing(v, all)
@@ -366,6 +368,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                 // a seek while paused moves the moment, and a mark drawn on the frame it left goes
                 onSeeked={x => x.currentTarget.paused && (setAt(x.currentTarget.currentTime), setMark(null))}
                 onPlay={() => (setAt(null), setMark(null))}
+                onKeyDown={x => stepKey(x.key, x.currentTarget, e.fps) && x.preventDefault()}
               />
             ) : (
               <div className="audio-box">
@@ -402,13 +405,21 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
               </div>
             ) : null}
           </div>
+          {video ? <FrameBar video={vid} fps={e.fps} src={url} /> : null}
           <figcaption className={`chip st-${shelfState(e)}`}>{`v${e.version} · ${stateWord(e)}`}</figcaption>
         </figure>
         {other ? (
           <figure>
             <div className="media-box">
-              {PICTURE.test(other.kind) ? <img src={studioFileUrl(v, other.file) ?? ''} alt={other.title} /> : VIDEO.test(other.kind) ? <video src={studioFileUrl(v, other.file) ?? ''} controls /> : <audio src={studioFileUrl(v, other.file) ?? ''} controls />}
+              {PICTURE.test(other.kind) ? (
+                <img src={studioFileUrl(v, other.file) ?? ''} alt={other.title} />
+              ) : VIDEO.test(other.kind) ? (
+                <video ref={vid2} src={studioFileUrl(v, other.file) ?? ''} controls onKeyDown={x => stepKey(x.key, x.currentTarget, other.fps) && x.preventDefault()} />
+              ) : (
+                <audio src={studioFileUrl(v, other.file) ?? ''} controls />
+              )}
             </div>
+            {VIDEO.test(other.kind) ? <FrameBar video={vid2} fps={other.fps} src={studioFileUrl(v, other.file) ?? ''} /> : null}
             <figcaption className={`chip st-${shelfState(other)}`}>{`v${other.version} · ${stateWord(other)}`}</figcaption>
           </figure>
         ) : null}
@@ -443,7 +454,9 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
               : mark
                 ? t('Change v{v}, at what you marked', { v: e.version })
                 : video && at !== null
-                  ? t('Change v{v} at {s} s', { v: e.version, s: at.toFixed(1) })
+                  ? e.fps
+                    ? t('Change v{v} at frame {f} ({s} s)', { v: e.version, f: clipFrame(at, e.fps), s: at.toFixed(2) })
+                    : t('Change v{v} at {s} s', { v: e.version, s: at.toFixed(1) })
                   : t('Change v{v}', { v: e.version })}
           </div>
           {asking === 'changes' && canMark && !mark ? <div className="dim small">{t('Mark the picture to point at something (optional).')}</div> : null}

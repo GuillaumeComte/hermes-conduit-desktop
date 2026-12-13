@@ -1432,6 +1432,26 @@ describe('the shelf', () => {
     expect(px(marked.frame!, 10, 10)[2]).toBeGreaterThan(150)
   }, 30_000)
 
+  it.skipIf(!hasFfmpeg)('counts a shelf clip’s frames at its own rate, from 0, in the view, the note and what the agent hears', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    const src = tmp()
+    // a 24 fps clip in a production with no rate set (the Cut's 30): its frames must count at 24
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, 'clip.mp4')])
+    const nahida = p.join({ kind: 'mcp', sessionId: 'n-1', name: 'Nahida' })
+    const clip = p.publish('Nahida', join(src, 'clip.mp4'), { title: 'Sea', slot: 'Sea', agent: nahida.id })
+    await p.probeSources()
+    expect(p.view('', null).shelf.find(e => e.id === clip.id)?.fps).toBe(24)
+    expect(p.shelfItems().find(e => e.id === clip.id)?.fps).toBeUndefined() // never stored
+    // paused on frame 48 (the Shelf seeks to the middle of it): 2.0208 s
+    const ch = await p.addChange({ where: 'shelf', asset: clip.id, kind: 'change', text: 'slower from here', t: 48.5 / 24 })
+    expect(ch.fps).toBe(24)
+    expect(describeAnchor(ch)).toContain('2.02 s (frame 48 at 24 fps, from 0) of Sea v1')
+    await p.submit([ch.id], nahida.id)
+    const note = p.openNotes(nahida.id).notes?.find(n => n.text === 'slower from here')
+    expect(note).toMatchObject({ frame: 48, clip_fps: 24 })
+  }, 30_000)
+
   it('tells an agent that joined again under a new id what was decided about what it published before', () => {
     const { p, gone } = production()
     const src = tmp()

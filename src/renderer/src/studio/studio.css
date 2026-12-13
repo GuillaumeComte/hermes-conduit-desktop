@@ -1990,6 +1990,15 @@ button.link-inline {
   background: #000;
   border-radius: 8px;
 }
+.src-body .src-video {
+  width: 38%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.src-body .src-video video {
+  width: 100%;
+}
 .src-body audio {
   width: 38%;
   align-self: flex-start;
@@ -3597,6 +3606,26 @@ figcaption.st-new {
 .review-media figcaption {
   font-size: 12px;
 }
+/* the frame a clip shows, at its own rate, under its player */
+.frame-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  line-height: normal;
+}
+.frame-bar .frame-at {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.frame-bar .frame-at input {
+  width: auto;
+  min-width: 3ch;
+  padding: 2px 6px;
+  text-align: center;
+  font-size: 13px;
+}
 .versions {
   display: flex;
   gap: 8px;
@@ -3973,4 +4002,7 @@ button.ghost.blue {
   white-space: pre-wrap;
   word-break: break-all;
   user-select: text;
+}
+.frame-bar button {
+  padding: 3px 6px;
 }
