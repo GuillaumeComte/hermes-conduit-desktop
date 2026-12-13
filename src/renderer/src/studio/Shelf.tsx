@@ -611,13 +611,14 @@ function Review({
             onChange={x => (setText(x.target.value), setError(''))}
             onKeyDown={x => {
               if (x.key === 'Enter' && !x.shiftKey) (x.preventDefault(), void send())
-              if (x.key === 'Escape') (setAsking(null), clearMarks())
+              // while a note goes it stays open, so one that fails comes back with why
+              if (x.key === 'Escape' && !busy) (setAsking(null), clearMarks())
             }}
           />
           {error ? <div className="stale">{error}</div> : null}
           {!maker ? <div className="dim small">{t('{name} isn’t in this production now; it gets this when it joins again.', { name: e.by })}</div> : maker.live ? null : <div className="dim small">{t('{name} only sees this when it next checks Studio.', { name: maker.name })}</div>}
           <div className="row">
-            <button className="ghost" onClick={() => (setAsking(null), clearMarks())}>
+            <button className="ghost" disabled={busy} onClick={() => (setAsking(null), clearMarks())}>
               {t('Cancel')}
             </button>
             <span className="grow" />

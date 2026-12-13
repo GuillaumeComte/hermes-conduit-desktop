@@ -88,18 +88,29 @@ describe('what changed between two Cuts', () => {
 
 describe('the Board\'s rows', () => {
   const cut = { items: ['s1', 's2', 's3', 's4', 's5', 's6'].map(id => ({ id, hash: id, version: 1, in: 0, out: 30, xfadeIn: 0 })) }
-  it('gives each beat the shots from its scene up to the next beat\'s, and a row to shots before the first', () => {
+  it('gives each beat its own scene, and each shot no beat names a row of its own after the beat before it', () => {
     const board = [
       { id: 'b1', title: 'Arrival', scene: 's3' },
       { id: 'b2', title: 'Reveal', scene: 's5' },
       { id: 'b3', title: 'End card' }
     ]
     expect(boardRows(board, cut).map(r => [r.beat?.id ?? null, r.shots])).toEqual([
-      [null, [0, 1]],
-      ['b1', [2, 3]],
-      ['b2', [4, 5]],
+      [null, [0]],
+      [null, [1]],
+      ['b1', [2]],
+      [null, [3]],
+      ['b2', [4]],
+      [null, [5]],
       ['b3', []]
     ])
+  })
+  it('never stretches the last listed shot over the rest of the film', () => {
+    const board = [{ id: 'b1', title: 'Ren card', scene: 's1' }]
+    expect(boardRows(board, cut).map(r => [r.beat?.id ?? null, r.shots])).toEqual([['b1', [0]], [null, [1]], [null, [2]], [null, [3]], [null, [4]], [null, [5]]])
+  })
+  it('keeps a scene split in the film together under its beat', () => {
+    const split = { items: ['s1', 's1', 's2'].map(id => ({ id, hash: id, version: 1, in: 0, out: 30, xfadeIn: 0 })) }
+    expect(boardRows([{ id: 'b1', title: 'A', scene: 's1' }], split).map(r => [r.beat?.id ?? null, r.shots])).toEqual([['b1', [0, 1]], [null, [2]]])
   })
   it('shows a scene two beats name once, under the first of them', () => {
     const board = [
@@ -108,9 +119,13 @@ describe('the Board\'s rows', () => {
       { id: 'b3', title: 'Reveal', scene: 's4' }
     ]
     expect(boardRows(board, cut).map(r => [r.beat?.id ?? null, r.shots])).toEqual([
-      ['b1', [0, 1, 2]],
+      ['b1', [0]],
+      [null, [1]],
+      [null, [2]],
       ['b2', []],
-      ['b3', [3, 4, 5]]
+      ['b3', [3]],
+      [null, [4]],
+      [null, [5]]
     ])
   })
   it('shows the film shot by shot when no beats were laid', () => {

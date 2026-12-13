@@ -79,6 +79,44 @@ export interface RelayDeps {
   call(name: string, args: Record<string, unknown>, info: AgentInfo): Promise<{ production: { title: string; folder?: string }; out: Record<string, unknown> & { images?: Image[] } }>
   /** A folder for files on their way in. */
   incoming(): string
+  /** Whether a chat of a dashboard has a turn running now (ChatTurns), so a bot at work in its chat shows as working. */
+  running?(host: string, sessionId: string): boolean
+}
+
+/** A turn left with no word of its end for this long is taken as over (a lost event never leaves a bot working). */
+export const TURN_MAX_MS = 60 * 60_000
+
+/**
+ * Hermes chats with a turn running, from the gateway's events: a bot working in its film chat between Studio calls
+ * (thinking, using its other tools) still shows as working in Studio.
+ */
+export class ChatTurns {
+  private running = new Map<string, number>()
+
+  constructor(private now: () => number = Date.now) {}
+
+  /** Notes a gateway event; true when it started or ended a turn. */
+  note(host: string, ev: { type?: string; session_id?: string }): boolean {
+    if (!ev.session_id) return false
+    const k = `${host}\n${ev.session_id}`
+    if (ev.type === 'message.start') {
+      const had = this.has(host, ev.session_id)
+      this.running.set(k, this.now())
+      return !had
+    }
+    if (ev.type === 'message.complete' || ev.type === 'error') return this.running.delete(k)
+    // anything else from a running turn says it's still going
+    if (this.running.has(k)) this.running.set(k, this.now())
+    return false
+  }
+
+  has(host: string, sessionId: string): boolean {
+    const k = `${host}\n${sessionId}`
+    const at = this.running.get(k)
+    if (at === undefined) return false
+    if (this.now() - at > TURN_MAX_MS) return (this.running.delete(k), false)
+    return true
+  }
 }
 
 interface Answer {
@@ -316,10 +354,12 @@ export class HermesRelay {
   }
 
   /** Whether a poke reaches a bot now: its dashboard is connected and it called from a chat. */
-  capabilities(a: Agent): { live: boolean; why: string; gone?: boolean } {
+  capabilities(a: Agent): { live: boolean; why: string; gone?: boolean; busy?: boolean } {
     if (!a.host || !a.sessionId) return { live: false, why: 'it gets changes when it next checks' }
     if (!this.deps.link(a.host)?.isOpen()) return { live: false, why: 'Conduit isn’t connected to its Hermes now; it gets changes when it next checks' }
-    return { live: true, why: '' }
+    const host = a.host
+    const busy = [a.chat, a.sessionId].some(id => !!id && !!this.deps.running?.(host, id))
+    return { live: true, why: '', ...(busy ? { busy } : {}) }
   }
 
   /** "Changes are waiting" in the bot's chat: a steer of a running turn, else a hidden turn of its own. */

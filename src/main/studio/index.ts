@@ -17,7 +17,7 @@ import { NEED_FILE, cutCopyName, filmChatTitle, shownState, type ChangeKind, typ
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
-import { HermesRelay, reachWith, type HermesLink } from './hermes'
+import { ChatTurns, HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
@@ -205,6 +205,25 @@ function openProduction(folder: string): Production {
   remember(p)
   if (tools) p.start()
   return p
+}
+
+/** The Hermes chats with a turn running, from main's gateway events (studioGatewayEvent). */
+const chatTurns = new ChatTurns()
+
+/**
+ * A gateway event from a dashboard (main's index passes each one): a turn starting or ending in a bot's chat shows
+ * that bot working or not in its productions, and an ended one clears what it last said it was doing.
+ */
+export function studioGatewayEvent(host: string, event: { type?: string; session_id?: string }): void {
+  if (!chatTurns.note(host, event) || !event.session_id) return
+  const id = event.session_id
+  const ended = !chatTurns.has(host, id)
+  for (const p of productions.values()) {
+    const a = p.agentList().find(x => x.kind === 'hermes' && x.host === host && (x.chat === id || x.sessionId === id))
+    if (!a) continue
+    if (ended && a.sessionId) p.turnEnded(a.sessionId)
+    p.changed()
+  }
 }
 
 function byId(id: string): Production | undefined {
@@ -717,7 +736,8 @@ export function startStudio(): Promise<void> {
         if (server !== s) return Promise.reject(new Error('Conduit Studio is off on this computer'))
         return s.callFor(name, args, info)
       },
-      incoming: () => join(dataDir(), 'incoming')
+      incoming: () => join(dataDir(), 'incoming'),
+      running: (host, id) => chatTurns.has(host, id)
     })
     relay.start()
     filmChats = new FilmChats({ link: host => hermesHosts.link(host) })

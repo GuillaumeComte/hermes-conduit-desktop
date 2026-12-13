@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, onWork, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, onWork, shownState, type AgentView, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
 import { host } from './api'
@@ -13,7 +13,7 @@ import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
 import { Side } from './Side'
-import { didLine } from './did'
+import { didLine, useTick } from './did'
 import { AgentFace, LooksContext, useLooks } from './looks'
 import { Stage, type StageFocus } from './Stage'
 import { Shelf, shelfJump, type ShelfDraft, type ShelfFocus } from './Shelf'
@@ -374,9 +374,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         <span className="grow" />
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
-            live.map(a => (
-              <AgentFace key={a.id} name={a.name} look={lookOf(a.id)} className={shownState(a)} title={`${a.name}${a.status && onWork(a) ? ' · ' + a.status : a.did ? ' · ' + didLine(a.did) : ''}`} />
-            ))
+            live.map(a => <HeaderFace key={a.id} a={a} look={lookOf(a.id)} />)
           ) : (
             <span className="none">{t('Bring in an agent')}</span>
           )}
@@ -582,4 +580,10 @@ export function SceneSetup({ v }: { v: StudioView }) {
       </div>
     </div>
   )
+}
+
+/** An agent's face in the header; its tooltip says what it's doing, or what it last did and how long ago, kept current. */
+function HeaderFace({ a, look }: { a: AgentView; look: Parameters<typeof AgentFace>[0]['look'] }) {
+  useTick()
+  return <AgentFace name={a.name} look={look} className={shownState(a)} title={`${a.name}${a.status && onWork(a) ? ' · ' + a.status : a.did ? ' · ' + didLine(a.did) : ''}`} />
 }

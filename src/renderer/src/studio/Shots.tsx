@@ -267,7 +267,19 @@ export function ShotDetail({ v, shot, to, onBack, onShot, onScene }: { v: Studio
         ) : null}
         {given.map(n => {
           const e = v.shelf.find(x => x.id === n.filled)
-          return <PromptBox key={n.id} prompt={e?.prompt ?? n.prompt} tool={e?.tool ?? n.tool} label={t('{slot}: you gave it', { slot: n.slot })} />
+          const url = e && PICTURE.test(e.file) ? studioFileUrl(v, e.file) : null
+          return (
+            <div key={n.id} className="sd-given">
+              {/* what the person gave for it, beside the prompt it answers */}
+              {url ? (
+                <span className="sd-ref" title={e?.note || n.slot}>
+                  <img src={url} alt="" />
+                  <span className="small">{n.slot}</span>
+                </span>
+              ) : null}
+              <PromptBox prompt={e?.prompt ?? n.prompt} tool={e?.tool ?? n.tool} label={t('{slot}: you gave it', { slot: n.slot })} />
+            </div>
+          )
         })}
         {prompted.map(e => (
           <PromptBox key={e.id} prompt={e.prompt!} tool={e.tool} label={t('{slot}, v{n}: made from', { slot: e.slot, n: e.version })} />

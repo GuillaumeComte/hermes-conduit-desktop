@@ -197,6 +197,17 @@ describe('the shot list', () => {
     expect(el.querySelector('.shot-detail h2')?.textContent).toBe('Inside the carriage')
   })
 
+  it('shows what the person gave a shot beside the prompt it answers, when the shot is opened', () => {
+    const given = [{ ...needs[0], filled: 'A-c1', earlier: undefined }]
+    const shelf = [{ id: 'A-c1', sha: 'c1', slot: 'Carriage still', version: 1, kind: 'png', file: '/films/anime/.conduit-studio/shelf/c1.png', title: 'Carriage still', by: 'You', mine: true, approved: true, created: 3 }]
+    draw(view({ board, needs: given, shelf, files: 'studio-file://p1' } as unknown as Partial<StudioView>))
+    act(() => button('Shot list2').click())
+    act(() => (el.querySelectorAll('.sl-table tbody tr')[1] as HTMLElement).click())
+    const box = el.querySelector('.sd-given')!
+    expect(box.querySelector('img')?.getAttribute('src')).toContain('c1.png')
+    expect(box.textContent).toContain('Carriage still: you gave it')
+  })
+
   it('without beats, lists the film’s own shots, one row each', () => {
     const items = [
       { id: 'a', hash: 'h1', in: 0, out: 48, version: 1 },
