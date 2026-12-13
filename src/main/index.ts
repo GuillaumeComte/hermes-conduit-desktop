@@ -954,7 +954,7 @@ const keptHosts: KeptHosts = new KeptHosts({
   windowRequest: (url, method, params, id) => sharedBrowser.request(url, method, params, id),
   userDevice: thisComputerDeclaration,
   deviceRequest: answerDeviceRequest,
-  deviceCancel: id => deviceAuthority()?.cancelRequest(id),
+  deviceCancel: (url, id) => deviceAuthority()?.cancelRequest(url, id),
   deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
   beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
@@ -995,7 +995,7 @@ const connection = new Connection({
   windowRequest: (method, params, id) => (shownHost ? sharedBrowser.request(shownHost, method, params, id) : null),
   userDevice: thisComputerDeclaration,
   deviceRequest: answerDeviceRequest,
-  deviceCancel: id => deviceAuthority()?.cancelRequest(id),
+  deviceCancel: (url, id) => deviceAuthority()?.cancelRequest(url, id),
   deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   onHermesName: (url, name) => noteHermesName(url, name)
 })

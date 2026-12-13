@@ -60,7 +60,7 @@ async function until(done: () => boolean) {
   for (let i = 0; i < 200 && !done(); i++) await tick()
 }
 
-function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null } = {}) {
+function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBrowsers?: (url: string) => void; ready?: Record<string, unknown> | null; deviceClosed?: (url: string) => void } = {}) {
   let session = 0
   let tickets = 0
   const log: string[] = []
@@ -103,6 +103,7 @@ function harness(opts: { ticketsBeforeExpiry?: number; hosts?: boolean; forgetBr
     onEvent: () => undefined,
     onRequests: list => requests.push(list),
     ...(opts.forgetBrowsers ? { forgetBrowsers: opts.forgetBrowsers } : {}),
+    ...(opts.deviceClosed ? { deviceClosed: opts.deviceClosed } : {}),
     setTimeout: fn => timers.push(fn),
     clearTimeout: () => undefined
   })
@@ -915,6 +916,20 @@ describe('Needs you requests', () => {
     const handed = h.connection.handOver()!
     expect(handed.readied).toBe(true)
     expect(handed.sessionAuthority).toBe(true)
+  })
+
+  it('tells Run on this computer its socket ended on sign-out, but not when the socket is handed over', async () => {
+    const closed: string[] = []
+    const h = harness({ deviceClosed: url => closed.push(url) })
+    await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
+    await tick()
+    h.connection.handOver()
+    expect(closed).toEqual([])
+    const g = harness({ deviceClosed: url => closed.push(url) })
+    await g.connection.signIn({ url: 'https://g', method: 'token', token: 'tok' })
+    await tick()
+    g.connection.signOut()
+    expect(closed).toEqual(['https://g'])
   })
 
   it('the connection that takes up a handed socket sends on it at once: its gateway.ready already came', async () => {
