@@ -9,6 +9,7 @@ import { approvalView, clarifyQuestions } from './needsYou'
 import { silenceShown } from './silence'
 import { cleanTitle, plainLine } from './text'
 import { t } from '../../../shared/i18n'
+import { loadNotificationSound, playNotificationSound, withNotificationSound } from './notificationSound'
 
 export { plainLine }
 
@@ -72,9 +73,14 @@ export interface NotificationSpec {
  * Every notification goes through here but Try a test call's, which answers a ring the user just took.
  */
 export function showNotification(title: string, options: NotificationOptions): Notification {
-  const n = new Notification(title, options)
+  // The sound picked in Settings › Notifications, which Conduit plays itself (notificationSound.ts).
+  const sounded = withNotificationSound(options, loadNotificationSound())
+  const n = new Notification(title, sounded.options)
   // A notification the system won't show asks for nothing: it bounces only for one the user can see.
-  if (Notification.permission === 'granted') window.conduit.notified()
+  if (Notification.permission === 'granted') {
+    window.conduit.notified()
+    if (sounded.plays) playNotificationSound(sounded.plays)
+  }
   return n
 }
 

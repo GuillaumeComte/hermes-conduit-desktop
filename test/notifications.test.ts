@@ -200,6 +200,29 @@ describe('showNotification', () => {
     expect(notified).toHaveBeenCalledTimes(1)
   })
 
+  it('plays the picked tone itself, with the system silent, and plays nothing for a notification the system won’t show', () => {
+    const played: string[] = []
+    vi.stubGlobal('localStorage', { getItem: () => 'lantern' })
+    vi.stubGlobal('Audio', class {
+      constructor(readonly src: string) {}
+      addEventListener() {}
+      pause() {}
+      play() {
+        played.push(this.src)
+        return Promise.resolve()
+      }
+    })
+    const { made } = stub('granted')
+    showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-1' })
+    expect(made[0]).toEqual({ title: 'Furina', options: { body: 'Done.', tag: 'turn-1', silent: true } })
+    expect(played).toHaveLength(1)
+    expect(played[0]).toMatch(/notification-lantern/)
+    stub('denied')
+    showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-2' })
+    expect(played).toHaveLength(1)
+    vi.unstubAllGlobals()
+  })
+
   it("asks for nothing when the system won't show notifications", () => {
     const { notified } = stub('denied')
     showSpec({ title: 'Furina', body: 'Done.', tag: 'turn-1' })

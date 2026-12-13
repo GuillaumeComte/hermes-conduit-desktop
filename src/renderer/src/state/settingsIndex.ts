@@ -231,6 +231,7 @@ function drawnSettings(): IndexedSetting[] {
       page: 'notifications',
       terms: [t('When a reply finishes or something needs you in a chat you’re not looking at')]
     },
+    { id: 'notifications.sound', label: t('Notification sound'), page: 'notifications', terms: [t('Sound')] },
     { id: 'notifications.badge', label: t('App icon badge'), page: 'notifications' },
     // Windows & startup.
     { id: 'windows.openAtSignIn', label: t('Open at Sign-In'), page: 'windows', terms: [t('Open Conduit when I sign in to this computer')] },

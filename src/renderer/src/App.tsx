@@ -296,6 +296,7 @@ import { LIST_HIDING_EVENT, LIST_HIDING_KEYS, unreadListedIds, wantsProjectTree 
 import { hiddenNow, projectIndex, readHiddenProjects } from './state/hiddenProjects'
 import { hiddenSourcesReader } from './state/hiddenSources'
 import { AppBadgeSetting } from './components/AppBadgeSetting'
+import { NotificationSoundSetting } from './components/NotificationSoundSetting'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
 import { useHiddenRowReads } from './state/hiddenRows'
@@ -5755,6 +5756,7 @@ function Settings({
                 {t('While you’re using Conduit here, your phone stays quiet for replies, since this computer tells you. Approvals and questions still reach it.')}
               </p>
             </dd>
+            <NotificationSoundSetting />
             <AppBadgeSetting />
           </dl>
         </SettingsSubpage>
