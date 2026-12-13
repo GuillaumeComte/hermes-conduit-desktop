@@ -206,7 +206,7 @@ describe('changes are collected and sent together', () => {
     expect(pokes.at(-1)?.agent).toBe(next.id)
   })
 
-  it('carries the Bot Chat notes a bot was left and is owed to the same bot joining again', async () => {
+  it('carries the Bot Chat notes a bot is owed to the same bot joining from another Hermes, not the ones it was left there', async () => {
     const { p, gone } = production()
     const old = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://old', sessionId: 's1' })
     p.noteLeft(old.id, 'moved')
@@ -216,7 +216,8 @@ describe('changes are collected and sent together', () => {
     const next = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://new', sessionId: 's2' })
     expect(next.id).not.toBe(old.id)
     expect(p.agentById(old.id)).toBeUndefined()
-    expect(p.agentById(next.id)?.noted).toEqual(['moved', 'approved:c1'])
+    // the new Hermes' Bot Chat never got them: the moved note is left there too
+    expect(p.agentById(next.id)?.noted).toBeUndefined()
     expect(p.agentById(next.id)?.owed).toEqual({ 'approved:c2': 'the second cut was approved' })
   })
 

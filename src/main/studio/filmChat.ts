@@ -199,9 +199,9 @@ export class FilmChats {
     const last = this.refused.get(k)
     if (this.noting.has(k) || (last !== undefined && now - last < NOTE_RETRY_MS)) return false
     this.noting.add(k)
-    // owed before it's sent, so a quit while the request is out doesn't lose it; leaving it clears it
-    wait()
     try {
+      // owed before it's sent, so a quit while the request is out doesn't lose it; leaving it clears it
+      wait()
       const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
       await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
       this.refused.delete(k)
