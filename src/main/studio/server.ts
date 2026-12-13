@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { cleanSteps, describeAnchor, filmChatTitle, type AgentKind } from '../../shared/studio'
+import { cleanSteps, describeAnchor, filmChatTitle, roomTalk, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
 import type { Image, Production } from './production'
@@ -688,7 +688,7 @@ export class StudioServer {
       case 'studio_join':
         return remote
           ? { production: p.title, you: agent, brief: p.brief(true, { agent, from: info.sessionId }), plan_reference: planReference() }
-          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(), plan_reference: planReference() }
+          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(false, { agent }), plan_reference: planReference() }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
       case 'studio_ack': {
@@ -701,6 +701,8 @@ export class StudioServer {
         // a bot with a chat for this film says what's about the whole film there, in its own words
         const pinned = !id ? p.agentById(agent) : undefined
         if (pinned?.chat) throw new Error(`id is the note you answer. Say anything about the whole film in your chat for this film${(pinned.chatName ?? filmChatTitle(p.title)) ? ` ("${pinned.chatName ?? filmChatTitle(p.title)}")` : ''}: the person reads it in Studio's Room.`)
+        // an agent Studio runs talks with the person in its own conversation, shown whole in the Room
+        if (pinned && roomTalk(pinned) === 'stream') throw new Error('id is the note you answer. Say anything about the whole film in plain words in this conversation: the person reads it in Studio\'s Room and answers you here.')
         const n = p.say(agent, id, str('text') ?? '')
         if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
         return { ok: true, note: n.id }

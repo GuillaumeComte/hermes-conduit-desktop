@@ -131,10 +131,21 @@ export interface ClaudeOptions {
   mcpFile: string
   key: string
   sessionId?: string
-  events: { log(line: string): void; changed(): void; session(id: string | null): void; idle?(): void }
+  events: { log(line: string): void; changed(): void; session(id: string | null): void; idle?(): void; said?(text: string): void }
   spawnFn?: (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcessWithoutNullStreams
   /** How long one turn may run before it is stopped; TURN_LIMIT_MS unless a caller says otherwise. */
   turnLimitMs?: number
+}
+
+/** The text blocks of a stream-json assistant message, joined; '' for one that only calls tools. */
+export function assistantText(content: unknown): string {
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((b): b is { type: 'text'; text: string } => !!b && (b as { type?: unknown }).type === 'text' && typeof (b as { text?: unknown }).text === 'string')
+    .map(b => b.text.trim())
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 /** One Claude Code conversation on one production: a process per turn, turns one after another. */
@@ -207,7 +218,7 @@ export class ClaudeSession {
           const line = buf.slice(0, i).trim()
           buf = buf.slice(i + 1)
           if (!line) continue
-          let m: { type?: string; subtype?: string; session_id?: unknown; is_error?: boolean; result?: unknown }
+          let m: { type?: string; subtype?: string; session_id?: unknown; is_error?: boolean; result?: unknown; message?: { content?: unknown } }
           try {
             m = JSON.parse(line)
           } catch {
@@ -219,6 +230,11 @@ export class ClaudeSession {
           }
           if (m.type === 'result' && m.is_error) failed = typeof m.result === 'string' ? m.result.slice(0, 300) : m.subtype ?? 'error'
           // it's on it once the model answers; a turn that fails before that (signed out, no credits) says why
+          // what it says in its own words shows in the Room's conversation (its tool calls don't)
+          if (m.type === 'assistant') {
+            const words = assistantText(m.message?.content)
+            if (words) this.o.events.said?.(words)
+          }
           if (m.type === 'assistant') (heard = true), answer({ ok: true })
           // (a resumed turn that fails waits for its exit, which may start a new conversation instead)
           else if (m.type === 'result' && !(failed && resumed && !fresh)) answer(failed ? { ok: false, why: failed } : { ok: true })
@@ -297,8 +313,8 @@ function save(dataDir: string, key: string, sessionId: string | null): void {
 export function claudeFirstPrompt(p: { title: string }, ask: string): string {
   return [
     `You are working with the person in Conduit Studio on the production “${p.title}”, in this folder. They watch your work on Studio’s Stage and in the assembled Cut, and send you changes pinned to exact frames.`,
-    'Call studio_join first: it gives you the brief and the rules. When told changes are waiting, call studio_notes, do them, and close each with studio_ack. The person stays in Studio, not in a chat: say what you need with studio_reply, and suggest their calls with studio_suggest.',
-    ask.trim() ? `The person asks: ${ask.trim()}` : 'Then say in one line with studio_status that you are ready, and stop until changes come.'
+    'Call studio_join first: it gives you the brief and the rules. When told changes are waiting, call studio_notes, do them, and close each with studio_ack. The person reads this conversation in Studio’s Room and answers you here: talk to them in plain words. Answer a note’s thread with studio_reply, and suggest their calls with studio_suggest.',
+    ask.trim() ? `The person asks: ${ask.trim()}` : 'Then say in one short line that you are ready, and stop until changes come.'
   ].join('\n\n')
 }
 
@@ -354,7 +370,7 @@ export class ClaudeHost {
       mcpFile,
       key,
       sessionId: saved?.sessionId ?? undefined,
-      events: { log: line => p.log(line), changed: () => p.changed(), session: id => save(p.data, key, id), idle: () => p.turnEnded?.(key) },
+      events: { log: line => p.log(line), changed: () => p.changed(), session: id => save(p.data, key, id), idle: () => p.turnEnded?.(key), said: text => p.said?.(key, text) },
       spawnFn: this.deps.spawnFn,
       turnLimitMs: this.deps.turnLimitMs
     })

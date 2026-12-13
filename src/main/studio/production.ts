@@ -70,7 +70,11 @@ import {
   type StudioView,
   type Track,
   type ProductionGlance,
-  filmChatTitle
+  filmChatTitle,
+  roomTalk,
+  CHAT_LINES,
+  CHAT_LINE_CHARS,
+  type ChatLine
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
@@ -126,6 +130,8 @@ interface State {
   after?: string[]
   /** what the film was made of when each of those batches went out (or was opened again): unchanged, it gets no after. */
   afterFrom?: Record<string, string>
+  /** The Room's conversation with each agent Studio runs (Claude Code, Codex), by agent id. */
+  chats?: Record<string, ChatLine[]>
 }
 
 /** Home's picture of a production, in its `.conduit-studio`. */
@@ -2561,11 +2567,14 @@ export class Production extends EventEmitter {
         ? `Conduit Studio: ${this.person} answered on ${n.id} in "${this.s.title}": "${answer.slice(0, 200)}". Call ${notes} to read the whole thread with its frame, then answer with ${reply} or make the change and close it with ${ack}.${this.stillOpen(a.id, ns)}`
         : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch ?? n.id}): ${ns
             .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${a.chat ? `Ask or answer about a note on its thread with ${reply}; anything about the whole film, just say here: ${this.person} reads this chat in Studio.` : `${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.`}${this.stillOpen(a.id, ns)}`
+            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${roomTalk(a) ? `Ask or answer about a note on its thread with ${reply}; anything about the whole film, just say here: ${this.person} reads this ${a.chat ? 'chat' : 'conversation'} in Studio.` : `${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.`}${this.stillOpen(a.id, ns)}`
     if (caps.live) {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
+      // the Room's conversation with an agent Studio runs shows what Studio sent it, in a line
+      if (r.ok && roomTalk(a) === 'stream')
+        this.chatLine(a.id, 'studio', answer !== undefined ? `${cap(this.person)} answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
     this.log(`${n.batch ?? n.id} to ${a.name}: ${n.delivery}`)
   }
@@ -3143,6 +3152,8 @@ export class Production extends EventEmitter {
     const chatOf = o.agent ? this.s.agents[o.agent] : undefined
     const chat = chatOf?.chat
     const chatName = chatOf?.chatName ?? filmChatTitle(this.s.title)
+    // an agent Studio runs: the person reads its conversation in the Room
+    const talks = !!chatOf && roomTalk(chatOf) === 'stream'
     if (remote)
       return [
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
@@ -3163,7 +3174,11 @@ export class Production extends EventEmitter {
       `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
-      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id. Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
+      `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${
+        talks
+          ? `${cap(this.person)} reads this conversation in Studio's Room and answers you here: say anything about the whole film in plain words, and ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text).`
+          : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id.`
+      } Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
       `Put finished assets on the shelf with studio_publish. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with studio_need (slot, prompt, kind, shape, seconds): they make it elsewhere and drop it on that slot, and you're told. Find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
@@ -3312,6 +3327,35 @@ export class Production extends EventEmitter {
    * A turn of an agent Studio runs ended with nothing after it: the process is idle, so what it last said it was doing
    * (and steps it left unfinished) is over, not still underway.
    */
+  /** A line of the Room's conversation with an agent Studio runs. */
+  private chatLine(agentId: string, by: ChatLine['by'], text: string): void {
+    const words = text.trim()
+    if (!words) return
+    const chats = (this.s.chats ??= {})
+    const lines = (chats[agentId] ??= [])
+    lines.push({ by, text: words.length > CHAT_LINE_CHARS ? `${words.slice(0, CHAT_LINE_CHARS - 1)}…` : words, t: this.now() })
+    if (lines.length > CHAT_LINES) lines.splice(0, lines.length - CHAT_LINES)
+    this.push()
+  }
+
+  /** What an agent Studio runs (by the key it gave it) said in its conversation: it shows in the Room. */
+  said(key: string, text: string): void {
+    const a = Object.values(this.s.agents).find(x => x.sessionId === key)
+    if (a) this.chatLine(a.id, 'agent', text)
+  }
+
+  /** The person's words to an agent in the Room's conversation; the agent gets them as its next turn. */
+  async chatSay(agentId: string, text: string): Promise<{ ok: boolean; why?: string }> {
+    const a = this.s.agents[agentId]
+    if (!a || roomTalk(a) !== 'stream') return { ok: false, why: 'That agent has no conversation in the Room.' }
+    const words = text.trim().slice(0, CHAT_LINE_CHARS)
+    if (!words) return { ok: false, why: 'Nothing to send.' }
+    this.chatLine(a.id, 'you', words)
+    const r = await this.deps.reach.poke(a, words)
+    if (!r.ok) this.chatLine(a.id, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
+    return r
+  }
+
   turnEnded(key: string): void {
     const a = Object.values(this.s.agents).find(x => x.sessionId === key)
     if (!a || (!a.status && !a.steps?.length)) return
@@ -3374,6 +3418,7 @@ export class Production extends EventEmitter {
         const { token: _t, ...a } = full
         return { ...a, state: this.agentState(full), live: c.live, why: c.why }
       }),
+      chats: Object.fromEntries(Object.entries(this.s.chats ?? {}).filter(([id]) => this.s.agents[id]).map(([id, lines]) => [id, lines.slice(-100)])),
       log: this.s.log.slice(0, 200),
       queue: [...this.queue],
       rendering: this.job ? { ...this.job } : null,

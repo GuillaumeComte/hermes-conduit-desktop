@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ClaudeHost, claudeArgs, claudeCommandFor, claudeEnv, findClaude, savedClaude } from '../src/main/studio/claude'
+import { ClaudeHost, assistantText, claudeArgs, claudeCommandFor, claudeEnv, findClaude, savedClaude } from '../src/main/studio/claude'
 import { STUDIO_CLAUDE, type Agent } from '../src/shared/studio'
 
 const FAKE = `
@@ -62,7 +62,8 @@ function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: 
   const lines: string[] = []
   let changes = 0
   const ended: string[] = []
-  const p = { id: 'p1', title: 'Opening', folder, data, log: (l: string) => lines.push(l), changed: () => changes++, turnEnded: (key: string) => ended.push(key) }
+  const said: [string, string][] = []
+  const p = { id: 'p1', title: 'Opening', folder, data, log: (l: string) => lines.push(l), changed: () => changes++, turnEnded: (key: string) => ended.push(key), said: (key: string, text: string) => said.push([key, text]) }
   const host = new ClaudeHost({
     mcp: (_id, key) => ({ command: 'conduit', args: ['studio-mcp.js'], env: { STUDIO_SESSION_ID: key } }),
     find: async () => {
@@ -81,10 +82,20 @@ function setup(turnMs = 40, fail = '', extra: { gate?: Promise<void>; spawnFn?: 
     for (let i = 0; i < 100 && calls().length < n; i++) await new Promise(r => setTimeout(r, 20))
     await new Promise(r => setTimeout(r, 120))
   }
-  return { host, p, calls, settle, lines, ended, changes: () => changes }
+  return { host, p, calls, settle, lines, ended, said, changes: () => changes }
 }
 
 describe('Claude Code started by Studio', () => {
+  it('shows what it says in its own words in the Room: the text of each answer, not its tool calls', async () => {
+    const { host, p, settle, said } = setup()
+    expect(await host.start(p, '')).toEqual({ ok: true })
+    await settle(1)
+    expect(said).toEqual([[savedClaude(p.data)!.key, 'done']])
+    expect(assistantText([{ type: 'tool_use', name: 'studio_notes' }, { type: 'text', text: ' Two notes. ' }, { type: 'text', text: 'Starting with shot 2.' }])).toBe('Two notes.\n\nStarting with shot 2.')
+    expect(assistantText([{ type: 'tool_use', name: 'studio_ack' }])).toBe('')
+    host.stop()
+  })
+
   it('starts on the brief from stdin with Studio as its only MCP server, then resumes the same session', async () => {
     const was = { ...process.env }
     process.env.CLAUDECODE = '1'

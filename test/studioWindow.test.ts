@@ -157,7 +157,47 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
-  it('keeps the shelf and other agents’ whole-film threads under a bot’s film chat, and says when the chat can’t load', async () => {
+  it('shows the conversation with an agent Studio runs in the Room, and its box sends the person’s words to it', async () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    const asked: unknown[] = []
+    ;(window as unknown as { studio: unknown }).studio = { act: async (_id: string, a: unknown) => (asked.push(a), { ok: { ok: true } }) }
+    const now = Date.now()
+    const v = {
+      ...view([]),
+      agents: [{ id: 'c1', name: 'Codex', kind: 'codex', sessionId: 'studio-codex-1', state: 'working', status: 'Rendering shot 2', live: true, why: '' }],
+      chats: {
+        c1: [
+          { by: 'you', text: 'Make the opening quieter', t: now - 30_000 },
+          { by: 'agent', text: 'On it.\nLowering the music.', t: now - 20_000 },
+          { by: 'studio', text: 'Sent B-1: 1 change', t: now - 10_000 }
+        ]
+      }
+    } as unknown as StudioView
+    act(() => root.render(createElement(Side, { v, to: 'c1', onTo: noop, onJump: noop, onAgents: noop })))
+    const chat = element.querySelector('.agent-chat')!
+    expect([...chat.querySelectorAll('.said .text')].map(x => x.textContent)).toEqual(['Make the opening quieter', 'On it.\nLowering the music.'])
+    expect(chat.querySelector('.said.mine .who b')?.textContent).toBe('You')
+    expect(chat.querySelector('.chat-line.studio')?.textContent).toBe('Sent B-1: 1 change')
+    expect(chat.querySelector('.chat-line.working')?.textContent).toBe('Rendering shot 2')
+    // its own box, not the Room's whole-film note box
+    expect(element.querySelectorAll('.send.talk')).toHaveLength(1)
+    const box = chat.querySelector('textarea')!
+    expect(box.getAttribute('placeholder')).toBe('Message Codex. Enter sends')
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+      set.call(box, 'And warmer')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await settle()
+    })
+    expect(asked).toEqual([{ op: 'chat-say', agent: 'c1', text: 'And warmer' }])
+    expect(box.value).toBe('')
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
+  it('keeps the shelf and whole-film threads of agents with no Room conversation under a bot’s film chat, and says when the chat can’t load', async () => {
     localStorage.setItem('conduit.studio.sideTab', 'room')
     ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: { url: 'file:///app/index.html#chat=x' } }) }
     const now = Date.now()
@@ -165,10 +205,10 @@ describe('the Studio window, drawn', () => {
       ...view([]),
       agents: [
         { id: 'n1', name: 'Nahida', kind: 'hermes', state: 'idle', live: true, why: '', chat: 'film-1' },
-        { id: 'c1', name: 'Codex', kind: 'codex', state: 'idle', live: true, why: '' }
+        { id: 'c1', name: 'Claude', kind: 'mcp', state: 'idle', live: true, why: '' }
       ],
       notes: [{ id: 'N-1', where: 'film', film: true, text: 'Tighter pacing', created: now - 30_000, status: 'open', to: 'c1' }],
-      shelf: [{ id: 'e1', slot: 'Glow', title: 'Glow', kind: 'txt', file: 'glow.txt', version: 1, by: 'Codex', created: now - 20_000, approved: false }]
+      shelf: [{ id: 'e1', slot: 'Glow', title: 'Glow', kind: 'txt', file: 'glow.txt', version: 1, by: 'Claude', created: now - 20_000, approved: false }]
     } as unknown as StudioView
     act(() => root.render(createElement(Side, { v, to: 'n1', onTo: noop, onJump: noop, onAgents: noop })))
     await act(async () => settle())

@@ -595,6 +595,28 @@ export interface Agent {
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */
 export const filmChatTitle = (film: string): string => `${film.slice(0, 80)} · Studio`
 
+/** A line of the Room's conversation with an agent Studio runs (Claude Code, Codex): the person's, the agent's, or Studio's own. */
+export interface ChatLine {
+  by: 'you' | 'agent' | 'studio'
+  text: string
+  t: number
+}
+
+/** The most of an agent's conversation the production keeps, and the longest line. */
+export const CHAT_LINES = 200
+export const CHAT_LINE_CHARS = 8000
+
+/**
+ * How the Room talks with an agent (Eric, 2026-12-12: one real chat per film, per agent, shown whole in the Room):
+ * a Hermes bot's chat for the film, docked (`docked`); the conversation of an agent Studio runs itself, Codex or a
+ * Claude Code it started (`stream`); or none, for a chat that reaches Studio over MCP (threads and the Talk box).
+ */
+export function roomTalk(a: Pick<Agent, 'kind' | 'chat' | 'sessionId'>): 'docked' | 'stream' | null {
+  if (a.kind === 'hermes') return a.chat ? 'docked' : null
+  if (a.kind === 'codex' || (a.kind === 'claude-code' && !!a.sessionId?.startsWith(STUDIO_CLAUDE))) return 'stream'
+  return null
+}
+
 
 /** One step of what an agent is doing: done, the one it's on now (with how far, 0 to 1, when it knows), or next. */
 export interface AgentStep {
@@ -668,6 +690,8 @@ export interface StudioView {
   /** The film in a sentence or two, as an agent put it on the Board ('' when none). */
   idea: string
   agents: AgentView[]
+  /** The Room's conversation with each agent Studio runs, by agent id, oldest first. */
+  chats?: Record<string, ChatLine[]>
   log: { t: number; m: string }[]
   queue: string[]
   rendering: { id: string; progress: number } | null

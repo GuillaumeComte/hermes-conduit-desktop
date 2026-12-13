@@ -142,7 +142,7 @@ const reach = reachWith(
 )
 
 function asCodexProduction(p: Production): CodexProduction {
-  return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed(), turnEnded: key => p.turnEnded(key) }
+  return { id: p.id, title: p.title, folder: p.folder, data: p.data, log: line => p.log(line), changed: () => p.changed(), turnEnded: key => p.turnEnded(key), said: (key, text) => p.said(key, text) }
 }
 
 /** The open production a Codex or Claude Code agent belongs to, by the thread or session Studio kept for it. */
@@ -459,6 +459,7 @@ type Act =
   | { op: 'claude-check' }
   | { op: 'claude-start'; text?: string }
   | { op: 'chat-open'; agent: string }
+  | { op: 'chat-say'; agent: string; text: string }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -545,6 +546,9 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
       return { url }
     }
+    case 'chat-say':
+      // the person's words to an agent Studio runs, in the Room's conversation with it
+      return p.chatSay(String(a.agent), String(a.text ?? ''))
     case 'codex-stop':
       codex?.stop(p.id)
       p.changed()

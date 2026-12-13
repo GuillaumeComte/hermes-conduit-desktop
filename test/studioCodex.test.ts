@@ -67,7 +67,8 @@ function setup(turnMs = 30, env: Record<string, string> = {}) {
   const lines: string[] = []
   let changes = 0
   const ended: string[] = []
-  const p = { id: 'prod1', title: 'Pottery promo', folder: dir, data: join(dir, '.conduit-studio'), log: (l: string) => lines.push(l), changed: () => changes++, turnEnded: (key: string) => ended.push(key) }
+  const said: [string, string][] = []
+  const p = { id: 'prod1', title: 'Pottery promo', folder: dir, data: join(dir, '.conduit-studio'), log: (l: string) => lines.push(l), changed: () => changes++, turnEnded: (key: string) => ended.push(key), said: (key: string, text: string) => said.push([key, text]) }
   const host = new CodexHost({
     mcp: (pid, key) => ({ command: '/bin/conduit', args: ['bridge.js'], env: { STUDIO_PRODUCTION: pid, STUDIO_SESSION_ID: key } }),
     find: async () => ({ found: { command: process.execPath, prefix: [script], env: {}, version: '0.177.0' }, why: '' }),
@@ -79,7 +80,7 @@ function setup(turnMs = 30, env: Record<string, string> = {}) {
       .split('\n')
       .filter(Boolean)
       .map(l => JSON.parse(l) as { method?: string; params?: Record<string, unknown>; argv?: string[]; result?: unknown; id?: unknown })
-  return { p, host, sent, lines, ended, changes: () => changes, hosts: [host] }
+  return { p, host, sent, lines, ended, said, changes: () => changes, hosts: [host] }
 }
 
 const until = async (ok: () => boolean, ms = 4000) => {
@@ -156,6 +157,8 @@ describe('Codex started by Studio', () => {
     expect(s.host.capabilities(agent, s.p).busy).toBe(false)
     // its turn ended with nothing after it: what it said it was doing is over
     expect(s.ended).toEqual([key])
+    // what it said in its own words shows in the Room's conversation
+    expect(s.said).toContainEqual([key, 'Warmer light done.'])
     // idle: the next change starts a turn of its own
     await s.host.poke(agent, s.p, 'Changes are waiting: N-2')
     expect(s.sent().filter(m => m.method === 'turn/start')).toHaveLength(2)

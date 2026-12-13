@@ -99,6 +99,29 @@ describe('changes are collected and sent together', () => {
     expect(await p.submit(null, a.id)).toBeNull()
   })
 
+  it('keeps the Room’s conversation with an agent Studio runs: the person’s words as its turn, its own words, and what Studio sent', async () => {
+    const { p, pokes } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-abc123', name: 'Claude' })
+    expect(await p.chatSay(a.id, 'Make the opening quieter')).toEqual({ ok: true })
+    expect(pokes.at(-1)).toEqual({ agent: a.id, text: 'Make the opening quieter' })
+    p.said('studio-claude-abc123', 'On it: lowering the music under shot 1.')
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    // the poke tells it to talk in this conversation, not with reply
+    expect(pokes.at(-1)!.text).toContain('just say here: Eric reads this conversation in Studio')
+    const lines = p.view('', null).chats?.[a.id] ?? []
+    expect(lines.map(l => [l.by, l.text])).toEqual([
+      ['you', 'Make the opening quieter'],
+      ['agent', 'On it: lowering the music under shot 1.'],
+      ['studio', 'Sent B-1: 1 change']
+    ])
+    // whole-film things are said in the conversation: its join brief says so
+    expect(p.brief(false, { agent: a.id })).toContain('reads this conversation in Studio\'s Room')
+    // an agent with no conversation in the Room (a chat over MCP) has none to say into
+    const mcp = p.join({ kind: 'mcp', name: 'Desktop chat' })
+    expect(await p.chatSay(mcp.id, 'hi')).toMatchObject({ ok: false })
+    expect(p.view('', null).chats?.[mcp.id]).toBeUndefined()
+  })
+
   it('queues for an agent a poke cannot reach, saying why', async () => {
     const { p, pokes, live } = production()
     const a = p.join({ kind: 'mcp', name: 'Desktop chat' })

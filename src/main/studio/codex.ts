@@ -143,6 +143,8 @@ export interface CodexEvents {
   changed(): void
   /** Its turn ended and none follows. */
   idle?(): void
+  /** It said something in its own words. */
+  said?(text: string): void
 }
 
 export interface CodexOptions {
@@ -318,7 +320,10 @@ export class CodexSession {
       if (!this.flush() && !this.busy) this.o.events.idle?.()
     } else if (method === 'item/completed') {
       const item = params.item as { type?: string; text?: string } | undefined
-      if (item?.type === 'agentMessage' && typeof item.text === 'string') this.lastMessage = item.text
+      if (item?.type === 'agentMessage' && typeof item.text === 'string') {
+        this.lastMessage = item.text
+        if (item.text.trim()) this.o.events.said?.(item.text)
+      }
     }
   }
 
@@ -386,14 +391,16 @@ export interface CodexProduction {
   changed(): void
   /** A turn of the agent Studio runs (by its key) ended with nothing after it: what it said it was doing is over. */
   turnEnded?(key: string): void
+  /** What the agent Studio runs (by its key) said in its own words: the Room shows its conversation. */
+  said?(key: string, text: string): void
 }
 
 /** The first words a Codex Studio starts gets. */
 export function firstPrompt(p: { title: string }, ask: string): string {
   return [
     `You are working with the person in Conduit Studio on the production “${p.title}”, in this folder. They watch your work on Studio’s Stage and in the assembled Cut, and send you changes pinned to exact frames.`,
-    'Call studio_join first: it gives you the brief and the rules. When told changes are waiting, call studio_notes, do them, and close each with studio_ack.',
-    ask.trim() ? `The person asks: ${ask.trim()}` : 'Then say in one line with studio_status that you are ready, and wait for changes.'
+    'Call studio_join first: it gives you the brief and the rules. When told changes are waiting, call studio_notes, do them, and close each with studio_ack. The person reads this conversation in Studio’s Room and answers you here: talk to them in plain words, and answer a note’s thread with studio_reply.',
+    ask.trim() ? `The person asks: ${ask.trim()}` : 'Then say in one short line that you are ready, and wait for changes.'
   ].join('\n\n')
 }
 
@@ -435,7 +442,7 @@ export class CodexHost {
       mcp: this.deps.mcp(p.id, key),
       key,
       threadId: saved?.threadId,
-      events: { log: line => p.log(line), changed: () => p.changed(), idle: () => p.turnEnded?.(key) },
+      events: { log: line => p.log(line), changed: () => p.changed(), idle: () => p.turnEnded?.(key), said: text => p.said?.(key, text) },
       spawnFn: this.deps.spawnFn
     })
     this.sessions.set(p.id, s)
