@@ -592,6 +592,8 @@ export interface Agent {
   chatName?: string
   /** Notes Studio left in the bot's Bot Chat, by key (the film moving to its chat, a cut approved): each is left once. */
   noted?: string[]
+  /** Notes Studio still owes the bot's Bot Chat (the host was away, a request dropped), by key: sent the next time Studio reaches it, after a restart too. */
+  owed?: Record<string, string>
 }
 
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */
