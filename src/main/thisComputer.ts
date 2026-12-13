@@ -138,11 +138,11 @@ export class DeviceAuthority {
   }
 
   /** The bot a request is for, or why it isn't let in. */
-  private agent(host: string, params: { device_id?: unknown; profile?: unknown }): { key: string; profile: string } | { refused: { ok: false; code: number; message: string } } {
+  private agent(host: string, params: { device_id?: unknown; profile?: unknown }): { key: string; profile: string } | { refused: { ok: false; code: number; message: string }; off?: true } {
     if (str(params.device_id) !== this.deps.deviceId()) return { refused: notThis() }
     const profile = str(params.profile)
     if (!profile) return { refused: refuse(NO_OWNER) }
-    if (!this.allowed(host, profile)) return { refused: refuse(NOT_ALLOWED) }
+    if (!this.allowed(host, profile)) return { refused: refuse(NOT_ALLOWED), off: true }
     return { key: pcAllowKey(host, profile), profile }
   }
 
@@ -171,11 +171,8 @@ export class DeviceAuthority {
    */
   async authorize(host: string, hermes: string, requestId: string, params: DeviceAuthorizeRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<DeviceAuthorizeResult>> {
     const who = this.agent(host, params)
-    if ('refused' in who) {
-      // Off for this bot is a no Hermes words as "turned off", not an error.
-      const refused = who.refused as { ok: false; code: number; message: string }
-      return refused.message === NOT_ALLOWED ? { ok: true, result: { denied: true, reason: OFF_REASON } } : refused
-    }
+    // Off for this bot is a no Hermes words with our reason, not an error.
+    if ('refused' in who) return who.off ? { ok: true, result: { denied: true, reason: OFF_REASON } } : who.refused
     const sessionId = str(params.session_id)
     const key = `${who.key}\n${sessionId}`
     // Each Hermes numbers its own requests, so a request is known by its dashboard and its id.
