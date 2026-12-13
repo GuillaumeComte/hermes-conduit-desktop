@@ -40,6 +40,7 @@ export type Act =
   | { op: 'codex-stop' }
   | { op: 'claude-check' }
   | { op: 'claude-start'; text?: string }
+  | { op: 'chat-open'; agent: string }
 
 export interface StudioHost {
   list(): Promise<ProductionCard[]>

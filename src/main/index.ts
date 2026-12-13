@@ -73,10 +73,10 @@ import { CallWindowClose } from './callWindowClose'
 import { validAccelerator } from '../shared/accelerator'
 import { ChatWindowSet, chatWindowFor } from './chatWindowSet'
 import { createChatWindow } from './chatWindows'
-import { LIVE_CALL_WINDOW_ID, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
+import { LIVE_CALL_WINDOW_ID, dockedChatRequest, dockedChatUrl, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote } from './studio'
+import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -421,17 +421,45 @@ function watchDockedChats(window: BrowserWindow): void {
       confineBrowserPage(page, browser)
       return
     }
-    const id = page.id
-    dockedChats.add(id)
-    confineNavigation(page)
-    page.on('did-start-navigation', navigation => {
-      if (replacesPage(navigation)) eventRouter.forget(id)
-    })
-    page.once('destroyed', () => {
-      dockedChats.delete(id)
-      eventRouter.forget(id)
-    })
+    adoptDockedChat(page)
   })
+}
+
+/** A docked chat's frame: its calls, events and requests go to the dashboard its address names (dockedHost). */
+function adoptDockedChat(page: Electron.WebContents): void {
+  const id = page.id
+  dockedChats.add(id)
+  confineNavigation(page)
+  page.on('did-start-navigation', navigation => {
+    if (replacesPage(navigation)) eventRouter.forget(id)
+  })
+  page.once('destroyed', () => {
+    dockedChats.delete(id)
+    eventRouter.forget(id)
+  })
+}
+
+/**
+ * Studio's Room docks a bot's chat for the film (studio/filmChat.ts): only the main window's own chat page, docked,
+ * on a dashboard Conduit is connected to (the one on screen too), with the preload and the sandbox every window has.
+ */
+function watchStudioChats(window: BrowserWindow): void {
+  window.webContents.on('will-attach-webview', (event, preferences, params) => {
+    const base = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.getURL() : ''
+    const chat = base && !params.partition ? dockedChatRequest(params.src, base) : null
+    if (!chat || !chatWindowDashboards().includes(chat.host)) {
+      event.preventDefault()
+      return
+    }
+    delete (preferences as { preloadURL?: string }).preloadURL
+    preferences.preload = join(__dirname, '../preload/index.js')
+    preferences.contextIsolation = true
+    preferences.sandbox = true
+    preferences.nodeIntegration = false
+    preferences.nodeIntegrationInSubFrames = false
+    preferences.webSecurity = true
+  })
+  window.webContents.on('did-attach-webview', (_event, page) => adoptDockedChat(page))
 }
 
 /** A gateway event (or the pending requests) to the windows that read it, each cloned once per window it goes to (desktop#200). */
@@ -441,12 +469,21 @@ function sendGatewayEvent(channel: string, payload: unknown, sessionId?: string)
     if (channel === IPC.event && window !== mainWindow && !eventRouter.wants(window.webContents.id, sessionId)) continue
     window.webContents.send(channel, payload)
   }
+  for (const page of shownDockedPages()) {
+    if (channel === IPC.event && !eventRouter.wants(page.id, sessionId)) continue
+    page.send(channel, payload)
+  }
+}
+/** Docked chats on the dashboard on screen (Studio's Room docks one there); the main window docks only other ones. */
+function shownDockedPages(): Electron.WebContents[] {
+  return shownHost ? dockedPages().filter(page => dockedHost(page.id) === shownHost) : []
 }
 /** The status of the dashboard on screen, to every window but the chat windows on another one. */
 function sendStatus(status: ConnectionStatus): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed() && !isWakeListener(window) && !farHost(window.webContents.id)) window.webContents.send(IPC.statusChanged, status)
   }
+  for (const page of shownDockedPages()) page.send(IPC.statusChanged, status)
 }
 /** What a kept host says, to the chat windows open on it. */
 function sendToFarWindows(url: string, channel: string, payload: unknown, sessionId?: string): void {
@@ -702,6 +739,10 @@ function chatWindowDashboards(): string[] {
 setStudioHermes({
   hosts: () => chatWindowDashboards(),
   link: host => (host === shownHost ? connection : keptHosts.connection(host))
+})
+setStudioChats({
+  page: chat => (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.getURL() ? dockedChatUrl(mainWindow.webContents.getURL(), chat) : ''),
+  watch: watchStudioChats
 })
 /** Closes the chat windows on a dashboard no longer on screen or kept beside it. */
 function closeStrandedChatWindows(): void {

@@ -584,7 +584,15 @@ export interface Agent {
   steps?: AgentStep[]
   /** When it started on that piece of work. */
   since?: number
+  /** A Hermes bot's chat for this film (its stored session id): Studio talks to it only there, and the Room shows it. */
+  chat?: string
+  /** The chat it worked on the film from before it had one (its Bot Chat, say), where the handoff came from. */
+  home?: string
 }
+
+/** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */
+export const filmChatTitle = (film: string): string => `${film.slice(0, 80)} · Studio`
+
 
 /** One step of what an agent is doing: done, the one it's on now (with how far, 0 to 1, when it knows), or next. */
 export interface AgentStep {

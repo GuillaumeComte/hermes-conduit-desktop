@@ -1,12 +1,14 @@
 /**
  * Beside the Stage and the Cut: the person's changes, collected anywhere in
  * the production and sent together (or kept as pins agents preserve, or
- * parked as "just looking"); the agents in the production and whether a
- * change reaches them at once; the notes sent and what came back; the shelf.
- * What happened (the log) is kept behind More > Activity, not here.
+ * parked as "just looking"), and below them the notes sent and agents'
+ * suggestions, each a thread; and the Room: the agents in the production and,
+ * for a Hermes bot, its chat for this film, as Conduit's own chat (Eric,
+ * 2026-12-12: one real chat per film; a real composer too). What happened
+ * (the log) is kept behind More > Activity, not here.
  */
-import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, lastSaid, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { STUDIO_FPS, lastSaid, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -92,6 +94,7 @@ export function Side({
   onAgents,
   onCompare,
   onShelf,
+  onWidth,
   shownKey
 }: {
   v: StudioView
@@ -104,6 +107,8 @@ export function Side({
   onAgents: () => void
   onCompare: (before: string, after: string, frames: [number, number]) => void
   onShelf: (id: string) => void
+  /** The panel's width as the person drags its edge (null: back to the usual width). */
+  onWidth?: (w: number | null) => void
 }) {
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
@@ -122,6 +127,8 @@ export function Side({
     setPicked(next)
   }
   const target = live.find(a => a.id === to)
+  // a Hermes bot is talked to in its chat for this film, shown whole in the Room
+  const chatWith = target?.kind === 'hermes' ? target : undefined
   const [filmNote, setFilmNote] = useState<string | null>(null)
   const addFilmNote = async () => {
     if (!filmNote?.trim()) return setFilmNote(null)
@@ -129,10 +136,19 @@ export function Side({
     if (r.error) return setError(r.error)
     setFilmNote(null)
   }
-  // the Room: every note as a thread (yours or an agent's), and what agents put on the shelf; a thread moves down when someone answers on it
   const nameOf = (id: string | null) => v.agents.find(a => a.id === id)?.name ?? t('An agent')
+  // what's about the whole film is said in a bot's chat for the film; an agent with none (until it has one) keeps
+  // those threads in the Room. Notes pinned to a place, and suggestions, are threads under Your changes.
+  const inRoom = (n: Note) => !!n.film && !n.suggest && !v.agents.find(a => a.id === (n.by ?? n.to))?.chat
+  const threads = v.notes
+    .filter(n => !inRoom(n))
+    .sort((x, y) => lastSaid(y) - lastSaid(x))
+    .slice(0, 40)
+  // threads waiting on the person: a suggestion to decide, or an agent's answer on an open note
+  const waiting = threads.filter(n => (n.suggest ? n.suggest.state === 'open' || n.suggest.state === 'trying' : n.status !== 'done' && !!n.thread?.length && n.thread[n.thread.length - 1].by !== 'you')).length
+  // the Room for an agent with no film chat: its whole-film threads and what agents put on the shelf
   const feed: ({ key: string; t: number } & ({ kind: 'note'; n: Note } | { kind: 'shelf'; e: ShelfItem }))[] = [
-    ...v.notes.map(n => ({ key: 's' + n.id, t: lastSaid(n), kind: 'note' as const, n })),
+    ...v.notes.filter(inRoom).map(n => ({ key: 's' + n.id, t: lastSaid(n), kind: 'note' as const, n })),
     ...v.shelf.map(e => ({ key: 'e' + e.id, t: e.created, kind: 'shelf' as const, e }))
   ]
     .sort((x, y) => x.t - y.t)
@@ -194,12 +210,60 @@ export function Side({
     `${a.kind === 'claude-code' ? 'Claude Code' + (a.version ? ' ' + a.version : '') : a.kind === 'hermes' ? t('Hermes bot') : a.kind === 'codex' ? 'Codex' : t('MCP client')} · ${a.live ? t('changes reach it at once') : a.why}`
   const stateWord = (s: string) => (s === 'working' ? t('working') : s === 'waiting' ? t('has open changes') : s === 'idle' ? t('idle') : t('session ended'))
 
+  const agentCard = (a: AgentView) => (
+    <div
+      className={`agent ${shownState(a)}${live.length > 1 ? ' pick' : ''}${live.length > 1 && a.id === to ? ' on' : ''}`}
+      key={a.id}
+      {...(live.length > 1 ? { role: 'button', tabIndex: 0, 'aria-pressed': a.id === to, title: t('Talk to {name}', { name: a.name }), onClick: () => onTo(a.id), onKeyDown: (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onTo(a.id)) } : {})}
+    >
+      <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
+        {Array.from(a.name)[0]?.toUpperCase()}
+      </span>
+      <div className="grow">
+        <div className="row">
+          <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
+          {a.steps?.length && onWork(a) ? (
+            <span className="state blue">{t('{n} of {m}', stepCount(a.steps))}</span>
+          ) : (
+            <span className={shownState(a) === 'working' ? 'state blue' : 'state'}>{stateWord(shownState(a))}</span>
+          )}
+        </div>
+        {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
+        {a.steps?.length && onWork(a) ? (
+          <ol className="steps">
+            {a.steps.map((x, i) => (
+              <li key={i} className={x.state}>
+                <span className="step-mark" aria-hidden="true">
+                  {x.state === 'done' ? <Ic n="check" s={12} /> : null}
+                </span>
+                <span className="grow">
+                  {x.text}
+                  {x.state === 'now' && x.progress != null ? (
+                    <span className="bar-line" role="progressbar" aria-label={x.text} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+                      <i style={{ width: `${x.progress * 100}%` }} />
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        <div className="dim small">
+          {a.since && onWork(a) ? `${t('Started {ago}', { ago: ago(a.since) })} · ` : ''}
+          {agentLine(a)}
+        </div>
+      </div>
+    </div>
+  )
+
   return (
     <aside className="side" aria-label={t('Your changes and the room')}>
+      {onWidth ? <SideGrip onWidth={onWidth} /> : null}
       <div className="side-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'changes'} className={tab === 'changes' ? 'on' : ''} onClick={() => pick('changes')}>
           {t('Your changes')}
           {open.length ? <span className={'count' + (ready ? ' on' : '')}>{open.length}</span> : null}
+          {waiting ? <span className="live-dot answer-dot" title={t('An agent answered or suggested something')} /> : null}
         </button>
         <button role="tab" aria-selected={tab === 'room'} className={tab === 'room' ? 'on' : ''} onClick={() => pick('room')}>
           {t('Room')}
@@ -247,51 +311,20 @@ export function Side({
               </div>
             )
           ) : null}
+          {threads.length ? <div className="group">{t('Sent and suggested')}</div> : null}
+          {threads.map(n => (
+            <Thread key={n.id} v={v} n={n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+          ))}
+        </div>
+      ) : chatWith ? (
+        <div className="side-room" role="tabpanel">
+          <div className="room-agents">{live.map(agentCard)}</div>
+          <FilmChat key={chatWith.id} v={v} agent={chatWith} />
         </div>
       ) : (
         <div className="side-scroll" role="tabpanel" ref={room} onScroll={e => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
           {live.length ? (
-            live.map(a => (
-              <div className={`agent ${shownState(a)}`} key={a.id}>
-                <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
-                  {Array.from(a.name)[0]?.toUpperCase()}
-                </span>
-                <div className="grow">
-                  <div className="row">
-                    <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
-                    {a.steps?.length && onWork(a) ? (
-                      <span className="state blue">{t('{n} of {m}', stepCount(a.steps))}</span>
-                    ) : (
-                      <span className={shownState(a) === 'working' ? 'state blue' : 'state'}>{stateWord(shownState(a))}</span>
-                    )}
-                  </div>
-                  {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
-                  {a.steps?.length && onWork(a) ? (
-                    <ol className="steps">
-                      {a.steps.map((x, i) => (
-                        <li key={i} className={x.state}>
-                          <span className="step-mark" aria-hidden="true">
-                            {x.state === 'done' ? <Ic n="check" s={12} /> : null}
-                          </span>
-                          <span className="grow">
-                            {x.text}
-                            {x.state === 'now' && x.progress != null ? (
-                              <span className="bar-line" role="progressbar" aria-label={x.text} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
-                                <i style={{ width: `${x.progress * 100}%` }} />
-                              </span>
-                            ) : null}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : null}
-                  <div className="dim small">
-                    {a.since && onWork(a) ? `${t('Started {ago}', { ago: ago(a.since) })} · ` : ''}
-                    {agentLine(a)}
-                  </div>
-                </div>
-              </div>
-            ))
+            live.map(agentCard)
           ) : (
             <div className="agent none">
               <div className="grow dim">{t('No agent is in this production yet.')}</div>
@@ -374,7 +407,7 @@ export function Side({
           </div>
         </div>
       )}
-      {tab === 'room' && live.length ? (
+      {tab === 'room' && live.length && !chatWith ? (
         <div className="send talk">
           {!drafts.length && error ? <div className="stale">{error}</div> : null}
           <textarea
@@ -638,6 +671,81 @@ export function Thread({
           {error ? <div className="stale">{error}</div> : null}
         </div>
       ) : null}
+    </div>
+  )
+}
+
+/** The edge of the side panel: dragged, the panel takes that width (a full chat needs more room); a double click puts it back. */
+function SideGrip({ onWidth }: { onWidth: (w: number | null) => void }) {
+  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const el = e.currentTarget
+    el.setPointerCapture(e.pointerId)
+    document.body.classList.add('sizing-side')
+    const move = (m: PointerEvent) => onWidth(sideWidth(window.innerWidth - m.clientX, window.innerWidth))
+    const up = () => {
+      document.body.classList.remove('sizing-side')
+      el.removeEventListener('pointermove', move)
+      el.removeEventListener('pointerup', up)
+      el.removeEventListener('pointercancel', up)
+    }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+  }
+  return (
+    <div
+      className="side-grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t('Resize the side panel')}
+      title={t('Drag to resize. Double-click for the usual width.')}
+      onPointerDown={drag}
+      onDoubleClick={() => onWidth(null)}
+    />
+  )
+}
+
+/** The side panel's width within what the window leaves the Stage: 300 px up to 60% of the window, at most 960. */
+export function sideWidth(w: number, windowWidth: number): number {
+  return Math.round(Math.max(300, Math.min(w, Math.min(960, windowWidth * 0.6))))
+}
+
+/**
+ * A Hermes bot's chat for this film, as Conduit's own chat page docked here: the same messages and composer as
+ * Conduit's chats (attachments, voice, slash commands, the model, Stop, approvals). Studio makes the chat the first
+ * time, with the handoff from the chat the bot worked from before.
+ */
+function FilmChat({ v, agent }: { v: StudioView; agent: AgentView }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    let gone = false
+    setError('')
+    void host()
+      .act(v.id, { op: 'chat-open', agent: agent.id })
+      .then(r => {
+        if (gone) return
+        if (r.error) setError(r.error)
+        else if (r.ok && typeof (r.ok as { url?: unknown }).url === 'string') setUrl((r.ok as { url: string }).url)
+      })
+    return () => {
+      gone = true
+    }
+  }, [v.id, agent.id, agent.chat, agent.live, tries])
+  if (url) return <webview className="film-chat" src={url} />
+  return (
+    <div className="film-chat waiting">
+      {error ? (
+        <>
+          <div className="stale">{error}</div>
+          <button onClick={() => setTries(n => n + 1)}>{t('Try again')}</button>
+        </>
+      ) : (
+        <div className="dim">{t('Opening {name}’s chat for this film…', { name: agent.name })}</div>
+      )}
     </div>
   )
 }

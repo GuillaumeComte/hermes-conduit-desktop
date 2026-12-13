@@ -108,7 +108,7 @@ describe('the Studio window, drawn', () => {
           ]
         }
       ],
-      notes: [{ id: 'N-1', where: 'film', text: 'Warmer overall', created: now - 30_000, status: 'done', to: 'a1', reply: 'Warmed the grade', closed: now - 10_000, thread: [{ by: 'a1', text: 'Warmed the grade', t: now - 10_000, done: true }] }],
+      notes: [{ id: 'N-1', where: 'film', film: true, text: 'Warmer overall', created: now - 30_000, status: 'done', to: 'a1', reply: 'Warmed the grade', closed: now - 10_000, thread: [{ by: 'a1', text: 'Warmed the grade', t: now - 10_000, done: true }] }],
       rendering: { id: 's07', progress: 0.5 },
       shelf: [{ id: 'e1', slot: 'Glow', title: 'Glow', kind: 'txt', file: 'glow.txt', version: 1, by: 'Ana', created: now - 20_000, approved: false }]
     } as unknown as StudioView
@@ -140,8 +140,26 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
-  it('asks to answer the agent, not to open it again, under a suggestion still being decided', () => {
+  it('shows a Hermes bot’s chat for the film in the Room as Conduit’s own chat page, with no box of its own', async () => {
     localStorage.setItem('conduit.studio.sideTab', 'room')
+    const asked: unknown[] = []
+    ;(window as unknown as { studio: unknown }).studio = {
+      act: async (_id: string, a: unknown) => (asked.push(a), { ok: { url: 'file:///app/index.html#chat=x' } })
+    }
+    const v = { ...view([]), agents: [{ id: 'n1', name: 'Nahida', kind: 'hermes', state: 'idle', live: true, why: '' }] } as unknown as StudioView
+    act(() => root.render(createElement(Side, { v, to: 'n1', onTo: noop, onJump: noop, onAgents: noop })))
+    expect(element.textContent).toContain('Opening Nahida’s chat for this film…')
+    await act(async () => settle())
+    expect(asked).toEqual([{ op: 'chat-open', agent: 'n1' }])
+    expect(element.querySelector('webview.film-chat')?.getAttribute('src')).toBe('file:///app/index.html#chat=x')
+    // the chat page has its own composer: the Room's whole-film box is gone
+    expect(element.querySelector('.send.talk')).toBeNull()
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
+  it('asks to answer the agent, not to open it again, under a suggestion still being decided', () => {
+    // a suggestion is a thread under Your changes, with the notes pinned to a place
+    localStorage.setItem('conduit.studio.sideTab', 'changes')
     const now = Date.now()
     const v = {
       ...view([]),
@@ -150,8 +168,10 @@ describe('the Studio window, drawn', () => {
     } as unknown as StudioView
     drawSide(v)
     // it doesn't fold: it waits for the person
-    expect(element.querySelector('.feed .thread.folded')).toBeNull()
+    expect(element.querySelector('.thread.folded')).toBeNull()
     expect(element.querySelector('.thread .answer textarea')?.getAttribute('placeholder')).toBe('Answer Ana')
+    // and the tab says something waits on the person
+    expect(element.querySelector('.side-tabs .answer-dot')).not.toBeNull()
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
