@@ -31,6 +31,19 @@ describe('fallback route (hermes-conduit 4432)', () => {
     expect(calls).toEqual(['session.info', 'session.usage'])
   })
 
+  it("completes a provider-only info from the usage's model, never pairing it with the main model", async () => {
+    const { rpc, calls } = rpcAnswering({ 'session.info': { provider: 'zai' }, 'session.usage': { usage: { model: 'glm-5' } } })
+    expect(await readFallbackRoute(rpc, 's1')).toEqual({ model: 'glm-5', provider: 'zai' })
+    expect(calls).toEqual(['session.info', 'session.usage'])
+    const alone = rpcAnswering({ 'session.info': { provider: 'zai' }, 'session.usage': {} })
+    expect(await readFallbackRoute(alone.rpc, 's1')).toBeNull()
+  })
+
+  it("takes the usage's provider with its model", async () => {
+    const { rpc } = rpcAnswering({ 'session.usage': { usage: { model: 'glm-5', provider: 'zai' } } })
+    expect(await readFallbackRoute(rpc, 's1')).toEqual({ model: 'glm-5', provider: 'zai' })
+  })
+
   it('says nothing when Hermes names no route', async () => {
     const { rpc } = rpcAnswering({ 'session.info': {}, 'session.usage': {} })
     expect(await readFallbackRoute(rpc, 's1')).toBeNull()
