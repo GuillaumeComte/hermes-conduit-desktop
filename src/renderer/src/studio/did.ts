@@ -13,6 +13,7 @@ export const didLine = (d: AgentDid): string => {
   const words =
     d.kind === 'ack' ? t('Closed a note')
     : d.kind === 'reply' ? t('Answered on a note')
+    : d.kind === 'film' ? t('Wrote to you about the film')
     : d.kind === 'suggest' ? (what ? t('Suggested: {what}', { what }) : t('Made a suggestion'))
     : d.kind === 'publish' ? t('Put {what} on the shelf', { what })
     : d.kind === 'need' ? t('Asked you for {what}', { what })

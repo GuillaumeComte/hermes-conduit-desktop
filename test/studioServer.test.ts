@@ -2092,6 +2092,8 @@ describe('the MCP server', () => {
     expect(didOf('studio_ack', { done: true }, { already: true })).toBeNull()
     expect(didOf('studio_ack', { done: false }, {})).toEqual({ kind: 'reply' })
     expect(didOf('studio_ack', {}, {})).toEqual({ kind: 'ack' })
+    expect(didOf('studio_reply', { id: 'N-1', text: 'done' }, {})).toEqual({ kind: 'reply' })
+    expect(didOf('studio_reply', { text: 'rough cut is up' }, {})).toEqual({ kind: 'film' })
     // a status line set before a long quiet is gone at the next call: it was about work before
     await call('studio_status', { text: 'Rebuilding the plaza', steps: [{ text: 'Plaza', state: 'now' }] })
     await call('studio_notes')

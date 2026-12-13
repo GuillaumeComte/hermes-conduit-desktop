@@ -68623,5 +68623,20 @@
     "tr": "Bir döküm yazdı",
     "zh-Hans": "写了文字稿",
     "zh-Hant": "寫了逐字稿"
+  },
+  "Wrote to you about the film": {
+    "de": "Hat dir über den Film geschrieben",
+    "es": "Te escribió sobre la película",
+    "fr": "T’a écrit à propos du film",
+    "id": "Menulis kepadamu tentang film",
+    "it": "Ti ha scritto sul film",
+    "ja": "映画について書いてきた",
+    "ko": "영상에 대해 글을 남김",
+    "pl": "Napisał do ciebie o filmie",
+    "pt-BR": "Escreveu para você sobre o filme",
+    "ru": "Написал тебе о фильме",
+    "tr": "Sana film hakkında yazdı",
+    "zh-Hans": "给你写了关于影片的话",
+    "zh-Hant": "給你寫了關於影片的話"
   }
 }

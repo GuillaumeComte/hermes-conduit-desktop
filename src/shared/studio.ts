@@ -683,7 +683,7 @@ export function cleanSteps(x: unknown): AgentStep[] | undefined {
  */
 /** Something an agent did in the production, as Studio saw it happen: what kind, a few words of what, when. */
 export interface AgentDid {
-  kind: 'ack' | 'reply' | 'suggest' | 'publish' | 'need' | 'plan' | 'board' | 'page' | 'transcript'
+  kind: 'ack' | 'reply' | 'film' | 'suggest' | 'publish' | 'need' | 'plan' | 'board' | 'page' | 'transcript'
   what?: string
   at: number
 }
