@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
 import { Select } from './Select'
 import {
   NOTIFICATION_SOUNDS,
+  NOTIFICATION_SOUND_KEY,
   loadNotificationSound,
   notificationSoundTitle,
   playNotificationSound,
@@ -17,6 +18,14 @@ import {
  */
 export function NotificationSoundSetting() {
   const [sound, setSound] = useState<NotificationSound>(loadNotificationSound)
+  // Picked in another window: the row follows, as Chat width's does.
+  useEffect(() => {
+    const follow = (event: StorageEvent) => {
+      if (event.key === NOTIFICATION_SOUND_KEY) setSound(loadNotificationSound())
+    }
+    window.addEventListener('storage', follow)
+    return () => window.removeEventListener('storage', follow)
+  }, [])
   return (
     <>
       <dt data-setting="notifications.sound">{t('Notification sound')}</dt>

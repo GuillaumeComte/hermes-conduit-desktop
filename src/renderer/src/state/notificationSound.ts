@@ -25,7 +25,9 @@ export const NOTIFICATION_SOUNDS: NotificationSound[] = ['system', 'chime', 'lan
 
 const FILES: Record<Exclude<NotificationSound, 'system'>, string> = { chime, lantern, ripple, signal, beacon, orbit }
 
-const KEY = 'conduit.notificationSound'
+/** Where the pick is kept, for a Settings row in another window to follow. */
+export const NOTIFICATION_SOUND_KEY = 'conduit.notificationSound'
+const KEY = NOTIFICATION_SOUND_KEY
 
 export function loadNotificationSound(storage?: Pick<Storage, 'getItem'>): NotificationSound {
   try {
