@@ -13,7 +13,7 @@ import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLi
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { STRIP_H, STRIP_W, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
+import { STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -1431,6 +1431,22 @@ describe('the shelf', () => {
     expect(Math.abs(lit[0] - 0xe0) + Math.abs(lit[1] - 0xab) + Math.abs(lit[2] - 0x47)).toBeLessThan(40)
     expect(px(marked.frame!, 10, 10)[2]).toBeGreaterThan(150)
   }, 30_000)
+
+  it('names a saved copy of a Cut by film, Cut and day, safely, and copies only a Cut of this production', () => {
+    expect(cutCopyName('Anime', 'Working Cut', new Date(2026, 11, 13, 8, 39))).toBe('Anime - Working Cut - 2026-12-13.mp4')
+    expect(cutCopyName('A/B: "night"?', 'Pass 2', new Date(2026, 0, 5))).toBe('A-B- -night- - Pass 2 - 2026-01-05.mp4')
+    expect(cutCopyName('  ', '', new Date(2026, 0, 5))).toBe('Film - 2026-01-05.mp4')
+    const folder = tmp()
+    const { p } = production(folder)
+    const cut = join(folder, '.conduit-studio', 'cuts', 'cut-abc123.mp4')
+    writeFileSync(cut, 'mp4')
+    expect(p.cutFileFor(cut)).toBe(cut)
+    // by its name, wherever the renderer's path came from; never another file, and never one that's gone
+    expect(p.cutFileFor('/elsewhere/cut-abc123.mp4')).toBe(cut)
+    expect(p.cutFileFor(join(folder, '.conduit-studio', 'cut.json'))).toBeNull()
+    expect(p.cutFileFor('../../secrets/cut-abc123.mp4.txt')).toBeNull()
+    expect(p.cutFileFor(join(folder, '.conduit-studio', 'cuts', 'cut-gone.mp4'))).toBeNull()
+  })
 
   it('tells an agent that joined again under a new id what was decided about what it published before', () => {
     const { p, gone } = production()

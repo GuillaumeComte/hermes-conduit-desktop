@@ -1978,6 +1978,17 @@ export class Production extends EventEmitter {
    * 1 GB of them after one plan) and the pieces of renders that are gone. A file a minute old or newer is left,
    * since a rebuild of the other Cut may have just made it, and so is the one the window is still playing.
    */
+  /**
+   * A Cut's file, for a copy the person saves: one in this production's cuts folder (a Working Cut held on screen
+   * while a newer one waits too, for as long as it's there). Null for anything else.
+   */
+  cutFileFor(file: string): string | null {
+    const name = basename(String(file))
+    if (!/^cut-\w+\.mp4$/.test(name)) return null
+    const f = join(this.data, 'cuts', name)
+    return existsSync(f) ? f : null
+  }
+
   private tidy(): void {
     const old = (f: string) => {
       try {

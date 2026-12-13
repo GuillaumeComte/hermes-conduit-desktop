@@ -27,6 +27,7 @@ export type Act =
   | { op: 'showing'; file: string | null }
   | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
+  | { op: 'save-cut'; file: string; name: string }
   | { op: 'add-clips' }
   | { op: 'add-own'; paths?: string[]; need?: string }
   | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
