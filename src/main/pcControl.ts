@@ -367,8 +367,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     stopDriver()
     return { ok: false, ...(grant ? { grant } : {}), code: 'driver', message: `The driver failed: ${(error as Error).message}` }
   } finally {
-    holdBar()
     running--
+    holdBar()
     if (!running) {
       const waiting = idleWaiters
       idleWaiters = []
@@ -498,8 +498,8 @@ export function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
 function holdBar() {
   if (barTimer) clearTimeout(barTimer)
   barTimer = null
-  // A screen command still running keeps the bar with no timer; its end arms this.
-  if (screenUses) return
+  // A screen command or another action still running keeps the bar with no timer; the last to end arms this.
+  if (screenUses || running) return
   barTimer = setTimeout(() => {
     active = null
     hideBar()
