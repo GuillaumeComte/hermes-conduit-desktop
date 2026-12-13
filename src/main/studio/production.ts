@@ -26,6 +26,7 @@ import {
   composes,
   cutRate,
   clipFrame,
+  EXPORT_STOPPED,
   frameTime,
   lastFrame,
   describeAnchor,
@@ -2032,7 +2033,11 @@ export class Production extends EventEmitter {
 
   /** Stops the export under way, if any; its files are taken away. */
   cancelExport(): void {
-    if (this.exporting && !this.exporting.done && !this.exporting.error) this.exportStop = true
+    if (this.exporting && !this.exporting.done && !this.exporting.error) {
+      this.exportStop = true
+      this.exporting.stopping = true
+      this.push()
+    }
   }
 
   /**
@@ -2092,6 +2097,8 @@ export class Production extends EventEmitter {
         step(1)
         full.push({ ...item, file })
       }
+      // a Stop during the last shot's conform: never assembled for nothing
+      if (stopped()) throw new Error('stopped')
       state.progress = 0.96
       this.push()
       // a Cut assembled before Cuts kept their mix takes the plan's
@@ -2103,10 +2110,12 @@ export class Production extends EventEmitter {
       Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
       this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
     } catch (e) {
-      const why = stopped() ? 'Stopped' : String((e as Error).message || e).slice(0, 300)
+      const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
       if (!this.exportStop) this.log(`Export failed: ${why}`)
     } finally {
+      // whichever way it ended, it isn't stopping any more
+      delete state.stopping
       this.exportStop = false
       rmSync(dir, { recursive: true, force: true })
       this.push()

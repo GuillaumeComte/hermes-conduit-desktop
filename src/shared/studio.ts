@@ -711,7 +711,12 @@ export interface ExportState {
   error?: string
   /** shots exported from their preview, scaled up: their files changed since the Cut was made. */
   fromPreview?: string[]
+  /** Stop was pressed: the step under way (a shot's conform, the final assemble) finishes before it ends. */
+  stopping?: boolean
 }
+
+/** The `error` of an export the person stopped: no failure, so the Cut bar says nothing of it. */
+export const EXPORT_STOPPED = 'Stopped'
 
 export interface StudioView {
   id: string

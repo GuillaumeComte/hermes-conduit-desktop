@@ -13,7 +13,7 @@ import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLi
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
-import { STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
+import { EXPORT_STOPPED, STRIP_H, STRIP_W, cutCopyName, describeAnchor, passAfter, passBefore, stripOf, studioFileUrl, type Agent } from '../src/shared/studio'
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex')
 
@@ -1073,7 +1073,11 @@ describe('clip scenes', () => {
     const running = p.exportCut('working', elsewhere)
     expect(p.exportRefusal('working')).toMatch(/already under way/)
     p.cancelExport()
-    expect(await running).toMatchObject({ error: 'Stopped' })
+    // the Cut bar says Stop was heard while the step under way finishes
+    expect(p.view('', null).exporting).toMatchObject({ stopping: true })
+    const ended = await running
+    expect(ended).toMatchObject({ error: EXPORT_STOPPED })
+    expect(ended.stopping).toBeUndefined()
     expect(existsSync(elsewhere)).toBe(false)
     expect(existsSync(join(folder, '.conduit-studio', 'export'))).toBe(false)
     expect(p.exportRefusal('working')).toBeNull()
