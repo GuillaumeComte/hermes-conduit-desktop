@@ -1,11 +1,17 @@
+// @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const http = vi.fn()
-vi.mock('../src/renderer/src/gateway', () => ({
-  gateway: { http: (...args: unknown[]) => http(...args) }
-}))
+vi.mock('../src/renderer/src/gateway', () => {
+  class GatewayError extends Error {
+    constructor(message: string, readonly code?: number) {
+      super(message)
+    }
+  }
+  return { gateway: { http: (...args: unknown[]) => http(...args) }, GatewayError }
+})
 
-import { callWantsSideChat, homeLines, isLongChat, RESUME_SIDE_CHAT_CAPABILITY, sideChatContextBlock, sideChatWords, SIDE_CHAT_CAPABILITY } from '../src/renderer/src/state/callSideChat'
+import { callWantsSideChat, CONTINUE_WINDOW_MS, continuingSideChat, homeLines, isLongChat, rememberedSideChat, rememberSideChat, RESUME_SIDE_CHAT_CAPABILITY, sideChatContextBlock, sideChatWords, SIDE_CHAT_CAPABILITY } from '../src/renderer/src/state/callSideChat'
 import { saveBody } from '../src/renderer/src/state/voiceSave'
 
 const ring = (used: number, max: number) => ({ used, max, percent: Math.round((used / max) * 100) })
@@ -104,5 +110,39 @@ describe('saving a side chat call', () => {
     expect(saveBody('c', 'gpt-live', turns, 'home', 0, null, 'side')?.side_chat_id).toBe('side')
     expect(saveBody('c', 'gpt-live', turns, null, 0, null, 'side')?.side_chat_id).toBeUndefined()
     expect(saveBody('c', 'gpt-live', turns, 'home')?.side_chat_id).toBeUndefined()
+  })
+})
+
+describe('the last call\'s side chat (Eric, 2026-12-13)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    http.mockReset()
+  })
+
+  it('is the home\'s on its profile within the hour of its call\'s end', () => {
+    const now = 1_000_000_000
+    rememberSideChat('default', 'home', 'side-1', now - 60_000)
+    expect(rememberedSideChat('default', 'home', now)).toBe('side-1')
+    expect(rememberedSideChat('work', 'home', now)).toBeNull()
+    expect(rememberedSideChat('default', 'other', now)).toBeNull()
+    expect(rememberedSideChat('default', 'home', now - 60_000 + CONTINUE_WINDOW_MS + 1)).toBeNull()
+    // A newer call's side chat replaces it.
+    rememberSideChat('default', 'home', 'side-2', now)
+    expect(rememberedSideChat('default', 'home', now)).toBe('side-2')
+  })
+
+  it('goes on unless it compressed, and an unread usage doesn\'t count', async () => {
+    rememberSideChat('default', 'home', 'side-1')
+    http.mockResolvedValueOnce({ compressions: 0 })
+    expect(await continuingSideChat('default', 'home', 50)).toBe('side-1')
+    http.mockResolvedValueOnce({ compressions: 2 })
+    expect(await continuingSideChat('default', 'home', 50)).toBeNull()
+    http.mockRejectedValueOnce(new Error('down'))
+    expect(await continuingSideChat('default', 'home', 50)).toBe('side-1')
+    expect(await continuingSideChat('default', 'nowhere', 50)).toBeNull()
+    // Hermes has no row for it: gone, so a new one.
+    const { GatewayError } = await import('../src/renderer/src/gateway')
+    http.mockRejectedValueOnce(new GatewayError('not found', 404))
+    expect(await continuingSideChat('default', 'home', 50)).toBeNull()
   })
 })

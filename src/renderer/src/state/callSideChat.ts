@@ -7,7 +7,7 @@
  * recaps the call to it (`side_chat_id` on the save). The side chat is filed
  * under the home as one of the call's jobs. A short chat is joined as before.
  */
-import { gateway } from '../gateway'
+import { gateway, GatewayError } from '../gateway'
 import { parseSessionUsage, sessionUsagePath, type ContextWindow } from './context'
 import { STATUS_PATH, pluginStatus } from './plugin'
 import { dashboardProfilePath } from './dashboardProfile'
@@ -92,3 +92,69 @@ export function sideChatContextBlock(lines: string, title: string | undefined, s
 
 /** A call's words in its side chat carry voice's mark, so the plugin archives it once answered (voice_archive). */
 export const sideChatWords = (words: string) => `(voice) ${words}`
+
+/**
+ * A call from a long chat goes on in the side chat of that chat's last call when that call ended this recently and
+ * the side chat hasn't compressed, so hanging up and calling again keeps everything Hermes did and heard (Eric,
+ * 2026-12-13, the phone's CallSideChat.continueWindow).
+ */
+export const CONTINUE_WINDOW_MS = 60 * 60 * 1000
+const SIDE_CHATS_KEY = 'conduit.voice.callSideChats'
+const KEPT_SIDE_CHATS = 20
+
+type SideChatRecord = { profile: string; home: string; side: string; at: number }
+
+function sideChatRecords(): SideChatRecord[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(SIDE_CHATS_KEY) ?? '[]')
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (r): r is SideChatRecord =>
+            !!r && typeof r.profile === 'string' && typeof r.home === 'string' && typeof r.side === 'string' && typeof r.at === 'number'
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** Keeps `side` as the side chat of `home`'s call on `profile`, as of `at` (its call's end, or now while it runs). */
+export function rememberSideChat(profile: string | undefined, home: string, side: string, at = Date.now()): void {
+  const key = profile ?? ''
+  const kept = sideChatRecords().filter(r => !(r.profile === key && r.home === home))
+  kept.push({ profile: key, home, side, at })
+  try {
+    localStorage.setItem(SIDE_CHATS_KEY, JSON.stringify(kept.slice(-KEPT_SIDE_CHATS)))
+  } catch {
+    // Storage full or off: the next call makes a new side chat, as before.
+  }
+}
+
+/** The side chat of `home`'s last call on `profile`, when that call ended within the window; null otherwise. */
+export function rememberedSideChat(profile: string | undefined, home: string, now = Date.now()): string | null {
+  const key = profile ?? ''
+  const record = sideChatRecords().findLast(r => r.profile === key && r.home === home)
+  if (!record) return null
+  const gap = now - record.at
+  return gap >= 0 && gap <= CONTINUE_WINDOW_MS ? record.side : null
+}
+
+/**
+ * The side chat a new call from `home` goes on in: its last call's, within the window, unless it has compressed (a
+ * long side chat would pause the call as its home did). An unread usage doesn't count as long, as for a home.
+ */
+export async function continuingSideChat(profile: string | undefined, home: string, wait = USAGE_WAIT_MS): Promise<string | null> {
+  const side = rememberedSideChat(profile, home)
+  if (!side) return null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const gone = Symbol('gone')
+  const usage = await Promise.race([
+    gateway
+      .http('GET', sessionUsagePath(side, profile), undefined, wait)
+      // Hermes has no row for it (deleted elsewhere): a new side chat, not a dead one for the rest of the hour.
+      .catch((error: unknown) => (error instanceof GatewayError && error.code === 404 ? gone : null)),
+    new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), wait)))
+  ]).finally(() => clearTimeout(timer))
+  if (usage === gone) return null
+  return usage && parseSessionUsage(usage).compressions > 0 ? null : side
+}
