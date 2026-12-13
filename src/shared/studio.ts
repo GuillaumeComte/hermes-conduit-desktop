@@ -869,7 +869,7 @@ export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file
   return `${base}/${rel.split('/').map(encodeURIComponent).join('/')}?${q}`
 }
 
-/** The name a saved Cut gets: the film, which Cut, and the day ("Anime - Working Cut 2026-12-13.mp4"), safe on every system. */
+/** The name a saved Cut gets: the film, which Cut, and the day ("Anime - Working Cut - 2026-12-13.mp4"), safe on every system. */
 export function cutCopyName(film: string, cut: string, day: Date): string {
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
   const name = [film.trim() || 'Film', cut.trim(), date].filter(Boolean).join(' - ')

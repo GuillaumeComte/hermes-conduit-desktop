@@ -703,7 +703,11 @@ export class Production extends EventEmitter {
         again = this.probeAgain
       }
       if (found) this.push()
-    })().finally(() => (this.probing = null))
+    })().finally(() => {
+      this.probing = null
+      // asked after the pass's last look at the list: one more
+      if (this.probeAgain) void this.probeSources()
+    })
     return this.probing
   }
 

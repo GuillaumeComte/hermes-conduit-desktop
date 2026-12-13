@@ -167,6 +167,15 @@ describe('the Shelf, drawn', () => {
     act(() => (bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click())
     expect(time).toBeCloseTo(1.5 / 24)
     expect(input.value).toBe('1')
+    // two quick clicks, before the bar repaints, step two frames
+    act(() => {
+      ;(bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click()
+      ;(bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click()
+    })
+    expect(input.value).toBe('3')
+    act(() => (bar.querySelector('[aria-label="Back one frame"]') as HTMLButtonElement).click())
+    act(() => (bar.querySelector('[aria-label="Back one frame"]') as HTMLButtonElement).click())
+    expect(input.value).toBe('1')
     // typed: frame 48 is the middle of 2.0–2.04 s; past the end stays on the last frame
     const type = (x: string) =>
       act(() => {
