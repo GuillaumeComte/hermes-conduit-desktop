@@ -329,6 +329,7 @@ describe('Run on this computer: what a Hermes is told', () => {
   it('reads the socket a cua-driver command names', () => {
     expect(driverSocket("cua-driver call click '{}' --socket '/tmp/hcua-1.sock'")).toBe('/tmp/hcua-1.sock')
     expect(driverSocket('cua-driver status --socket //./pipe/hcua-2 >/dev/null')).toBe('//./pipe/hcua-2')
+    expect(driverSocket('cua-driver stop --socket "/tmp/my driver.sock"')).toBe('/tmp/my driver.sock')
     expect(driverSocket('ls --socket /x')).toBeNull()
     expect(driverSocket('cua-driver status')).toBeNull()
   })
