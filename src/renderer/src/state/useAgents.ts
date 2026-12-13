@@ -15,6 +15,14 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
   const [processes, setProcesses] = useState<BackgroundProcess[]>([])
   const current = useRef(liveId)
   current.current = liveId
+  // A retry waiting out its 3 s doesn't read for a hook that's gone.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   // Process ids are session-scoped: another chat starts with an empty set.
   const seenRunning = useRef({ liveId, ids: new Set<string>() })
 
@@ -31,7 +39,7 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
       // (issue 4363).
       if (retry && isBareHandlerError(e)) {
         await new Promise(resolve => setTimeout(resolve, 3_000))
-        if (current.current === sid) return readRoster(false)
+        if (mounted.current && current.current === sid) return readRoster(false)
         return
       }
     }
@@ -109,13 +117,16 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
    * the agent, while `subagent.list` also names agents the chat reached
    * through a resume, a compression or a reconnect, so when the tail has
    * nothing the agent's own stored transcript is read by the roster's rule
-   * (issue 4360).
+   * (issue 4360). Throws when neither read got an answer (a dropped
+   * connection), so the card says that rather than that Hermes had none.
    */
   const tail = useCallback(async (id: string): Promise<{ text: string; truncated: boolean } | null> => {
     const sid = current.current
     if (!sid) return null
+    let answered = false
     try {
       const answer = (await gateway.rpc('subagent.tail', { session_id: sid, subagent_id: id })) as { available?: unknown; text?: unknown; truncated?: unknown }
+      answered = true
       if (answer?.available === true && typeof answer.text === 'string' && answer.text) return { text: answer.text, truncated: answer.truncated === true }
     } catch {
       // The stored transcript below may still have it.
@@ -125,8 +136,10 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
       return storedTranscriptTail(
         await gateway.rpc('session.transcript', { session_id: sid, subagent_id: id, order: 'latest', limit: 40 })
       )
-    } catch {
-      return null
+    } catch (e) {
+      // Null says Hermes has none; a read that never got an answer says why instead.
+      if (answered) return null
+      throw e
     }
   }, [])
 
