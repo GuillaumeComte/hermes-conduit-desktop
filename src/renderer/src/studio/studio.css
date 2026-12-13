@@ -497,6 +497,16 @@ button.ghost.pressed {
 .face.gone {
   filter: grayscale(1) brightness(0.7);
 }
+/* a Hermes bot's picture, or its starter face, fills its face as it does across Conduit */
+.face.pictured > img,
+.face.pictured > svg {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  overflow: hidden;
+  display: block;
+}
 .menu-anchor {
   position: relative;
 }

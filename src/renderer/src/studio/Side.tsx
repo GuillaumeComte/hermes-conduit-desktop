@@ -17,6 +17,7 @@ import { timecode } from './Timecode'
 import type { Here } from './Film'
 import { stateWord as shelfWord } from './Shelf'
 import { Shape, toolWord } from './Held'
+import { AgentFace, useLookOf } from './looks'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -92,15 +93,6 @@ export const didLine = (d: AgentDid): string => {
 
 const TAB = 'conduit.studio.sideTab'
 
-/** What an agent is doing, in the face colour it keeps across the window. */
-export function faceColor(name: string): string {
-  // never gold (yours), blue (an agent at work) or green (sound)
-  const palette = ['#e39a78', '#b9a2f0', '#78c6d9', '#f0a3c0', '#c8b6a6']
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0
-  return palette[h % palette.length]
-}
-
 export function Side({
   v,
   to,
@@ -126,6 +118,7 @@ export function Side({
   /** The panel's width as the person drags its edge (null: back to the usual width). */
   onWidth?: (w: number | null) => void
 }) {
+  const lookOf = useLookOf(v.agents)
   const act = (a: Parameters<ReturnType<typeof host>['act']>[1]) => void host().act(v.id, a)
   const open = v.changes.filter(c => c.status !== 'sent')
   const drafts = open.filter(c => c.kind === 'change')
@@ -180,9 +173,7 @@ export function Side({
         {x.e.mine ? (
           <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
         ) : (
-          <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
-            {Array.from(x.e.by)[0]?.toUpperCase()}
-          </span>
+          <AgentFace name={x.e.by} look={lookOf(x.e.by)} />
         )}
         <div className="grow">
           <div className="who">
@@ -275,9 +266,7 @@ export function Side({
       key={a.id}
       {...(live.length > 1 ? { role: 'button', tabIndex: 0, 'aria-pressed': a.id === to, title: t('Talk to {name}', { name: a.name }), onClick: () => onTo(a.id), onKeyDown: (e: KeyboardEvent) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onTo(a.id)) } : {})}
     >
-      <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
-        {Array.from(a.name)[0]?.toUpperCase()}
-      </span>
+      <AgentFace name={a.name} look={lookOf(a.id)} className={shownState(a)} />
       <div className="grow">
         <div className="row">
           <b className="grow">{a.status && onWork(a) ? a.status : a.name}</b>
@@ -516,6 +505,7 @@ export function Thread({
   onJump?: (ch: Anchor) => void
   onCompare?: (before: string, after: string, frames: [number, number]) => void
 }) {
+  const lookOf = useLookOf(v.agents)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -533,9 +523,7 @@ export function Thread({
     by === 'you' ? (
       <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
     ) : (
-      <span className="face" style={{ ['--face' as string]: faceColor(nameOf(by)) }}>
-        {Array.from(nameOf(by))[0]?.toUpperCase()}
-      </span>
+      <AgentFace name={nameOf(by)} look={lookOf(by)} />
     )
   const open = n.status !== 'done'
   const sg = n.suggest
@@ -771,6 +759,7 @@ export function sideWidth(w: number, windowWidth: number): number {
  * in its own words, and a line for what Studio sent it; the box sends the person's words as its next turn.
  */
 function AgentChat({ v, agent }: { v: StudioView; agent: AgentView }) {
+  const lookOf = useLookOf(v.agents)
   const lines = v.chats?.[agent.id] ?? []
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -805,9 +794,7 @@ function AgentChat({ v, agent }: { v: StudioView; agent: AgentView }) {
               {l.by === 'you' ? (
                 <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
               ) : (
-                <span className="face" style={{ ['--face' as string]: faceColor(agent.name) }}>
-                  {Array.from(agent.name)[0]?.toUpperCase()}
-                </span>
+                <AgentFace name={agent.name} look={lookOf(agent.id)} />
               )}
               <div className="grow">
                 <div className="who">

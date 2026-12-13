@@ -177,3 +177,32 @@ export function subscribePicks(listener: (host: string, picks: Record<string, st
   window.addEventListener(PICKS_CHANGED, changed)
   return () => window.removeEventListener(PICKS_CHANGED, changed)
 }
+
+const palettes = new Map<string, Promise<RGB[]>>()
+
+/** A picture's main colors, counted from a 32 px copy. */
+export function paletteOf(url: string): Promise<RGB[]> {
+  let pending = palettes.get(url)
+  if (!pending) {
+    pending = new Promise<RGB[]>(resolve => {
+      const image = new Image()
+      image.onload = () => {
+        try {
+          const canvas = document.createElement('canvas')
+          canvas.width = SAMPLE_SIDE
+          canvas.height = SAMPLE_SIDE
+          const context = canvas.getContext('2d', { willReadFrequently: true })
+          if (!context) return resolve([])
+          context.drawImage(image, 0, 0, SAMPLE_SIDE, SAMPLE_SIDE)
+          resolve(paletteFrom(context.getImageData(0, 0, SAMPLE_SIDE, SAMPLE_SIDE).data))
+        } catch {
+          resolve([])
+        }
+      }
+      image.onerror = () => resolve([])
+      image.src = url
+    })
+    palettes.set(url, pending)
+  }
+  return pending
+}

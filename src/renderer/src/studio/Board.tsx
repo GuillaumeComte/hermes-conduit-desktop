@@ -13,7 +13,8 @@ import { host } from './api'
 import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
 import { KindSwitch } from './KindSwitch'
-import { didLine, faceColor } from './Side'
+import { AgentFace, useLookOf } from './looks'
+import { didLine } from './Side'
 import { ShotBadge } from './Timeline'
 import { boardRows, mmss } from './layout'
 
@@ -26,6 +27,7 @@ const TILE_MANY = { w: 128, h: 72 }
 
 
 export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene: (scene: string) => void }) {
+  const lookOf = useLookOf(v.agents)
   const [picked, setPicked] = useState<string | null>(null)
   const [kind, setKind] = useState<ChangeKind>('change')
   const [text, setText] = useState('')
@@ -101,9 +103,7 @@ export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene:
             {live.length ? (
               live.map(a => (
                 <div key={a.id} className="b-agent">
-                  <span className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }}>
-                    {Array.from(a.name)[0]?.toUpperCase()}
-                  </span>
+                  <AgentFace name={a.name} look={lookOf(a.id)} className={shownState(a)} />
                   <span className="b-who">
                     <b>{a.name}</b>
                     <span className={shownState(a) === 'working' ? 'aura-text' : 'dim'}>{shownState(a) === 'working' ? a.status || t('Working') : a.state === 'waiting' ? t('Waiting for you') : a.did ? didLine(a.did) : t('Idle')}</span>

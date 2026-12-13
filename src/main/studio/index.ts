@@ -468,6 +468,7 @@ type Act =
   | { op: 'page-restore'; name: string; at: number }
   | { op: 'page-version'; name: string; at: number }
   | { op: 'page-folder' }
+  | { op: 'agent-looks'; fresh?: boolean }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -573,6 +574,8 @@ async function act(id: string, a: Act): Promise<unknown> {
       mkdirSync(p.pages.folder, { recursive: true })
       return shell.openPath(p.pages.folder)
     }
+    case 'agent-looks':
+      return agentLooks(p, a.fresh === true)
     case 'codex-stop':
       codex?.stop(p.id)
       p.changed()
@@ -667,6 +670,59 @@ async function act(id: string, a: Act): Promise<unknown> {
       // a transcript that can't be read says why in the window, never "Reading the transcript…" for good
       return p.transcript(a.source, undefined, { files: true, by: '' }).segments
   }
+}
+
+/** Each Hermes dashboard's bots and pictures, as Studio last read them (the window works out each bot's look from them). */
+const looksRead = new Map<string, { at: number; look: Promise<HostLooks> }>()
+const LOOKS_FOR_MS = 5 * 60_000
+
+interface HostLooks {
+  /** profiles.list's answer, as Conduit's main window reads it. */
+  profiles: unknown
+  /** Each pictured bot's picture (profiles.get_asset's answer): its glow color comes from it, as in the main window. */
+  avatars: Record<string, unknown>
+}
+
+/**
+ * What the window needs to draw each Hermes bot in this production as Conduit draws it everywhere else: its
+ * dashboard's roster (the bot's color and starter face) and the pictures of the bots there (its picture, and the
+ * glow color worked out across the roster so two bots don't look alike). Read once in a while per dashboard.
+ */
+async function agentLooks(p: Production, fresh: boolean): Promise<{ agents: Record<string, { host: string; profile: string }>; hosts: Record<string, HostLooks> }> {
+  const agents: Record<string, { host: string; profile: string }> = {}
+  for (const a of p.agentList()) if (a.kind === 'hermes' && a.host) agents[a.id] = { host: a.host, profile: a.profile || 'default' }
+  const hosts: Record<string, HostLooks> = {}
+  for (const host of new Set(Object.values(agents).map(x => x.host))) {
+    const link = hermesHosts.link(host)
+    let kept = looksRead.get(host)
+    // a dashboard reconnecting keeps the faces it last gave; one never read gives none yet
+    if (!link?.isOpen()) {
+      if (kept) await kept.look.then(l => (hosts[host] = l), () => {})
+      continue
+    }
+    if (fresh || !kept || Date.now() - kept.at > LOOKS_FOR_MS) {
+      const look = (async (): Promise<HostLooks> => {
+        const profiles = await link.rpc<{ profiles?: { name?: unknown; has_avatar?: unknown }[] }>('profiles.list', {})
+        const pictured = (Array.isArray(profiles?.profiles) ? profiles.profiles : []).filter(x => x && x.has_avatar === true && typeof x.name === 'string').map(x => x.name as string)
+        const avatars: Record<string, unknown> = {}
+        // every pictured bot, as the main window reads them, so a glow color matches it (the cache bounds the cost)
+        await Promise.all(pictured.map(async name => {
+          avatars[name] = await link.rpc('profiles.get_asset', { name, asset: 'avatar' }).catch(() => null)
+        }))
+        return { profiles, avatars }
+      })()
+      kept = { at: Date.now(), look }
+      looksRead.set(host, kept)
+      // a failed read is tried again next time
+      look.catch(() => looksRead.get(host) === kept && looksRead.delete(host))
+    }
+    try {
+      hosts[host] = await kept.look
+    } catch {
+      // that dashboard couldn't say: its bots keep their letters for now
+    }
+  }
+  return { agents, hosts }
 }
 
 let starting: Promise<void> | null = null
