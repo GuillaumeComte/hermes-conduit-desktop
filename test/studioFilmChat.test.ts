@@ -110,7 +110,7 @@ describe('a bot’s chat for a film', () => {
     const opening = calls.find(c => c.method === 'prompt.submit')!.params
     expect(opening).toMatchObject({ session_id: 'live-9', display_kind: 'hidden', profile: 'nahida' })
     expect(opening.text).toContain('They said: Work on Lantern Night')
-    expect(opening.text).toContain('ready to work on "Lantern Night"')
+    expect(opening.text).toContain('Join "Lantern Night" with conduit_studio now, then answer once')
     // a note that makes the chat rides the same first turn
     const b = nahida()
     const second = hermes({ owned: true })

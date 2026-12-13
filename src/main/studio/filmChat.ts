@@ -144,7 +144,7 @@ export class FilmChats {
     const session = made.session_id || stored
     // the handoff goes in before the pin where it isn't seeded: if it fails, the next note or Try again makes the chat
     // again (a titled create there reopens the same chat) and hands over then, rather than finding a chat with none
-    if (owned) await this.hidden(link, session, a.profile, [handoff, first?.trim() || `Answer in one short line that you're ready to work on "${p.title}" here.`].join('\n\n'))
+    if (owned) await this.hidden(link, session, a.profile, [handoff, first?.trim() || `Join "${p.title}" with conduit_studio now, then answer once, in one short line, that you're ready to work on it here.`].join('\n\n'))
     // an untitled chat pins '' as its name: Studio names no chat to the bot, rather than the title another chat has
     p.pinChat(a.id, stored, home, name ?? '')
     p.log(`${a.name} has a chat for this film now`)
