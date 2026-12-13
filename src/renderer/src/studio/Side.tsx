@@ -725,20 +725,6 @@ export function sideWidth(w: number, windowWidth: number): number {
   return Math.round(Math.max(300, Math.min(w, Math.min(960, windowWidth * 0.6))))
 }
 
-/** What FilmChat uses of Electron's <webview>: handing it a key. */
-type Frame = HTMLElement & { sendInputEvent(input: { type: 'keyDown' | 'char' | 'keyUp'; keyCode: string; modifiers?: string[] }): void }
-
-/** Electron's names for the keys whose DOM names differ (Accelerator key codes). */
-const ELECTRON_KEYS: Record<string, string> = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space', Escape: 'Esc' }
-
-/** A DOM key press as the input events Electron's webview takes: down, the character it types (if any), up. */
-export function keyInputs(e: Pick<globalThis.KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>): { type: 'keyDown' | 'char' | 'keyUp'; keyCode: string; modifiers?: string[] }[] {
-  const modifiers = [e.shiftKey && 'shift', e.ctrlKey && 'control', e.altKey && 'alt', e.metaKey && 'meta'].filter((m): m is string => !!m)
-  const keyCode = ELECTRON_KEYS[e.key] ?? e.key
-  const types = (e.key.length === 1 && !e.ctrlKey && !e.metaKey ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) as ('keyDown' | 'char' | 'keyUp')[]
-  return types.map(type => ({ type, keyCode: type === 'char' ? e.key : keyCode, ...(modifiers.length ? { modifiers } : {}) }))
-}
-
 /**
  * A Hermes bot's chat for this film, as Conduit's own chat page docked here: the same messages and composer as
  * Conduit's chats (attachments, voice, slash commands, the model, Stop, approvals). Studio makes the chat the first
@@ -776,23 +762,6 @@ function FilmChat({ v, agent }: { v: StudioView; agent: AgentView }) {
     el.addEventListener('did-fail-load', failed)
     return () => el.removeEventListener('did-fail-load', failed)
   }, [url, agent.name])
-  // Electron can leave the keyboard with Studio's page while the docked chat has focus (its composer clicked, the keys
-  // reaching Studio's body: Eric couldn't type there, 2026-12-13). A key that reaches this page while the chat has focus
-  // was meant for it: the frame takes the keyboard back (blur, focus) and gets that key, and Studio's shortcuts don't.
-  useEffect(() => {
-    const el = view.current as Frame | null
-    if (!el || !url) return
-    const misrouted = (e: globalThis.KeyboardEvent) => {
-      if (document.activeElement !== el || e.target === el || e.isComposing) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      el.blur()
-      el.focus()
-      for (const input of keyInputs(e)) el.sendInputEvent(input)
-    }
-    addEventListener('keydown', misrouted, true)
-    return () => removeEventListener('keydown', misrouted, true)
-  }, [url])
   if (url) return <webview ref={view} className="film-chat" src={url} />
   return (
     <div className="film-chat waiting">
