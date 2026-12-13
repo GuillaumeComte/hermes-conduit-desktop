@@ -102,7 +102,15 @@ export const CONTINUE_WINDOW_MS = 60 * 60 * 1000
 const SIDE_CHATS_KEY = 'conduit.voice.callSideChats'
 const KEPT_SIDE_CHATS = 20
 
-type SideChatRecord = { profile: string; home: string; side: string; at: number }
+/** Whose side chats a record is: the call's dashboard and profile (the phone keys them by dashboard and profile too). */
+export type SideChatScope = { host: string; profile?: string }
+
+type SideChatRecord = { scope: string; home: string; side: string; at: number }
+
+/** One key per dashboard and profile; no profile and `default` are the same one, as everywhere else. */
+function scopeKey({ host, profile }: SideChatScope): string {
+  return `${host}\n${profile && profile !== 'default' ? profile : ''}`
+}
 
 function sideChatRecords(): SideChatRecord[] {
   try {
@@ -110,7 +118,7 @@ function sideChatRecords(): SideChatRecord[] {
     return Array.isArray(parsed)
       ? parsed.filter(
           (r): r is SideChatRecord =>
-            !!r && typeof r.profile === 'string' && typeof r.home === 'string' && typeof r.side === 'string' && typeof r.at === 'number'
+            !!r && typeof r.scope === 'string' && typeof r.home === 'string' && typeof r.side === 'string' && typeof r.at === 'number'
         )
       : []
   } catch {
@@ -118,22 +126,34 @@ function sideChatRecords(): SideChatRecord[] {
   }
 }
 
-/** Keeps `side` as the side chat of `home`'s call on `profile`, as of `at` (its call's end, or now while it runs). */
-export function rememberSideChat(profile: string | undefined, home: string, side: string, at = Date.now()): void {
-  const key = profile ?? ''
-  const kept = sideChatRecords().filter(r => !(r.profile === key && r.home === home))
-  kept.push({ profile: key, home, side, at })
+function keepRecords(records: SideChatRecord[]): void {
   try {
-    localStorage.setItem(SIDE_CHATS_KEY, JSON.stringify(kept.slice(-KEPT_SIDE_CHATS)))
+    localStorage.setItem(SIDE_CHATS_KEY, JSON.stringify(records.slice(-KEPT_SIDE_CHATS)))
   } catch {
     // Storage full or off: the next call makes a new side chat, as before.
   }
 }
 
-/** The side chat of `home`'s last call on `profile`, when that call ended within the window; null otherwise. */
-export function rememberedSideChat(profile: string | undefined, home: string, now = Date.now()): string | null {
-  const key = profile ?? ''
-  const record = sideChatRecords().findLast(r => r.profile === key && r.home === home)
+/** Keeps `side` as the side chat of `home`'s call in `scope`, as of `at` (its call's end, or now while it runs). */
+export function rememberSideChat(scope: SideChatScope, home: string, side: string, at = Date.now()): void {
+  const key = scopeKey(scope)
+  const kept = sideChatRecords().filter(r => !(r.scope === key && r.home === home))
+  kept.push({ scope: key, home, side, at })
+  keepRecords(kept)
+}
+
+/** Forgets `side` as `home`'s last side chat in `scope` (gone or compressed): the next call doesn't read it again. */
+export function forgetSideChat(scope: SideChatScope, home: string, side: string): void {
+  const key = scopeKey(scope)
+  const records = sideChatRecords()
+  const kept = records.filter(r => !(r.scope === key && r.home === home && r.side === side))
+  if (kept.length !== records.length) keepRecords(kept)
+}
+
+/** The side chat of `home`'s last call in `scope`, when that call ended within the window; null otherwise. */
+export function rememberedSideChat(scope: SideChatScope, home: string, now = Date.now()): string | null {
+  const key = scopeKey(scope)
+  const record = sideChatRecords().findLast(r => r.scope === key && r.home === home)
   if (!record) return null
   const gap = now - record.at
   return gap >= 0 && gap <= CONTINUE_WINDOW_MS ? record.side : null
@@ -143,18 +163,21 @@ export function rememberedSideChat(profile: string | undefined, home: string, no
  * The side chat a new call from `home` goes on in: its last call's, within the window, unless it has compressed (a
  * long side chat would pause the call as its home did). An unread usage doesn't count as long, as for a home.
  */
-export async function continuingSideChat(profile: string | undefined, home: string, wait = USAGE_WAIT_MS): Promise<string | null> {
-  const side = rememberedSideChat(profile, home)
+export async function continuingSideChat(scope: SideChatScope, home: string, wait = USAGE_WAIT_MS): Promise<string | null> {
+  const side = rememberedSideChat(scope, home)
   if (!side) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   const gone = Symbol('gone')
   const usage = await Promise.race([
     gateway
-      .http('GET', sessionUsagePath(side, profile), undefined, wait)
+      .http('GET', sessionUsagePath(side, scope.profile), undefined, wait)
       // Hermes has no row for it (deleted elsewhere): a new side chat, not a dead one for the rest of the hour.
       .catch((error: unknown) => (error instanceof GatewayError && error.code === 404 ? gone : null)),
     new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), wait)))
   ]).finally(() => clearTimeout(timer))
-  if (usage === gone) return null
-  return usage && parseSessionUsage(usage).compressions > 0 ? null : side
+  if (usage === gone || (usage && parseSessionUsage(usage).compressions > 0)) {
+    forgetSideChat(scope, home, side)
+    return null
+  }
+  return side
 }

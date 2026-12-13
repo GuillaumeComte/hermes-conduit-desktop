@@ -15,7 +15,7 @@ import { SEND_REFUSED } from '../state/slash'
 import { TranscriptStore, useTranscriptValue } from '../state/transcriptStore'
 import { emptyTranscript, type TranscriptItem } from '../state/transcript'
 import type { ContextWindow } from '../state/context'
-import { callWantsSideChat, continuingSideChat, homeLines, rememberedSideChat, rememberSideChat, sideChatContextBlock, sideChatWords } from '../state/callSideChat'
+import { callWantsSideChat, continuingSideChat, homeLines, rememberedSideChat, rememberSideChat, sideChatContextBlock, sideChatWords, type SideChatScope } from '../state/callSideChat'
 import { CallChatBridge, type CallChatData } from './CallChatBridge'
 import type { StagedAttachment } from '../state/attachments'
 import type { HeaderCall } from './ChatHeader'
@@ -178,6 +178,8 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
   } | null>(null)
   // An earlier side chat call's leftover, kept while this call decides whether it goes on in that side chat.
   const leftForSide = useRef<string | null>(null)
+  // Whose remembered side chats this call reads and keeps: its dashboard's and profile's.
+  const sideScope: SideChatScope = { host, profile }
   const dropLeft = () => {
     leftNow.current = null
     setLeft(null)
@@ -205,9 +207,16 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     sideContextHome.current = null
     // What an earlier side chat call left for its side chat can't follow this call: say so, as a send it didn't take.
     // Unless this call may go on in that same side chat (its home's last): then it waits for the decision.
-    const leftSide = leftNow.current && sideNow.current.side && leftNow.current.chatId === sideNow.current.id ? sideNow.current.id : null
-    if (leftSide && !(drawnChat.current && rememberedSideChat(profile, drawnChat.current) === leftSide)) dropLeft()
-    else leftForSide.current = leftSide
+    // One stamped while that side chat's id was still on its way names it as null, which matches too (and can't
+    // be gone on in). One an overtaken call was already holding stays held for this decision.
+    const previous = sideNow.current
+    const namesPrevious = !!leftNow.current && !!previous.side && leftNow.current.chatId === previous.id
+    const held = leftForSide.current
+    const waiting = namesPrevious ? previous.id : held && leftNow.current?.chatId === held ? held : null
+    if (namesPrevious && !(waiting && drawnChat.current && rememberedSideChat(sideScope, drawnChat.current) === waiting)) {
+      leftForSide.current = null
+      dropLeft()
+    } else leftForSide.current = waiting
     const token = {}
     let answer: (on: boolean) => void = () => undefined
     const decided = new Promise<boolean>(resolve => (answer = resolve)).then(on => {
@@ -232,7 +241,11 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     if (!sideAsk) return
     const { token, mode, ring, resume, scheduled: fromRun, answer } = sideAsk
     if (sideDecision.current?.token !== token) return answer(false)
-    if (fromRun || !isLive(mode) || ring || !chatId) settleLeftForSide(null)
+    // Only while this call is still the one deciding: a newer call holds its own leftover.
+    const settle = (going: string | null) => {
+      if (sideDecision.current?.token === token) settleLeftForSide(going)
+    }
+    if (fromRun || !isLive(mode) || ring || !chatId) settle(null)
     // A scheduled run's call, in any mode and on any host: the run refuses every message, so its requests always
     // run in a new chat, seeded with the run's latest turns (hermes-conduit issue 4376).
     if (fromRun && chatId) {
@@ -252,37 +265,37 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
     void callWantsSideChat(profile, home, context, undefined, resume)
       .then(async on => {
         if (!on) {
-          settleLeftForSide(null)
+          settle(null)
           return answer(false)
         }
         // The side chat of the home's last call within the hour goes on, its home's turns not sent again (Eric,
         // 2026-12-13): the call's chat from the start, as a new side chat is after its first request.
-        const going = await continuingSideChat(profile, home).catch(() => null)
+        const going = await continuingSideChat(sideScope, home).catch(() => null)
         if (going && sideDecision.current?.token === token) {
           setSideId(going)
           sideContext.current = ''
           sideContextHome.current = null
         }
         // A leftover for this same side chat is sent there once it's drawn (the flush routes it by id).
-        settleLeftForSide(going)
+        settle(going)
         answer(true)
       })
       .catch(() => {
-        settleLeftForSide(null)
+        settle(null)
         answer(false)
       })
   }, [sideAsk])
   // A side chat call's side chat, kept for its home's next call: noted as it is known and again as the call ends.
-  const sideKept = useRef<{ home: string; side: string } | null>(null)
+  const sideKept = useRef<{ scope: SideChatScope; home: string; side: string } | null>(null)
   useEffect(() => {
     if (side && !sideOwn && sideId && chatId) {
-      sideKept.current = { home: chatId, side: sideId }
-      rememberSideChat(profile, chatId, sideId)
+      sideKept.current = { scope: sideScope, home: chatId, side: sideId }
+      rememberSideChat(sideScope, chatId, sideId)
     }
   }, [side, sideOwn, sideId])
   useEffect(() => {
     if (calling || !sideKept.current) return
-    rememberSideChat(profile, sideKept.current.home, sideKept.current.side)
+    rememberSideChat(sideKept.current.scope, sideKept.current.home, sideKept.current.side)
     sideKept.current = null
   }, [calling])
   const start = (ring?: string, fromRun = false) => {

@@ -119,30 +119,38 @@ describe('the last call\'s side chat (Eric, 2026-12-13)', () => {
     http.mockReset()
   })
 
-  it('is the home\'s on its profile within the hour of its call\'s end', () => {
+  const here = { host: 'http://a', profile: 'default' }
+  it('is the home\'s on its dashboard and profile within the hour of its call\'s end', () => {
     const now = 1_000_000_000
-    rememberSideChat('default', 'home', 'side-1', now - 60_000)
-    expect(rememberedSideChat('default', 'home', now)).toBe('side-1')
-    expect(rememberedSideChat('work', 'home', now)).toBeNull()
-    expect(rememberedSideChat('default', 'other', now)).toBeNull()
-    expect(rememberedSideChat('default', 'home', now - 60_000 + CONTINUE_WINDOW_MS + 1)).toBeNull()
+    rememberSideChat(here, 'home', 'side-1', now - 60_000)
+    expect(rememberedSideChat(here, 'home', now)).toBe('side-1')
+    // No profile and `default` are the same one.
+    expect(rememberedSideChat({ host: 'http://a' }, 'home', now)).toBe('side-1')
+    expect(rememberedSideChat({ host: 'http://a', profile: 'work' }, 'home', now)).toBeNull()
+    expect(rememberedSideChat({ host: 'http://b', profile: 'default' }, 'home', now)).toBeNull()
+    expect(rememberedSideChat(here, 'other', now)).toBeNull()
+    expect(rememberedSideChat(here, 'home', now - 60_000 + CONTINUE_WINDOW_MS + 1)).toBeNull()
     // A newer call's side chat replaces it.
-    rememberSideChat('default', 'home', 'side-2', now)
-    expect(rememberedSideChat('default', 'home', now)).toBe('side-2')
+    rememberSideChat(here, 'home', 'side-2', now)
+    expect(rememberedSideChat(here, 'home', now)).toBe('side-2')
   })
 
-  it('goes on unless it compressed, and an unread usage doesn\'t count', async () => {
-    rememberSideChat('default', 'home', 'side-1')
+  it('goes on unless it compressed or is gone, and an unread usage doesn\'t count', async () => {
+    rememberSideChat(here, 'home', 'side-1')
     http.mockResolvedValueOnce({ compressions: 0 })
-    expect(await continuingSideChat('default', 'home', 50)).toBe('side-1')
-    http.mockResolvedValueOnce({ compressions: 2 })
-    expect(await continuingSideChat('default', 'home', 50)).toBeNull()
+    expect(await continuingSideChat(here, 'home', 50)).toBe('side-1')
     http.mockRejectedValueOnce(new Error('down'))
-    expect(await continuingSideChat('default', 'home', 50)).toBe('side-1')
-    expect(await continuingSideChat('default', 'nowhere', 50)).toBeNull()
-    // Hermes has no row for it: gone, so a new one.
+    expect(await continuingSideChat(here, 'home', 50)).toBe('side-1')
+    expect(await continuingSideChat(here, 'nowhere', 50)).toBeNull()
+    // Compressed: a new one, and it's forgotten, so the next call doesn't read it again.
+    http.mockResolvedValueOnce({ compressions: 2 })
+    expect(await continuingSideChat(here, 'home', 50)).toBeNull()
+    expect(rememberedSideChat(here, 'home')).toBeNull()
+    // Hermes has no row for it: gone, so a new one, forgotten too.
+    rememberSideChat(here, 'home', 'side-1')
     const { GatewayError } = await import('../src/renderer/src/gateway')
     http.mockRejectedValueOnce(new GatewayError('not found', 404))
-    expect(await continuingSideChat('default', 'home', 50)).toBeNull()
+    expect(await continuingSideChat(here, 'home', 50)).toBeNull()
+    expect(rememberedSideChat(here, 'home')).toBeNull()
   })
 })

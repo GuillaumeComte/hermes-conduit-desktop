@@ -21,7 +21,7 @@ let goOn: string | null = null
 const continuedFrom: string[] = []
 vi.mock('../src/renderer/src/state/callSideChat', async original => ({
   ...(await original<typeof import('../src/renderer/src/state/callSideChat')>()),
-  continuingSideChat: async (_profile: string | undefined, home: string) => {
+  continuingSideChat: async (_scope: unknown, home: string) => {
     continuedFrom.push(home)
     return goOn
   },
