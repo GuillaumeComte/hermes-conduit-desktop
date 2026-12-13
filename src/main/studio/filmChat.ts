@@ -94,8 +94,8 @@ export class FilmChats {
   /** The bot's film chat, made (with its handoff) the first time; `first` is a hidden turn that starts it. */
   async ensure(p: ChatProduction, a: Agent, first?: string): Promise<{ chat: string; started: boolean }> {
     if (a.chat) {
-      // a chat made before Studio said so in the Bot Chat (Anime's): it says so now, once
-      void this.moved(p, a)
+      // a chat made before Studio said so in the Bot Chat (Anime's) says so now, once; notes not left yet go again
+      void this.resend(p, a)
       return { chat: a.chat, started: false }
     }
     if (a.kind !== 'hermes' || !a.host) throw new Error('Only a Hermes bot has a film chat here.')
@@ -175,20 +175,29 @@ export class FilmChats {
 
   /** Notes being left, so two callers at once leave one. */
   private noting = new Set<string>()
-  /** When a note was last refused (an older plugin without the route, say): tried again only after a while, and logged once. */
+  /** When a note was last refused for good (a plugin without the route, a Hermes that can't write notes): tried again only after a while. */
   private refused = new Map<string, number>()
+  /** Notes logged as not left, so each is logged once. */
+  private logged = new Set<string>()
+  /** Notes not left yet (the host away, a dropped request), by production and agent: sent again the next time Studio reaches the bot. */
+  private waiting = new Map<string, Map<string, string>>()
 
   /**
    * A note in the bot's Bot Chat, with no turn (the plugin's POST /studio/note): what Studio tells the person and the
-   * bot there, so the Bot Chat says where the film stands. Left once per key; false when it wasn't. The host away
-   * tries again the next time Studio reaches the bot; a refusal (an older plugin) is logged once and tried again only
-   * after `NOTE_RETRY_MS`, so a plugin without the route doesn't fill Activity.
+   * bot there, so the Bot Chat says where the film stands. Left once per key; false when it wasn't. A note not left
+   * (the host away, a dropped request) is sent again the next time Studio reaches the bot; one refused for good (a
+   * plugin without the route) waits `NOTE_RETRY_MS` first. Each is logged once, so Activity isn't filled.
    */
   async botChatNote(p: ChatProduction, a: Agent, key: string, text: string): Promise<boolean> {
     if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
-    const link = this.deps.link(a.host)
-    if (!link?.isOpen()) return false
     const k = `${p.id}\n${a.id}\n${key}`
+    const waits = `${p.id}\n${a.id}`
+    const wait = () => {
+      const w = this.waiting.get(waits) ?? new Map<string, string>()
+      this.waiting.set(waits, w.set(key, text))
+    }
+    const link = this.deps.link(a.host)
+    if (!link?.isOpen()) return wait(), false
     const now = this.now()
     const last = this.refused.get(k)
     if (this.noting.has(k) || (last !== undefined && now - last < NOTE_RETRY_MS)) return false
@@ -197,15 +206,28 @@ export class FilmChats {
       const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
       await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
       this.refused.delete(k)
+      this.waiting.get(waits)?.delete(key)
       p.noteLeft(a.id, key)
       return true
     } catch (e) {
-      if (last === undefined) p.log(`${a.name}'s Bot Chat didn't get Studio's note: ${(e as Error).message || 'refused'}`)
-      this.refused.set(k, now)
+      const why = (e as Error).message || 'refused'
+      if (!this.logged.has(k)) p.log(`${a.name}'s Bot Chat didn't get Studio's note: ${why}`)
+      this.logged.add(k)
+      // no such route, or a Hermes that can't write a note: that lasts, so it waits; anything else goes again next time
+      const code = (e as { code?: unknown }).code
+      if (code === 404 || code === 405 || code === 501) this.refused.set(k, now)
+      wait()
       return false
     } finally {
       this.noting.delete(k)
     }
+  }
+
+  /** Notes not left yet, sent again now that Studio reaches the bot (with the moved note, if that one is still owed). */
+  private async resend(p: ChatProduction, a: Agent): Promise<void> {
+    await this.moved(p, a)
+    const w = this.waiting.get(`${p.id}\n${a.id}`)
+    for (const [key, text] of [...(w ?? [])]) if (key !== 'moved') await this.botChatNote(p, a, key, text)
   }
 
   /** The Bot Chat hears that work on the film moved to the bot's chat for it. */
