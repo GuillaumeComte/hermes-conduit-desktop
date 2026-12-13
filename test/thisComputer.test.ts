@@ -1,0 +1,276 @@
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
+
+const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S } = await import('../src/main/thisComputer')
+const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
+const { onUserComputer } = await import('../src/renderer/src/state/transcript')
+
+import type { AskAnswer, AuthorityDeps } from '../src/main/thisComputer'
+import type { DescriptorHost, DeviceExecSpec, RunningDeviceExec } from '../src/main/thisComputerExec'
+import type { ThisComputerSettings } from '../src/shared/ipc'
+
+const HOST = 'https://hermes.example.com'
+const DEVICE = 'device-123456'
+
+function harness(settings: ThisComputerSettings, answers: AskAnswer[] = []) {
+  const asked: { bot: string; summary: string }[] = []
+  const runs: DeviceExecSpec[] = []
+  const cancelled: string[] = []
+  let now = 1_000_000
+  const finish: ((code: number) => void)[] = []
+  const deps: AuthorityDeps = {
+    deviceId: () => DEVICE,
+    settings: () => settings,
+    shell: () => '/bin/bash',
+    execHost: () => ({ env: {}, isWindows: false, spawnCwd: '/home/me' }),
+    run: spec => {
+      runs.push(spec)
+      let resolve: (value: { output: string; exit_code: number; truncated: boolean }) => void = () => undefined
+      const done = new Promise<{ output: string; exit_code: number; truncated: boolean }>(r => (resolve = r))
+      finish.push(code => resolve({ output: 'ok', exit_code: code, truncated: false }))
+      const running: RunningDeviceExec = { done, cancel: () => cancelled.push(spec.command) }
+      return running
+    },
+    ask: async ask => {
+      asked.push({ bot: ask.bot, summary: ask.summary })
+      return answers.shift() ?? 'deny'
+    },
+    changed: () => undefined,
+    now: () => now
+  }
+  return { authority: new DeviceAuthority(deps), asked, runs, cancelled, finish, tick: (ms: number) => (now += ms) }
+}
+
+const on = (...profiles: string[]): ThisComputerSettings => ({ on: true, bots: profiles.map(p => `${HOST}\n${p}`) })
+const authorize = (profile: string | undefined, session = 's1') => ({ device_id: DEVICE, profile, session_id: session, tool: 'terminal', summary: 'Run a command: ls', detail: 'ls' }) as never
+
+describe('Run on this computer: the authority (Eric 2026-12-13, off by default, ask once per chat)', () => {
+  it('says off for a bot that isn’t ticked, and when the setting is off, without asking', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    expect(await h.authority.authorize(HOST, 'hermes', 'r1', authorize('nova'))).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    const off = harness({ on: false, bots: [`${HOST}\natlas`] }, ['chat'])
+    expect(await off.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(h.asked).toEqual([])
+    expect(off.asked).toEqual([])
+  })
+
+  it('counts a tick on its own dashboard only', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const answer = await h.authority.authorize('https://other.example.com', 'other', 'r1', authorize('atlas'))
+    expect(answer).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+  })
+
+  it('refuses another install’s requests and a Hermes that names no bot', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const foreign = await h.authority.authorize(HOST, 'hermes', 'r1', { ...(authorize('atlas') as object), device_id: 'someone-else' } as never)
+    expect(foreign.ok).toBe(false)
+    const nameless = await h.authority.authorize(HOST, 'hermes', 'r1', authorize(undefined))
+    expect(nameless.ok).toBe(false)
+    expect(h.asked).toEqual([])
+  })
+
+  it('asks a chat once: Allow in This Chat keeps a grant the chat reuses, another chat asks again', async () => {
+    const h = harness(on('atlas'), ['chat', 'chat'])
+    const first = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    expect(first.ok && 'grant' in first.result && first.result.scope).toBe('session')
+    const again = await h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas'))
+    expect(again.ok && again.result.grant).toBe(first.ok && first.result.grant)
+    expect(h.asked).toHaveLength(1)
+    await h.authority.authorize(HOST, 'hermes', 'r3', authorize('atlas', 's2'))
+    expect(h.asked).toHaveLength(2)
+  })
+
+  it('withdraws a dashboard’s open asks when its socket closes, and only that dashboard’s', async () => {
+    const h = harness(on('atlas'))
+    const signals: AbortSignal[] = []
+    ;(h.authority as unknown as { deps: AuthorityDeps }).deps.ask = (_ask, signal) =>
+      new Promise<AskAnswer>(resolve => {
+        signals.push(signal)
+        signal.addEventListener('abort', () => resolve('deny'))
+      })
+    const pending = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    await Promise.resolve()
+    h.authority.closeAsksOf('https://other.example.com')
+    expect(signals[0].aborted).toBe(false)
+    h.authority.closeAsksOf(HOST)
+    expect(await pending).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+  })
+
+  it('asks once for a burst of actions in one chat', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const [a, b] = await Promise.all([h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas')), h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas'))])
+    expect(h.asked).toHaveLength(1)
+    expect(a.ok && b.ok && a.result.grant === b.result.grant).toBe(true)
+  })
+
+  it('Allow Once lets one call in and the next asks again; Don’t Allow says declined', async () => {
+    const h = harness(on('atlas'), ['once', 'deny'])
+    const first = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    expect(first.ok && first.result.scope).toBe('once')
+    const second = await h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas'))
+    expect(second).toEqual({ ok: true, result: { denied: true, reason: 'declined' } })
+    expect(h.asked).toHaveLength(2)
+  })
+
+  it('runs a command only under a grant it minted for that bot and chat, and not once it expired', async () => {
+    const h = harness(on('atlas', 'nova'), ['chat'])
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const grant = granted.ok ? granted.result.grant! : ''
+    const exec = (extra: object) => h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'ls', ...extra } as never)
+    expect((await exec({ grant: 'made-up' })).ok).toBe(false)
+    expect((await exec({ session_id: 's2' })).ok).toBe(false)
+    expect((await exec({ profile: 'nova' })).ok).toBe(false)
+    const running = exec({ cwd: '/tmp', timeout_s: 5 })
+    h.finish[0]!(0)
+    expect(await running).toEqual({ ok: true, result: { output: 'ok', exit_code: 0, truncated: false } })
+    expect(h.runs[0]).toMatchObject({ shell: '/bin/bash', command: 'ls', cwd: '/tmp', timeoutMs: 5000, spawnCwd: '/home/me' })
+    h.tick(GRANT_TTL_S * 1000 + 1)
+    expect(await exec({ exec_id: 'e2' })).toMatchObject({ ok: false, message: 'The grant has expired.' })
+  })
+
+  it('answers a re-delivered exec with the first run, never running it twice', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const grant = granted.ok ? granted.result.grant! : ''
+    const exec = (extra: object = {}) => h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'echo hi >> log', ...extra } as never)
+    const first = exec()
+    const replayWhileRunning = exec()
+    expect((await exec({ session_id: 's2' })).ok).toBe(false)
+    h.finish[0]!(0)
+    const ok = { ok: true, result: { output: 'ok', exit_code: 0, truncated: false } }
+    expect(await first).toEqual(ok)
+    expect(await replayWhileRunning).toEqual(ok)
+    expect(await exec()).toEqual(ok)
+    expect(h.runs).toHaveLength(1)
+  })
+
+  it('stops a chat’s command only for that chat, and Stop or an untick ends everything a bot runs', async () => {
+    const settings = on('atlas')
+    const h = harness(settings, ['chat'])
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const grant = granted.ok ? granted.result.grant! : ''
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'sleep 100' } as never)
+    expect(h.authority.cancel(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's2', exec_id: 'e1' } as never)).toEqual({ ok: true, result: { cancelled: false } })
+    expect(h.authority.runningCount).toBe(1)
+    settings.bots = []
+    h.authority.revoke(() => false)
+    expect(h.cancelled).toEqual(['sleep 100'])
+    const after = await h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e2', grant, command: 'ls' } as never)
+    expect(after.ok).toBe(false)
+  })
+
+  it('takes a card away when Hermes withdraws its request, which is a no', async () => {
+    const h = harness(on('atlas'))
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    deps.ask = (_ask, signal) => new Promise(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    const pending = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    await Promise.resolve()
+    expect(h.authority.askingCount).toBe(1)
+    h.authority.cancelRequest('r1')
+    const answer = await pending
+    expect(answer.ok && answer.result).toMatchObject({ denied: true })
+  })
+
+  it('needs a shell: Windows without Git Bash is told to install Git for Windows', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    deps.shell = () => null
+    deps.execHost = () => ({ env: {}, isWindows: true, spawnCwd: 'C:\\Users\\me' })
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const answer = await h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant: granted.ok ? granted.result.grant : '', command: 'ls' } as never)
+    expect(answer).toMatchObject({ ok: false, code: 4500 })
+    expect(!answer.ok && answer.message).toContain('Git for Windows')
+  })
+})
+
+const linuxHost = (extra: Partial<DescriptorHost> = {}): DescriptorHost => ({
+  platform: 'linux',
+  arch: 'x64',
+  hostname: 'laptop',
+  username: 'me',
+  home: '/home/me',
+  tmpdir: '/tmp',
+  release: '6.8.0',
+  version: '#1 SMP',
+  env: { PATH: '/usr/bin' },
+  appVersion: '1.2.3',
+  exists: file => file === '/bin/bash',
+  readText: () => 'PRETTY_NAME="Ubuntu 24.04 LTS"\n',
+  run: () => '',
+  ...extra
+})
+
+describe('Run on this computer: what a Hermes is told', () => {
+  const facts = detectDeviceFacts(linuxHost(), DEVICE)
+
+  it('describes the computer and its shell', () => {
+    expect(facts.shell).toBe('/bin/bash')
+    expect(facts.descriptor).toMatchObject({ os: 'linux', os_version: 'Ubuntu 24.04 LTS', hostname: 'laptop', cwd: '/home/me', shell_available: true, computer_use: false })
+  })
+
+  it('tells a Hermes nothing about the computer while it’s off or no bot there is ticked', () => {
+    expect(declarationFor(HOST, { on: false, bots: [`${HOST}\natlas`] }, DEVICE, facts, ['atlas'])).toEqual({ device_id: DEVICE, mode: 'off' })
+    expect(declarationFor(HOST, { on: true, bots: ['https://other.example.com\natlas'] }, DEVICE, facts, ['atlas'])).toEqual({ device_id: DEVICE, mode: 'off' })
+  })
+
+  it('names every bot there that isn’t ticked Off', () => {
+    const told = declarationFor(HOST, on('atlas'), DEVICE, facts, ['atlas', 'nova', 'default'])
+    expect(told).toMatchObject({ device_id: DEVICE, mode: 'ask', hostname: 'laptop', off_profiles: ['default', 'nova'] })
+    expect(told && 'connection_id' in told && told.connection_id!.length).toBeLessThanOrEqual(128)
+  })
+
+  it('finds Git Bash for Windows, never WSL’s bash', () => {
+    const files = new Set(['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Windows\\System32\\bash.exe'])
+    const host = linuxHost({ platform: 'win32', env: { ProgramFiles: 'C:\\Program Files', PATH: 'C:\\Windows\\System32' }, exists: f => files.has(f) })
+    expect(windowsGitBash(host)).toBe('C:\\Program Files\\Git\\bin\\bash.exe')
+    expect(windowsGitBash(linuxHost({ platform: 'win32', env: { PATH: 'C:\\Windows\\System32' }, exists: f => f === 'C:\\Windows\\System32\\bash.exe' }))).toBeNull()
+    expect(shellPath('C:\\Users\\me', 'win32')).toBe('/c/Users/me')
+    expect(shellPath('/home/me', 'linux')).toBe('/home/me')
+  })
+
+  it('shows the whole action on the ask, escaped', () => {
+    const page = devicePage({ bot: 'atlas', hermes: 'hermes.example.com', summary: 'Run a command: rm <x>', detail: 'rm <x>\necho "hi"' })
+    expect(page).toContain('rm &lt;x&gt;')
+    expect(page).not.toContain('<x>')
+    expect(page.indexOf('href="conduit-device://deny" autofocus')).toBeGreaterThan(0)
+  })
+})
+
+describe.skipIf(process.platform === 'win32')('Run on this computer: running a script', () => {
+  const spec = (command: string, extra: Partial<DeviceExecSpec> = {}): DeviceExecSpec => ({ shell: '/bin/bash', command, login: false, timeoutMs: 10_000, env: process.env, spawnCwd: '/', isWindows: false, ...extra })
+
+  it('runs in the folder asked, with stdin, both streams and the exit code', async () => {
+    const outcome = await runDeviceExec(spec('pwd; cat; echo err >&2; exit 3', { cwd: '/tmp', stdin: 'in' })).done
+    expect(outcome.exit_code).toBe(3)
+    expect(outcome.output).toContain('/tmp')
+    expect(outcome.output).toContain('in')
+    expect(outcome.output).toContain('err')
+  })
+
+  it('fails a folder that’s gone instead of running elsewhere', async () => {
+    expect((await runDeviceExec(spec('echo ran', { cwd: '/no/such/folder' })).done).exit_code).toBe(126)
+    expect(scriptFor({ command: 'ls', cwd: "/it's" })).toBe("cd -- '/it'\\''s' || exit 126\nls")
+  })
+
+  it('keeps the tail past the cap, and ends on a timeout or a cancel', async () => {
+    const long = await runDeviceExec(spec('head -c 5000 /dev/zero | tr "\\0" a; echo END', { outputCap: 100 })).done
+    expect(long.truncated).toBe(true)
+    expect(long.output.endsWith('END\n')).toBe(true)
+    const slow = await runDeviceExec(spec('sleep 5', { timeoutMs: 200 })).done
+    expect(slow.exit_code).toBe(124)
+    const running = runDeviceExec(spec('sleep 5'))
+    running.cancel()
+    expect((await running.done).exit_code).toBe(130)
+  })
+})
+
+describe('Run on this computer: the step row’s mark', () => {
+  it('reads Hermes’ device argument from live and saved arguments', () => {
+    expect(onUserComputer({ command: 'ls', device: 'user' })).toBe(true)
+    expect(onUserComputer('{"path":"a.txt","device":"user"}')).toBe(true)
+    expect(onUserComputer({ command: 'ls', device: 'agent' })).toBe(false)
+    expect(onUserComputer({ command: 'ls' })).toBe(false)
+    expect(onUserComputer('not json')).toBe(false)
+  })
+})

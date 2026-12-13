@@ -18,6 +18,7 @@ import {
 import { jsonRpcErrorReason, type ServerRequest } from '../vendor/hermes-shared/json-rpc-channel'
 import { clarifyAnswer, promptRequest, promptsGone, type AuthorityPrompt, type PromptKind } from './authorityPrompts'
 import { JsonRpcGatewayClient, type WebSocketLike } from '../vendor/hermes-shared/json-rpc-gateway'
+import type { UserDeviceAnswer, UserDeviceDeclaration } from '../vendor/hermes-shared/user-device'
 import { reconnectBackoffDelayMs, isStableOpen } from '../vendor/hermes-shared/reconnect-backoff'
 import {
   AuthError,
@@ -140,6 +141,18 @@ export type SocketFactory = (url: string, headers: Record<string, string>) => We
 
 export interface ConnectionDeps {
   fetch: Fetch
+  /**
+   * Run on this computer (main/thisComputer.ts): what this dashboard is told about this computer,
+   * read on each socket's capabilities answer and when the setting changes. `profiles` reads the
+   * dashboard's bots, so the ones not ticked are named Off.
+   */
+  userDevice?: (url: string, profiles: () => Promise<string[]>) => Promise<UserDeviceDeclaration | null>
+  /** A `device.*` request's answer, for the dashboard it came over; null for any other request. */
+  deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string) => Promise<UserDeviceAnswer<object>> | null
+  /** Hermes withdrew a request (answered, timed out, its turn stopped): a `device.authorize` card goes. */
+  deviceCancel?: (id: string) => void
+  /** This dashboard's socket closed: its `device.authorize` cards go with their requests. */
+  deviceClosed?: (url: string) => void
   store: ConnectionStore
   /** Opens the system browser for passkeys, not an embedded browser. */
   openExternal?: (url: string) => Promise<void>
@@ -1063,7 +1076,7 @@ export class Connection {
       // Cancelled or replaced while the token was read: no socket is made for it.
       if (generation !== this.generation) return 'Cancelled.'
     }
-    const client = new JsonRpcGatewayClient({
+    const client: JsonRpcGatewayClient = new DeviceGatewayClient({
       socketFactory: url => this.deps.createSocket(url, withProxyHeaders(headers, url, saved.url, saved.headers)),
       requestIdPrefix: 'c',
       // Hermes 1.0's client probes a socket that has gone quiet under a waiting request, and closes it
@@ -1071,7 +1084,7 @@ export class Connection {
       // mid-turn (the renderer holds that), and a busy Hermes can miss one probe, so every probe gets
       // the second try: a dead socket is found about 8 s later, and a running turn isn't cut off.
       workingSessionCount: () => 1
-    })
+    }, (): Promise<UserDeviceDeclaration | null> => (this.deps.userDevice ? this.deps.userDevice(saved.url, () => profileNames(client)) : Promise.resolve(null)))
     this.client = client
     this.attach(client, generation)
     // A dial that was cancelled or replaced while it connected leaves no open socket behind.
@@ -1093,6 +1106,11 @@ export class Connection {
     }
   }
 
+  /** Run on this computer's setting changed: this socket tells its Hermes again (nothing off a Hermes without the bridge). */
+  redeclareDevice(): void {
+    this.client?.redeclareDevice()
+  }
+
   /** What this connection hears from its client, until it's torn down or handed on. */
   private attach(client: JsonRpcGatewayClient, generation: number): void {
     this.unbindClient()
@@ -1111,7 +1129,10 @@ export class Connection {
       if (event.type === 'request.cancel') {
         // Answered on another client, timed out, or the turn stopped.
         const id = (event.payload as { id?: unknown } | undefined)?.id
-        if (typeof id === 'string') this.dropRequest(id)
+        if (typeof id === 'string') {
+          this.dropRequest(id)
+          this.deps.deviceCancel?.(id)
+        }
       }
       // The session authority's approvals and questions: events to every viewer of the chat, no server request.
       if (event.type === 'approval.request' || event.type === 'clarify.request') {
@@ -1136,6 +1157,16 @@ export class Connection {
     // counts declines hears that no window here does.
     unbind.push(client.onRequest(request => {
       if (this.client !== client) return true
+      // Run on this computer: the authority answers, with the error codes Hermes reads.
+      const url = this.saved?.url ?? ''
+      const device = this.deps.deviceRequest?.(url, hermesLabel(url), request.method, request.params, request.id)
+      if (device) {
+        void device.then(
+          answer => (answer.ok ? request.respond(answer.result as Record<string, unknown>) : request.fail(answer.code, answer.message)),
+          () => request.fail(-32603, 'Conduit desktop couldn’t answer this request')
+        )
+        return true
+      }
       if (!ANSWERED_REQUEST_METHODS.includes(request.method as AnsweredRequestMethod)) {
         // The shared browser's reads and actions, for a chat a window here shows.
         const answering = this.deps.windowRequest?.(request.method, request.params, request.id)
@@ -1171,7 +1202,10 @@ export class Connection {
         void this.readHermesName()
         // A reconnect is the other point where Hermes can be reached again.
         if (this.saved) this.retryPendingSignOuts(this.saved.url)
-      } else if ((state === 'closed' || state === 'error') && this.status.phase === 'open') {
+      } else if ((state === 'closed' || state === 'error') && this.saved) {
+        this.deps.deviceClosed?.(this.saved.url)
+      }
+      if ((state === 'closed' || state === 'error') && this.status.phase === 'open') {
         if (isStableOpen(this.openedAt)) this.attempt = 0
         this.openedAt = null
         this.scheduleRetry(generation, t('The connection to Hermes dropped.'))
@@ -1497,4 +1531,34 @@ export function uploadTimeoutMs(params: Record<string, unknown>): number {
   // A group room's upload has a three-minute floor.
   const floor = typeof params.data_base64 === 'string' ? 180_000 : 120_000
   return Math.max(floor, Math.ceil(characters / 64))
+}
+
+/** The gateway client, offering this computer through Run on this computer's declaration. */
+class DeviceGatewayClient extends JsonRpcGatewayClient {
+  constructor(
+    options: ConstructorParameters<typeof JsonRpcGatewayClient>[0],
+    private readonly declare: () => Promise<UserDeviceDeclaration | null>
+  ) {
+    super(options)
+  }
+
+  protected override userDevice(): Promise<UserDeviceDeclaration | null> {
+    return this.declare()
+  }
+}
+
+/** A dashboard's bots, by profile name, for the declaration's Off list. */
+async function profileNames(client: JsonRpcGatewayClient): Promise<string[]> {
+  const body = await client.request<{ profiles?: unknown } | null>('profiles.list', {}, 10_000)
+  const list: unknown[] = Array.isArray(body?.profiles) ? body.profiles : []
+  return list.map(row => (row && typeof row === 'object' && typeof (row as { name?: unknown }).name === 'string' ? (row as { name: string }).name : '')).filter(Boolean)
+}
+
+/** The Hermes an ask names: its address' host. */
+function hermesLabel(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
 }

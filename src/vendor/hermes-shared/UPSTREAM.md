@@ -4,7 +4,7 @@ These files are copied unchanged from
 [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)
 `apps/shared/src`, under its MIT license (`LICENSE` here).
 
-- Commit: `2e0157dd930767521e3f9ed1a7f61a7b59a0576d` (2026-12-09)
+- Commit: `0d1146454c1f98757ec420f14ab480c29dc8367e` (2026-12-13)
 - Files: `json-rpc-channel.ts`, `json-rpc-gateway.ts`, `gateway-events.ts`,
   `gateway-liveness-policy.ts`, `user-device.ts`, `websocket-url.ts`,
   `gateway-contract.generated.ts`, `reconnect-backoff.ts`

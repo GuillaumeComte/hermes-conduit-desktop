@@ -9,7 +9,7 @@ import { writeFileAtomic } from './atomicWrite'
 import { join } from 'node:path'
 import { LANGUAGES, pickLanguage, setLanguage, type Language } from '../shared/i18n'
 import { storedGraphicsChoice, type GraphicsChoice } from '../shared/graphics'
-import type { AppIconChoice, HotkeyName, LanguageChoice, LinksOpenIn, PcControlSettings, ThemeChoice } from '../shared/ipc'
+import type { AppIconChoice, HotkeyName, LanguageChoice, LinksOpenIn, PcControlSettings, ThemeChoice, ThisComputerSettings } from '../shared/ipc'
 import { storedHotkey } from '../shared/accelerator'
 
 const path = () => join(app.getPath('userData'), 'settings.json')
@@ -26,6 +26,7 @@ interface StoredSettings {
   hideDock?: unknown
   graphics?: unknown
   pcControl?: unknown
+  thisComputer?: unknown
   linksOpenIn?: unknown
   reopenChats?: unknown
   studio?: unknown
@@ -215,6 +216,29 @@ export function pcControlSettings(): PcControlSettings & { id: string } {
     name: typeof stored.name === 'string' ? stored.name.slice(0, 64) : '',
     bots: Array.isArray(stored.bots) ? stored.bots.filter((b): b is string => typeof b === 'string').slice(0, 64) : [],
     id
+  }
+}
+
+/**
+ * Run on this computer (main/thisComputer.ts): off until turned on, the bots
+ * allowed (each a dashboard's address and a profile, shared/pcControl.ts
+ * pcAllowKey), and this install's device id, made once.
+ */
+export function thisComputerSettings(): ThisComputerSettings & { id: string } {
+  const stored = (read().thisComputer ?? {}) as Record<string, unknown>
+  return {
+    on: stored.on === true,
+    bots: Array.isArray(stored.bots) ? stored.bots.filter((b): b is string => typeof b === 'string' && b.includes('\n')).slice(0, 64) : [],
+    id: typeof stored.id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(stored.id) ? stored.id : ''
+  }
+}
+
+export function chooseThisComputer(change: Partial<ThisComputerSettings> & { id?: string }): boolean {
+  try {
+    writeFileAtomic(path(), JSON.stringify({ ...read(), thisComputer: { ...thisComputerSettings(), ...change } }, null, 2))
+    return true
+  } catch {
+    return false
   }
 }
 
