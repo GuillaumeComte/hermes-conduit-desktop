@@ -3500,7 +3500,8 @@ export class Production extends EventEmitter {
 
   /** Back after a long quiet: what it last said it was doing belongs to work before, not to what comes now. */
   private clearIfStale(a: Agent): void {
-    const seen = a.seen ?? a.lastCall
+    // a state from before seen was kept, closed (lastCall 0): its quiet counts from its join
+    const seen = a.seen ?? (a.lastCall || a.joined)
     if ((a.status || a.steps?.length) && seen && this.now() - seen > STATUS_STALE_MS) {
       a.status = null
       delete a.steps
