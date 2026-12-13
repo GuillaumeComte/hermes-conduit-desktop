@@ -771,7 +771,9 @@ export interface ProductionCard extends ProductionEntry {
  * counts): the Shelf's frame readout, a shelf note's frame and what the agent is told all use it.
  */
 export const clipFrame = (t: number, fps: number, seconds?: number): number => {
-  const f = Math.max(0, Math.floor(t * fps + 1e-6))
+  // a player's time comes rounded (requestVideoFrameCallback's mediaTime to a microsecond: frame 49 at 30 fps reads
+  // 1.633333 s, 48.99999 frames), so a thousandth of a frame short of a frame's start is that frame
+  const f = Math.max(0, Math.floor(t * fps + 1e-3))
   // paused at the very end, a player sits past the last frame: that's still the last frame the person saw
   return seconds && Number.isFinite(seconds) && seconds > 0 ? Math.min(f, lastFrame(seconds, fps)) : f
 }

@@ -76,6 +76,7 @@ export function Cut({
   const [savedNote, setSavedNote] = useState<{ text: string; failed?: boolean } | null>(null)
   // a save dialog is open: a second click doesn't stack another
   const [asking, setAsking] = useState(false)
+  const [saveMenu, setSaveMenu] = useState(false)
   // a full-quality export: how far it is while it runs, then where it went (until the person closes it)
   const ex = v.exporting
   const exportBusy = !!ex && !ex.done && !ex.error
@@ -328,39 +329,62 @@ export function Cut({
         >
           {t('Save pass')}
         </button>
-        <button
-          title={t('Save this Cut as a video file on your computer, as Studio plays it (preview size)')}
-          disabled={!c?.file || asking}
-          onClick={async () => {
-            if (!c?.file || asking) return
-            const name = cuts.find(([id]) => id === pick)?.[1] ?? t('Working Cut')
-            setAsking(true)
-            const r = await host()
-              .act(v.id, { op: 'save-cut', file: c.file, name })
-              .finally(() => setAsking(false))
-            const saved = (r.ok as { saved?: string } | null)?.saved
-            if (r.error) setSavedNote({ text: r.error, failed: true })
-            else if (saved) setSavedNote({ text: t('Saved {file}', { file: saved }) })
-          }}
-        >
-          {t('Save a copy…')}
-        </button>
-        {pick === 'working' || pick === 'approved' ? (
+        {/* one button for both ways out, so the bar still fits a narrow window with the side panel open */}
+        <div className="menu-anchor">
           <button
-            title={t('Make this Cut again at the film’s full size from the original clips, and save it as a video file')}
-            disabled={!c?.file || exportBusy || asking}
-            onClick={async () => {
-              if (asking) return
-              setAsking(true)
-              const r = await host()
-                .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
-                .finally(() => setAsking(false))
-              if (r.error) setSavedNote({ text: r.error, failed: true })
-            }}
+            title={t('Save this Cut as a video file on your computer')}
+            aria-haspopup="menu"
+            aria-expanded={saveMenu}
+            disabled={!c?.file || asking}
+            onClick={() => setSaveMenu(!saveMenu)}
           >
-            {t('Export full quality…')}
+            {t('Save video')}
+            <Ic n="chev" s={12} />
           </button>
-        ) : null}
+          {saveMenu ? (
+            <>
+              <div className="menu-back" onMouseDown={() => setSaveMenu(false)} />
+              <div className="menu" role="menu" style={{ right: 0, top: 34 }}>
+                <button
+                  role="menuitem"
+                  title={t('Save this Cut as a video file on your computer, as Studio plays it (preview size)')}
+                  onClick={async () => {
+                    setSaveMenu(false)
+                    if (!c?.file || asking) return
+                    const name = cuts.find(([id]) => id === pick)?.[1] ?? t('Working Cut')
+                    setAsking(true)
+                    const r = await host()
+                      .act(v.id, { op: 'save-cut', file: c.file, name })
+                      .finally(() => setAsking(false))
+                    const saved = (r.ok as { saved?: string } | null)?.saved
+                    if (r.error) setSavedNote({ text: r.error, failed: true })
+                    else if (saved) setSavedNote({ text: t('Saved {file}', { file: saved }) })
+                  }}
+                >
+                  {t('Save a copy…')}
+                </button>
+                {pick === 'working' || pick === 'approved' ? (
+                  <button
+                    role="menuitem"
+                    title={t('Make this Cut again at the film’s full size from the original clips, and save it as a video file')}
+                    disabled={exportBusy}
+                    onClick={async () => {
+                      setSaveMenu(false)
+                      if (asking) return
+                      setAsking(true)
+                      const r = await host()
+                        .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
+                        .finally(() => setAsking(false))
+                      if (r.error) setSavedNote({ text: r.error, failed: true })
+                    }}
+                  >
+                    {t('Export full quality…')}
+                  </button>
+                ) : null}
+              </div>
+            </>
+          ) : null}
+        </div>
         <div className="seg minor" role="group" aria-label={t('How much to show')}>
           <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => onDetail(false)}>
             {t('Overview')}
