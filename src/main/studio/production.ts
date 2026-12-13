@@ -23,6 +23,7 @@ import {
   STUDIO_RATES,
   cleanMark,
   MAX_MARKS,
+  SEEN_ON_SHELF,
   composes,
   cutRate,
   clipFrame,
@@ -40,6 +41,7 @@ import {
   stripOf,
   type Agent,
   type AgentKind,
+  type AgentDid,
   type AgentStep,
   type AgentView,
   AUTO_PASSES,
@@ -190,6 +192,8 @@ export function glanceOf(folder: string): ProductionGlance | null {
 
 /** An agent counts as working this long after its last call. */
 const WORKING_MS = 8000
+/** An agent quiet this long that calls again starts afresh: the line it set before is cleared. */
+export const STATUS_STALE_MS = 10 * 60_000
 /** The longest line said on a note thread. */
 const MAX_SAID = 2000
 const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache|Inbox)$/
@@ -2774,7 +2778,7 @@ export class Production extends EventEmitter {
           marks.push({ n: marks.some(x => x.n === n) ? Math.max(...marks.map(x => x.n)) + 1 : n, mark: m.mark, ...(m.t !== undefined ? { t: m.t } : {}), frame: pictures.get(key) ?? null })
         }
         Object.assign(ch, {
-          seenIn: 'the shelf',
+          seenIn: SEEN_ON_SHELF,
           track: b.track ?? 'picture',
           asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
           frame: marks[0].frame ?? null,
@@ -2790,7 +2794,7 @@ export class Production extends EventEmitter {
       if (one && typeof one.overlay === 'string') b = { ...b, overlay: one.overlay }
       const at = one ? one.t : moment(b.t)
       Object.assign(ch, {
-        seenIn: 'the shelf',
+        seenIn: SEEN_ON_SHELF,
         track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
         asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
         frame: PICTURE.test(e.file) ? e.file : null,
@@ -3489,6 +3493,12 @@ export class Production extends EventEmitter {
   touch(agentId: string): Agent | undefined {
     const a = this.s.agents[agentId]
     if (a) {
+      // back after a long quiet: what it last said it was doing belongs to work before, not to what comes now
+      if ((a.status || a.steps?.length) && a.lastCall && this.now() - a.lastCall > STATUS_STALE_MS) {
+        a.status = null
+        delete a.steps
+        delete a.since
+      }
       a.lastCall = this.now()
       this.settleLater()
     }
@@ -3686,10 +3696,14 @@ export class Production extends EventEmitter {
     this.push()
   }
 
-  /**
-   * A turn of an agent Studio runs ended with nothing after it: the process is idle, so what it last said it was doing
-   * (and steps it left unfinished) is over, not still underway.
-   */
+  /** What an agent just did that the person would see: the Room shows it, with its time, while the agent is idle. */
+  did(agentId: string, d: Omit<AgentDid, 'at'>): void {
+    const a = this.s.agents[agentId]
+    if (!a) return
+    a.did = { kind: d.kind, ...(d.what?.trim() ? { what: d.what.trim().slice(0, 80) } : {}), at: this.now() }
+    this.push()
+  }
+
   /** A line of the Room's conversation with an agent Studio runs. */
   private chatLine(agentId: string, by: ChatLine['by'], text: string): void {
     const words = text.trim()
@@ -3719,6 +3733,10 @@ export class Production extends EventEmitter {
     return r
   }
 
+  /**
+   * A turn of an agent Studio runs ended with nothing after it: the process is idle, so what it last said it was doing
+   * (and steps it left unfinished) is over, not still underway.
+   */
   turnEnded(key: string): void {
     const a = Object.values(this.s.agents).find(x => x.sessionId === key)
     if (!a || (!a.status && !a.steps?.length)) return

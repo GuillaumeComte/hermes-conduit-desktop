@@ -10,7 +10,7 @@ import { clipFrame, frameTime, type Need, type ShelfItem, type StudioView } from
 
 let root: Root
 let element: HTMLElement
-type ShelfProps = { v: StudioView; focus: { seq: number; id: string; t?: number; note?: string } | null; onStage: (scene: string) => void }
+type ShelfProps = { v: StudioView; focus: { seq: number; id: string; t?: number; note?: string } | null; drafts: { current: Map<string, unknown> }; onStage: (scene: string) => void }
 let Shelf: (p: ShelfProps) => null
 const SHELF = '../src/renderer/src/studio/Shelf'
 const act$ = vi.fn(async (_id: string, _a: Record<string, unknown>) => ({}))
@@ -18,6 +18,7 @@ const act$ = vi.fn(async (_id: string, _a: Record<string, unknown>) => ({}))
 beforeEach(async () => {
   ;(window as unknown as { studio: unknown }).studio = { act: act$ }
   act$.mockClear()
+  drafts = { current: new Map() }
   element = document.createElement('div')
   document.body.append(element)
   root = createRoot(element)
@@ -64,7 +65,9 @@ const shelf = [
   item({ id: 'card', slot: 'Card', version: 1, saidApproved: true, created: 10 }),
   item({ id: 'old', slot: 'Old', version: 1, declined: true, created: 0 })
 ]
-const draw = (v: StudioView, focus: ShelfProps['focus'] = null) => act(() => root.render(createElement(Shelf, { v, focus, onStage: () => undefined })))
+// the production's drafts, kept across places: a test draws the Shelf again with the same map
+let drafts = { current: new Map<string, unknown>() }
+const draw = (v: StudioView, focus: ShelfProps['focus'] = null) => act(() => root.render(createElement(Shelf, { v, focus, drafts, onStage: () => undefined })))
 const button = (name: string, scope: ParentNode = element): HTMLButtonElement => {
   const b = [...scope.querySelectorAll<HTMLButtonElement>('button')].find(x => x.textContent?.trim().startsWith(name))
   if (!b) throw new Error(`no ${name} button`)
@@ -344,7 +347,7 @@ describe('the Shelf, drawn', () => {
     expect(numbers()).toEqual([1, 3, 99, 2, 4])
   })
 
-  it('keeps a note not sent yet, its marks and words, while the person looks at another version and comes back', () => {
+  it('keeps a note not sent yet, its marks and words, while the person looks at another version or place and comes back', () => {
     draw(view([item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })]))
     const card = (slot: string) => [...element.querySelectorAll<HTMLButtonElement>('.shelf-card')].find(b => b.textContent?.includes(slot))!
     act(() => card('Hero').click())
@@ -370,6 +373,48 @@ describe('the Shelf, drawn', () => {
     ready()
     expect([...element.querySelectorAll('.review .ask .mark-list .mark-num')].map(x => x.textContent)).toEqual(['1', '2'])
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.value).toBe('1 warmer, 2 gone')
+    // to another place (the Shelf goes) and back: still there
+    const v = view([item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })])
+    act(() => root.render(createElement('div')))
+    draw(v)
+    act(() => card('Hero').click())
+    ready()
+    expect([...element.querySelectorAll('.review .ask .mark-list .mark-num')].map(x => x.textContent)).toEqual(['1', '2'])
+    expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.value).toBe('1 warmer, 2 gone')
+  })
+
+  it('never brings back a note already sent when another version was picked while it went', async () => {
+    const files = [item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })]
+    draw(view(files))
+    const card = (slot: string) => [...element.querySelectorAll<HTMLButtonElement>('.shelf-card')].find(b => b.textContent?.includes(slot))!
+    act(() => card('Hero').click())
+    act(() => button('Ask for changes').click())
+    act(() => {
+      const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'warmer')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    let landed: (r: Record<string, unknown>) => void = () => undefined
+    act$.mockImplementationOnce(() => new Promise(r => (landed = r)))
+    act(() => button('Send to').click())
+    // another version while it goes, then the send lands
+    act(() => card('Sky').click())
+    await act(async () => landed({ ok: { ok: true } }))
+    act(() => card('Hero').click())
+    expect(element.querySelector('.review .ask')).toBeNull()
+    // one that fails stays a draft
+    act(() => button('Ask for changes').click())
+    act(() => {
+      const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'cooler')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act$.mockImplementationOnce(() => new Promise(r => (landed = r)))
+    act(() => button('Send to').click())
+    act(() => card('Sky').click())
+    await act(async () => landed({ error: 'Nahida is gone' }))
+    act(() => card('Hero').click())
+    expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')?.value).toBe('cooler')
   })
 
   it('opens a sent note on its clip at its moment with its marks drawn, and lets the player work under them', () => {

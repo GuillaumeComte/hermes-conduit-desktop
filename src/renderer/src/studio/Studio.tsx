@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, onWork, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
 import { host } from './api'
@@ -12,10 +12,10 @@ import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
-import { Side } from './Side'
+import { didLine, Side } from './Side'
 import { AgentFace, LooksContext, useLooks } from './looks'
 import { Stage, type StageFocus } from './Stage'
-import { Shelf, shelfJump, type ShelfFocus } from './Shelf'
+import { Shelf, shelfJump, type ShelfDraft, type ShelfFocus } from './Shelf'
 import type { Here } from './Film'
 
 const LAST = 'conduit.studio.last'
@@ -235,6 +235,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [missing, setMissing] = useState(false)
   const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
   const [shelfFocus, setShelfFocus] = useState<ShelfFocus | null>(null)
+  // notes on shelf versions not sent yet: kept while the person goes to another place and back
+  const shelfDrafts = useRef(new Map<string, ShelfDraft>())
   // a mark in the Room opens its clip on the shelf at the moment it was drawn, with that note's marks drawn there
   const openShelf = (id: string, t?: number, note?: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id, ...(t !== undefined ? { t } : {}), ...(note ? { note } : {}) }))
   // files made elsewhere, dropped anywhere or pasted: on the shelf as the person's, shown there
@@ -366,7 +368,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <AgentFace key={a.id} name={a.name} look={lookOf(a.id)} className={shownState(a)} title={`${a.name}${a.status ? ' · ' + a.status : ''}`} />
+              <AgentFace key={a.id} name={a.name} look={lookOf(a.id)} className={shownState(a)} title={`${a.name}${a.status && onWork(a) ? ' · ' + a.status : a.did ? ' · ' + didLine(a.did) : ''}`} />
             ))
           ) : (
             <span className="none">{t('Bring in an agent')}</span>
@@ -450,6 +452,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <Shelf
             v={v}
             focus={shelfFocus}
+            drafts={shelfDrafts}
             onStage={scene => {
               setTab('stage')
               setStageFocus({ seq: Date.now(), scene, t: 0, live: false })
