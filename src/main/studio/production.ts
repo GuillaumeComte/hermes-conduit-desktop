@@ -2567,12 +2567,12 @@ export class Production extends EventEmitter {
         ? `Conduit Studio: ${this.person} answered on ${n.id} in "${this.s.title}": "${answer.slice(0, 200)}". Call ${notes} to read the whole thread with its frame, then answer with ${reply} or make the change and close it with ${ack}.${this.stillOpen(a.id, ns)}`
         : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch ?? n.id}): ${ns
             .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${roomTalk(a) ? `Ask or answer about a note on its thread with ${reply}; anything about the whole film, just say here: ${this.person} reads this ${a.chat ? 'chat' : 'conversation'} in Studio.` : `${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.`}${this.stillOpen(a.id, ns)}`
+            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${roomTalk(a) ? `Ask or answer about a note on its thread with ${reply}, and don't repeat it here (${ack} already shows what you did); anything about the whole film, just say here: ${this.person} reads this ${a.chat ? 'chat' : 'conversation'} in Studio.` : `${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.`}${this.stillOpen(a.id, ns)}`
     if (caps.live) {
       // the Room's conversation with an agent Studio runs shows what Studio sent it, in a line: each answer, a batch once (not again on a re-poke),
       // before the poke: Claude's poke resolves on its first words, which belong under this line
       const shown = roomTalk(a) === 'stream' && (answer !== undefined || ns.some(x => !x.pokes))
-      if (shown) this.chatLine(a.id, 'studio', answer !== undefined ? `${cap(this.person)} answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
+      if (shown) this.chatLine(a.id, 'studio', answer !== undefined ? `You answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)

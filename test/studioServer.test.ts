@@ -108,6 +108,7 @@ describe('changes are collected and sent together', () => {
     await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
     // the poke tells it to talk in this conversation, not with reply
     expect(pokes.at(-1)!.text).toContain('just say here: Eric reads this conversation in Studio')
+    expect(pokes.at(-1)!.text).toContain("don't repeat it here (studio_ack already shows what you did)")
     const lines = p.view('', null).chats?.[a.id] ?? []
     expect(lines.map(l => [l.by, l.text])).toEqual([
       ['you', 'Make the opening quieter'],
@@ -142,7 +143,7 @@ describe('changes are collected and sent together', () => {
     // an answer on a note it already has shows in the conversation too
     const asked = p.view('', null).notes[0].id
     await p.answerNote(asked, 'Brighter on the face only')
-    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)?.text).toBe(`Eric answered on ${asked}`)
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)?.text).toBe(`You answered on ${asked}`)
     // forgetting the agent forgets its conversation: the same session joining again starts a new one
     p.forget(a.id)
     const again = p.join({ kind: 'claude-code', sessionId: 'studio-claude-abc123', name: 'Claude' })
