@@ -8,9 +8,9 @@
  * folder and nothing is uploaded anywhere.
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, join, resolve } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
 import { NEED_FILE, filmChatTitle, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
@@ -18,7 +18,8 @@ import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { HermesRelay, reachWith, type HermesLink } from './hermes'
 import { toolVersion, type Tools } from './media'
-import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandAnswer, type CommandTrust } from './production'
+import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
+import { fileTrust } from './trust'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { ClaudeHost, savedClaude } from './claude'
 import { FilmChats } from './filmChat'
@@ -62,28 +63,7 @@ const trustFile = () => join(dataDir(), 'commands.json')
  * The person's answers to render commands, by production folder: in Conduit's own data folder, so a production
  * folder that arrives from someone else can't carry its own permission to run a command.
  */
-const commandTrust: CommandTrust = {
-  get(folder, key) {
-    try {
-      const all = JSON.parse(readFileSync(trustFile(), 'utf8')) as Record<string, Record<string, CommandAnswer>>
-      return all[resolve(folder)]?.[key]
-    } catch {
-      return undefined
-    }
-  },
-  set(folder, key, answer) {
-    let all: Record<string, Record<string, CommandAnswer>> = {}
-    try {
-      all = JSON.parse(readFileSync(trustFile(), 'utf8'))
-    } catch {
-      // first answer
-    }
-    ;(all[resolve(folder)] ||= {})[key] = answer
-    mkdirSync(dataDir(), { recursive: true })
-    writeFileSync(trustFile() + '.tmp', JSON.stringify(all, null, 1))
-    renameSync(trustFile() + '.tmp', trustFile())
-  }
-}
+const commandTrust: CommandTrust = fileTrust(trustFile)
 export const endpointFile = () => join(dataDir(), 'endpoint.json')
 /**
  * The same address in the home folder: a packaged app (Claude desktop on Windows) gives what it starts a

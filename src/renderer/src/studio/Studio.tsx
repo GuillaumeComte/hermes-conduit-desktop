@@ -263,6 +263,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   }
   const [stageFocus, setStageFocus] = useState<StageFocus | null>(null)
   const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
+  /** Why an answer to a render command's ask didn't take (its answers file couldn't be written), for the person. */
+  const [askFailed, setAskFailed] = useState<string | null>(null)
   // the Working Cut the Stage or the Cut shows (one a newer cut may wait behind): what Approve cut approves
   const [shownCut, setShownCut] = useState<CutState | undefined>(undefined)
   const [here, setHere] = useState<Here | null>(null)
@@ -283,6 +285,12 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   }, [id])
 
   const live = v?.agents.filter(a => a.state !== 'gone') ?? []
+  /** Answers a render command's ask, and says so when the answer couldn't be kept (its file couldn't be written). */
+  const answerCommand = (key: string, allow: boolean) => {
+    void host()
+      .act(id, { op: 'command', key, allow })
+      .then(r => setAskFailed(r.error ?? null))
+  }
   // until the person picks, changes go to an agent Studio can wake (a bot, Claude Code, a Codex it started), not a chat that only checks when told
   const [picked, setPicked] = useState(false)
   const reachable = live.find(a => a.live) ?? live[0]
@@ -389,6 +397,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </button>
       </header>
       {v.problem ? <div className="problem">{v.problem}</div> : null}
+      {askFailed ? <div className="problem">{askFailed}</div> : null}
       {v.commands
         .filter(c => c.allowed === null)
         .map(c => (
@@ -397,8 +406,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
               {t('{scenes} renders with a command on this computer. Run it?', { scenes: c.scenes.join(', ') })}
               <code>{c.line}</code>
             </div>
-            <button onClick={() => void host().act(v.id, { op: 'command', key: c.key, allow: true })}>{t('Run it')}</button>
-            <button className="ghost" onClick={() => void host().act(v.id, { op: 'command', key: c.key, allow: false })}>
+            <button onClick={() => answerCommand(c.key, true)}>{t('Run it')}</button>
+            <button className="ghost" onClick={() => answerCommand(c.key, false)}>
               {t('Don’t run')}
             </button>
           </div>
@@ -411,7 +420,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
               {t('{scenes} isn’t rendering: you said not to run its command.', { scenes: c.scenes.join(', ') })}
               <code>{c.line}</code>
             </div>
-            <button className="ghost" onClick={() => void host().act(v.id, { op: 'command', key: c.key, allow: true })}>
+            <button className="ghost" onClick={() => answerCommand(c.key, true)}>
               {t('Run it after all')}
             </button>
           </div>
