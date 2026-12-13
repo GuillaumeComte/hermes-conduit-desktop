@@ -190,7 +190,9 @@ export const STUDIO_TOOLS = [
         title: { type: 'string' },
         slot: { type: 'string', description: 'what it is for, e.g. "Closing card background"; versions share a slot' },
         note: { type: 'string' },
-        approved_in_chat: { type: 'boolean', description: 'true only when the person told you in your chat that they approve this exact file; Studio shows it as approved in chat until they confirm it there' }
+        approved_in_chat: { type: 'boolean', description: 'true only when the person told you in your chat that they approve this exact file; Studio shows it as approved in chat until they confirm it there' },
+        prompt: { type: 'string', description: 'the prompt you made it from, at most 4000 characters; the person sees it beside the version and in the shot list' },
+        tool: { type: 'string', description: 'the generator that prompt was for, e.g. Midjourney or Kling' }
       },
       required: ['path', 'title']
     }
@@ -198,7 +200,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_need',
     description:
-      "Ask the person for an asset you can't make yourself (a still, a shot, a sound) that they will make elsewhere: give the slot it fills and the prompt you would give a generator. Studio shows it on the shelf as needed, with the prompt to copy; the file they drop on it becomes that slot's version, approved, and you're told at once (and in studio_notes, needs_answered). Asking again for the same slot updates the ask.",
+      "Ask the person for an asset you can't make yourself (a still, a shot, a sound) that they will make elsewhere: give the slot it fills and the prompt you would give a generator. Studio shows it on the shelf as needed and, with beat, on that shot in the Plan's shot list and under For you to generate, with the prompt to copy; the person may rewrite the prompt before making it. The file they drop on it becomes that slot's version, approved, and you're told at once, with the prompt it was made from when they changed it (and in studio_notes, needs_answered). Asking again for the same slot updates the ask and keeps the prompt it replaces.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -207,7 +209,9 @@ export const STUDIO_TOOLS = [
         kind: { type: 'string', enum: ['image', 'video', 'audio'] },
         shape: { type: 'string', description: 'its shape or size, e.g. 16:9 or 1920x1080' },
         seconds: { type: 'number', description: 'for a clip or a sound, how long' },
-        note: { type: 'string', description: 'anything else they should know, in a line' }
+        note: { type: 'string', description: 'anything else they should know, in a line' },
+        beat: { type: 'string', description: "the shot it is for: a beat's id on the Board (left out when asking again, it stays)" },
+        tool: { type: 'string', description: 'the generator the prompt is written for, e.g. Midjourney or Kling' }
       },
       required: ['slot', 'prompt']
     }
@@ -357,7 +361,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_board',
     description:
-      "Read the Board, or lay it out: the idea (the film in a sentence or two: what happens, its look, its length; the Board shows it first) and the film's beats in order, each { id, title, what (what happens, or the line said), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }, at most 200 beats, each id and scene at most 64 characters, title 120, what 2000, refs 12. Useful, never required: lay it out when the person wants to plan before making, and keep each beat's scene in step as you build.",
+      "Read the Board, or lay it out: the idea (the film in a sentence or two: what happens, its look, its length; the Board shows it first) and the film's beats in order, which the person sees as the Plan's shot list: each { id, title, what (what happens, or the line said), camera (how it's shot: framing, lens, move), seconds (how long it should run), refs (shelf slots it follows: a reference, a product photo, a style frame), scene (the plan's scene that makes it, once there is one) }, at most 200 beats, each id and scene at most 64 characters, title and camera 120, what 2000, refs 12. Useful, never required: lay it out when the person wants to plan before making, keep each beat's scene in step as you build, and name a beat in studio_need so its prompts show on that shot.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -365,7 +369,7 @@ export const STUDIO_TOOLS = [
         beats: {
           type: 'array',
           description: 'the whole Board, in order; it replaces the one there (left out, the beats stay)',
-          items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, what: { type: 'string' }, refs: { type: 'array', items: { type: 'string' } }, scene: { type: 'string' } }, required: ['id', 'title'] }
+          items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, what: { type: 'string' }, camera: { type: 'string' }, seconds: { type: 'number' }, refs: { type: 'array', items: { type: 'string' } }, scene: { type: 'string' } }, required: ['id', 'title'] }
         }
       }
     }
@@ -742,7 +746,7 @@ export class StudioServer {
         const f = resolve(cwd, str('path') ?? '')
         if (!existsSync(f) || !statSync(f).isFile()) throw new Error(`no such file: ${f}`)
         const by = p.touch(agent)?.name ?? 'an agent'
-        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true })
+        const e = p.publish(by, f, { title: str('title') || basename(f), slot: str('slot'), note: str('note'), agent, saidApproved: a.approved_in_chat === true, prompt: str('prompt'), tool: str('tool') })
         return { id: e.id, slot: e.slot, title: e.title, version: e.version, unchanged: e.unchanged ?? false, approved: e.approved }
       }
       case 'studio_need': {
@@ -755,8 +759,8 @@ export class StudioServer {
         return {
           assets: p
             .shelfView()
-            .filter(e => !q || `${e.title} ${e.slot} ${e.note} ${e.by}`.toLowerCase().includes(q))
-            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined, ...(e.fps ? { fps: e.fps } : {}) }))
+            .filter(e => !q || `${e.title} ${e.slot} ${e.note} ${e.by} ${e.prompt ?? ''}`.toLowerCase().includes(q))
+            .map(e => ({ title: e.title, slot: e.slot, version: e.version, approved: e.approved, by: e.by, kind: e.kind, note: e.note || undefined, ...(e.prompt ? { prompt: e.prompt } : {}), ...(e.tool ? { tool: e.tool } : {}), ...(e.fps ? { fps: e.fps } : {}) }))
         }
       }
       case 'studio_fetch': {

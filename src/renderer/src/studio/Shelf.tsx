@@ -11,7 +11,7 @@ import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
 import { markPng, marksPng, pinOf, Shape } from './Held'
 import { Thread } from './Side'
-import { addOwnFiles, dropTarget } from './own'
+import { NeedCard, PromptBox } from './prompts'
 import { FrameBar, goToFrame, stepKey } from './FrameBar'
 
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -169,51 +169,6 @@ function NeedList({ v, needs }: { v: StudioView; needs: Need[] }) {
       {needs.map(n => (
         <NeedCard key={n.id} v={v} n={n} />
       ))}
-    </div>
-  )
-}
-
-function NeedCard({ v, n }: { v: StudioView; n: Need }) {
-  const [over, setOver] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const copiedFor = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(copiedFor.current), [])
-  const [error, setError] = useState('')
-  const by = v.agents.find(a => a.id === n.by)?.name ?? t('An agent')
-  const give = (files: File[]) => void addOwnFiles(v.id, files, n.id).then(r => setError(r.error ?? ''), (e: Error) => setError(e.message))
-  const kindWord = n.kind === 'video' ? t('A clip') : n.kind === 'audio' ? t('A sound') : t('A still')
-  return (
-    <div role="listitem" className={'need card' + (over ? ' over' : '')} {...dropTarget(give, setOver)}>
-      <div className="need-top">
-        <Ic n={n.kind === 'audio' ? 'wave' : n.kind === 'video' ? 'film' : 'shelf'} s={16} />
-        <b className="grow">{n.slot}</b>
-        <span className="chip st-new">{t('Needed')}</span>
-      </div>
-      <div className="dim small">{[kindWord, n.shape, n.seconds ? t('{s} s', { s: n.seconds }) : '', t('for {name}', { name: by })].filter(Boolean).join(' · ')}</div>
-      <p className="need-prompt">{n.prompt}</p>
-      {n.note ? <div className="dim small">{n.note}</div> : null}
-      {error ? <div className="stale small">{error}</div> : null}
-      <div className="row">
-        <button
-          className="ghost"
-          onClick={() =>
-            void navigator.clipboard.writeText(n.prompt).then(
-              () => (setCopied(true), clearTimeout(copiedFor.current), (copiedFor.current = setTimeout(() => setCopied(false), 1500))),
-              () => {}
-            )
-          }
-        >
-          {copied ? t('Copied') : t('Copy prompt')}
-        </button>
-        <button className="ghost" onClick={() => void host().act(v.id, { op: 'drop-need', id: n.id })}>
-          {t('Not needed')}
-        </button>
-        <span className="grow" />
-        <button className="on" onClick={() => void host().act(v.id, { op: 'add-own', need: n.id }).then(r => setError(r.error ?? ''))}>
-          {t('Add the file…')}
-        </button>
-      </div>
-      <div className="dim small need-drop">{t('Or drop it here.')}</div>
     </div>
   )
 }
@@ -595,6 +550,7 @@ function Review({
           ))}
         </div>
       ) : null}
+      {e.prompt ? <PromptBox prompt={e.prompt} tool={e.tool} label={e.mine ? t('Made from the prompt asked for') : undefined} /> : null}
       {used.length ? (
         <div className="used dim small">
           {t('Used in the film:')}

@@ -552,6 +552,49 @@ describe('the person adds what they made elsewhere', () => {
     expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'End card', answer: 'not needed' }])
   })
 
+  it('plans shots with camera and length, ties prompts to a shot, and keeps the prompts the person rewrote', async () => {
+    const folder = tmp()
+    const { p } = production(folder)
+    const nahida = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida' })
+    p.setBoardFrom([{ id: 'carriage', title: 'Inside the carriage', camera: 'Wide, slow push in', seconds: 2.4 }], 'Nahida')
+    expect(p.board()).toEqual([{ id: 'carriage', title: 'Inside the carriage', camera: 'Wide, slow push in', seconds: 2.4, by: 'Nahida' }])
+    // too long, or a length that isn't one, is refused saying which
+    expect(() => p.setBoardFrom([{ id: 'a', title: 'A', camera: 'c'.repeat(121) }], 'Nahida')).toThrow(/camera at most 120/)
+    expect(() => p.setBoardFrom([{ id: 'a', title: 'A', seconds: 0 }], 'Nahida')).toThrow(/seconds is how long it runs/)
+    expect(() => p.setBoardFrom([{ id: 'a', title: 'A', seconds: '2' }], 'Nahida')).toThrow(/seconds/)
+    // a prompt names its shot, which must be on the Board
+    expect(() => p.need(nahida.id, { slot: 'Carriage still', prompt: 'x', beat: 'nope' })).toThrow(/no shot called nope/)
+    const n = p.need(nahida.id, { slot: 'Carriage still', prompt: 'Empty train carriage at dusk, city sliding past', beat: 'carriage', tool: 'Midjourney' })
+    expect(n).toMatchObject({ beat: 'carriage', tool: 'Midjourney' })
+    // asking again with another prompt keeps the one it replaces; left out, the shot stays
+    const again = p.need(nahida.id, { slot: 'Carriage still', prompt: 'Empty train carriage at dusk, warm light' })
+    expect(again).toMatchObject({ id: n.id, beat: 'carriage', prompt: 'Empty train carriage at dusk, warm light', earlier: [expect.objectContaining({ prompt: 'Empty train carriage at dusk, city sliding past', by: nahida.id })] })
+    expect(again.tool).toBeUndefined()
+    // the person rewrites it before making it: kept too, and theirs now
+    expect(() => p.editNeed(n.id, '  ')).toThrow(/Write the prompt/)
+    expect(() => p.editNeed(n.id, 'p'.repeat(4001))).toThrow(/at most 4000/)
+    p.editNeed(n.id, 'Empty train carriage at dusk, warm light, 35mm grain')
+    expect(p.view('', null).needs[0]).toMatchObject({ prompt: 'Empty train carriage at dusk, warm light, 35mm grain', promptBy: 'you' })
+    expect(p.view('', null).needs[0].earlier?.map(x => x.by)).toEqual([nahida.id, nahida.id])
+    expect(p.view('', null).log.map(x => x.m)).toContain('You changed the prompt for Carriage still')
+    // the file they give carries the prompt it was made from, and the agent hears it was the person's
+    const out = tmp()
+    writeFileSync(join(out, 'carriage.png'), 'png')
+    const e = await p.addOwn(join(out, 'carriage.png'), { need: n.id })
+    expect(e.prompt).toBe('Empty train carriage at dusk, warm light, 35mm grain')
+    expect(p.view('', null).changes.find(c => c.asset?.id === e.id)?.text).toBe('Here is Carriage still, the one you needed, made from the prompt as Eric changed it: “Empty train carriage at dusk, warm light, 35mm grain”. Use it.')
+    expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'Carriage still', answer: 'Eric gave it: shelf version 1, approved, made from the prompt as Eric changed it: “Empty train carriage at dusk, warm light, 35mm grain”' }])
+    expect(() => p.editNeed(n.id, 'later')).toThrow(/no longer needed/)
+    // an agent's own version keeps the prompt it was made from
+    writeFileSync(join(out, 'sky.png'), 'sky')
+    expect(p.publish('Nahida', join(out, 'sky.png'), { title: 'Sky', prompt: 'A dusk sky', tool: 'Flux' })).toMatchObject({ prompt: 'A dusk sky', tool: 'Flux' })
+    expect(() => p.publish('Nahida', join(out, 'sky.png'), { title: 'Sky 2', prompt: 'p'.repeat(4001) })).toThrow(/prompt is at most 4000/)
+    // the same file again with a prompt it didn't have keeps the prompt on that version
+    writeFileSync(join(out, 'moon.png'), 'moon')
+    p.publish('Nahida', join(out, 'moon.png'), { title: 'Moon' })
+    expect(p.publish('Nahida', join(out, 'moon.png'), { title: 'Moon', prompt: 'A pale moon', tool: 'Flux' })).toMatchObject({ unchanged: true, prompt: 'A pale moon', tool: 'Flux' })
+  })
+
   it('adds what lands in the Inbox folder once it stops changing, and moves it to Added', async () => {
     const folder = tmp()
     const { p } = production(folder)
