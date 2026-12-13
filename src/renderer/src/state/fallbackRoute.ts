@@ -17,17 +17,27 @@ export function isFallbackStatus(payload: unknown): boolean {
   return named(record(payload).kind)?.toLowerCase() === 'fallback'
 }
 
-/** The model and provider the session runs on now; null when Hermes names neither. */
+/**
+ * The model and provider the session runs on now; null when Hermes names neither. A route half
+ * named by `session.info` (a provider, no model) is completed from `session.usage`, so the chip
+ * never pairs the fallback's provider with the main model, or the reverse.
+ */
 export async function readFallbackRoute(rpc: Rpc, sessionId: string): Promise<{ model?: string; provider?: string } | null> {
   if (!sessionId) return null
   const info = await rpc<unknown>('session.info', { session_id: sessionId }).then(record, () => null)
+  let model: string | undefined
+  let provider: string | undefined
   if (info) {
     const row = Object.keys(record(info.info)).length ? record(info.info) : info
-    const model = named(row.model) ?? named(record(row.usage).model)
-    const provider = named(row.provider)
-    if (model || provider) return { ...(model ? { model } : {}), ...(provider ? { provider } : {}) }
+    model = named(row.model) ?? named(record(row.usage).model)
+    provider = named(row.provider)
   }
-  const usage = await rpc<unknown>('session.usage', { session_id: sessionId }).then(record, () => ({}) as Record<string, unknown>)
-  const model = named(record(usage.usage).model) ?? named(usage.model)
-  return model ? { model } : null
+  if (!model) {
+    const usage = await rpc<unknown>('session.usage', { session_id: sessionId }).then(record, () => ({}) as Record<string, unknown>)
+    model = named(record(usage.usage).model) ?? named(usage.model)
+    if (model && !provider) provider = named(record(usage.usage).provider) ?? named(usage.provider)
+  }
+  // A provider alone would leave the main model beside the fallback's provider.
+  if (!model) return null
+  return { model, ...(provider ? { provider } : {}) }
 }

@@ -883,11 +883,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
         // Hermes moved the turn to its fallback model: the chip shows the model now answering (hermes-conduit 4432).
         if (event.type === 'status.update' && isFallbackStatus(event.payload)) {
           const sid = event.session_id
-          void readFallbackRoute(gateway.rpc.bind(gateway), sid)
-            .then(route => {
-              if (route && liveId.current === sid) setChat(c => ({ ...c, ...route }))
-            })
-            .catch(() => undefined)
+          // A pick (or Hermes' own info) that lands while this read is out is newer: it stands.
+          const asked = { model: chatRef.current.model, provider: chatRef.current.provider }
+          void readFallbackRoute(gateway.rpc, sid).then(route => {
+            if (!route || liveId.current !== sid) return
+            const now = chatRef.current
+            if (now.model !== asked.model || now.provider !== asked.provider) return
+            setChat(c => ({ ...c, ...route }))
+          })
         }
         // The agent writing again means its compression, if any, is over (a `compacting` with no `compacted` after it).
         if (event.type === 'message.start' || event.type === 'message.delta' || event.type === 'tool.start') hermesCompressed(notesKey.current)
