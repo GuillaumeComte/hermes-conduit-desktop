@@ -404,6 +404,9 @@ function Review({
     if (busy) return
     if (asking === 'changes' && !text.trim()) return setError(t('Write what should change'))
     setBusy(true)
+    // the draft goes as it is sent: a version picked meanwhile (this one closes) never brings back a note already sent
+    const kept = { asking, text, marks, seq: markSeq.current }
+    onDraft(null)
     const r =
       asking === 'decline'
         ? await host().act(v.id, { op: 'decline-asset', id: e.id, why: text })
@@ -433,7 +436,8 @@ function Review({
                   : {})
           })
     setBusy(false)
-    if (r.error) return setError(r.error)
+    // not sent: it stays a draft (whether or not this version is still open)
+    if (r.error) return (onDraft(kept), setError(r.error))
     setAsking(null)
     setText('')
     clearMarks()

@@ -383,6 +383,40 @@ describe('the Shelf, drawn', () => {
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.value).toBe('1 warmer, 2 gone')
   })
 
+  it('never brings back a note already sent when another version was picked while it went', async () => {
+    const files = [item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })]
+    draw(view(files))
+    const card = (slot: string) => [...element.querySelectorAll<HTMLButtonElement>('.shelf-card')].find(b => b.textContent?.includes(slot))!
+    act(() => card('Hero').click())
+    act(() => button('Ask for changes').click())
+    act(() => {
+      const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'warmer')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    let landed: (r: Record<string, unknown>) => void = () => undefined
+    act$.mockImplementationOnce(() => new Promise(r => (landed = r)))
+    act(() => button('Send to').click())
+    // another version while it goes, then the send lands
+    act(() => card('Sky').click())
+    await act(async () => landed({ ok: { ok: true } }))
+    act(() => card('Hero').click())
+    expect(element.querySelector('.review .ask')).toBeNull()
+    // one that fails stays a draft
+    act(() => button('Ask for changes').click())
+    act(() => {
+      const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'cooler')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act$.mockImplementationOnce(() => new Promise(r => (landed = r)))
+    act(() => button('Send to').click())
+    act(() => card('Sky').click())
+    await act(async () => landed({ error: 'Nahida is gone' }))
+    act(() => card('Hero').click())
+    expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')?.value).toBe('cooler')
+  })
+
   it('opens a sent note on its clip at its moment with its marks drawn, and lets the player work under them', () => {
     const point = (x: number) => ({ tool: 'point', pts: [[x, 40]], w: 320, h: 180 })
     const v = {
