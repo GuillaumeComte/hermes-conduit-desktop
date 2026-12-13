@@ -87,7 +87,7 @@ describe('the Studio window, drawn', () => {
     expect((element.querySelector('.feed .said .face') as HTMLElement).style.getPropertyValue('--face')).toBe('#111111')
     // a publisher still here with no look (a Claude Code agent) keeps its letter face, not a same-named bot’s picture
     const { letterColor } = (await import(/* @vite-ignore */ LOOKS)) as { letterColor: (n: string) => string }
-    const lookless = { ...v, agents: [agent('hermes-a'), { ...agent('claude-x'), kind: 'claude' }], shelf: [{ ...(v.shelf[0] as object), agent: 'claude-x' }] } as unknown as StudioView
+    const lookless = { ...v, agents: [agent('hermes-a'), { ...agent('claude-x'), kind: 'claude-code' }], shelf: [{ ...(v.shelf[0] as object), agent: 'claude-x' }] } as unknown as StudioView
     act(() => root.render(createElement(LooksContext.Provider, { value: looks }, createElement(Side, { v: lookless, to: undefined, onTo: noop, onJump: noop, onAgents: noop }))))
     expect((element.querySelector('.feed .said .face') as HTMLElement).style.getPropertyValue('--face')).toBe(letterColor('Hermes'))
   })
