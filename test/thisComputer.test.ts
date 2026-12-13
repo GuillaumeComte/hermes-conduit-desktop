@@ -129,6 +129,22 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     expect(await exec({ exec_id: 'e2' })).toMatchObject({ ok: false, message: 'The grant has expired.' })
   })
 
+  it('answers a re-delivered exec with the first run, never running it twice', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const grant = granted.ok ? granted.result.grant! : ''
+    const exec = (extra: object = {}) => h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'echo hi >> log', ...extra } as never)
+    const first = exec()
+    const replayWhileRunning = exec()
+    expect((await exec({ session_id: 's2' })).ok).toBe(false)
+    h.finish[0]!(0)
+    const ok = { ok: true, result: { output: 'ok', exit_code: 0, truncated: false } }
+    expect(await first).toEqual(ok)
+    expect(await replayWhileRunning).toEqual(ok)
+    expect(await exec()).toEqual(ok)
+    expect(h.runs).toHaveLength(1)
+  })
+
   it('stops a chat’s command only for that chat, and Stop or an untick ends everything a bot runs', async () => {
     const settings = on('atlas')
     const h = harness(settings, ['chat'])

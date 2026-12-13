@@ -70,6 +70,12 @@ interface Running {
   exec: RunningDeviceExec
 }
 
+type ExecResult = { output: string; exit_code: number; truncated: boolean }
+
+/** Results kept for a re-delivered exec (Hermes replays unanswered requests after a reconnect). */
+const FINISHED_KEEP = 32
+const FINISHED_TTL_MS = 15 * 60_000
+
 export interface AuthorityDeps {
   deviceId: () => string
   settings: () => ThisComputerSettings
@@ -98,6 +104,7 @@ const NO_OWNER = 'This Hermes doesn’t say which bot is asking. Update Hermes t
 export class DeviceAuthority {
   private grants = new Map<string, Grant>()
   private running = new Map<string, Running>()
+  private finished = new Map<string, { agent: string; sessionId: string; result: ExecResult; at: number }>()
   /** One ask per bot and chat at a time; another action waits for its answer. */
   private asking = new Map<string, Promise<unknown>>()
   /** Asks on screen, by the request that asked, so Hermes' cancel takes the card away. */
@@ -213,7 +220,7 @@ export class DeviceAuthority {
     return entry.agent === agent && entry.sessionId === sessionId ? null : 'The grant belongs to another chat.'
   }
 
-  async exec(host: string, params: DeviceExecRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<{ output: string; exit_code: number; truncated: boolean }>> {
+  async exec(host: string, params: DeviceExecRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<ExecResult>> {
     const who = this.agent(host, params)
     if ('refused' in who) return who.refused
     const sessionId = str(params.session_id)
@@ -222,7 +229,15 @@ export class DeviceAuthority {
     const execId = str(params.exec_id)
     // Hermes names each exec; a live id used again would leave the first out of reach of cancel and Stop.
     if (!execId) return refuse('The command has no exec id.')
-    if (this.running.has(execId)) return refuse('A command with this exec id is already running.')
+    // A request Hermes re-delivers after a reconnect (its answer was lost with the socket) gets the
+    // first run's outcome: running a command twice could append, commit or install twice.
+    const live = this.running.get(execId)
+    if (live) {
+      if (live.agent !== who.key || live.sessionId !== sessionId) return refuse('A command with this exec id is already running.')
+      return { ok: true, result: await live.exec.done }
+    }
+    const done = this.finished.get(execId)
+    if (done && done.at + FINISHED_TTL_MS > this.now() && done.agent === who.key && done.sessionId === sessionId) return { ok: true, result: done.result }
     const shell = this.deps.shell()
     const host_ = this.deps.execHost()
     if (!shell) return { ok: false, code: DEVICE_CANNOT_RUN, message: host_.isWindows ? GIT_BASH_NEEDED : BASH_NEEDED }
@@ -239,7 +254,11 @@ export class DeviceAuthority {
     this.running.set(execId, { agent: who.key, sessionId, exec: running })
     this.deps.changed()
     try {
-      return { ok: true, result: await running.done }
+      const result = await running.done
+      this.finished.delete(execId)
+      this.finished.set(execId, { agent: who.key, sessionId, result, at: this.now() })
+      while (this.finished.size > FINISHED_KEEP) this.finished.delete(this.finished.keys().next().value!)
+      return { ok: true, result }
     } finally {
       this.running.delete(execId)
       this.deps.changed()
