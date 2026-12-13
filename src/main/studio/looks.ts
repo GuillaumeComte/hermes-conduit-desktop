@@ -12,9 +12,13 @@ export interface HostLooks {
 }
 
 export const LOOKS_FOR_MS = 5 * 60_000
+/** How long a read again may take before the faces already drawn are given meanwhile. */
+export const LOOKS_WAIT_MS = 3_000
 
 export class LooksCache {
   private read = new Map<string, { at: number; look: Promise<HostLooks> }>()
+  /** Each dashboard's last good read, given while a read again is slow (a dashboard that never answers). */
+  private last = new Map<string, HostLooks>()
 
   constructor(private now: () => number = Date.now) {}
 
@@ -40,9 +44,14 @@ export class LooksCache {
       kept = entry
       this.read.set(host, entry)
       // only this read's own entry goes: a newer one started meanwhile stays
-      look.catch(() => this.read.get(host) === entry && this.read.delete(host))
+      look.then(l => this.last.set(host, l), () => this.read.get(host) === entry && this.read.delete(host))
     }
-    // that dashboard couldn't say: its bots keep their letters for now
-    return kept.look.catch(() => undefined)
+    // that dashboard couldn't say: its bots keep their letters for now (or the faces it gave before)
+    const reading = kept.look.catch(() => this.last.get(host))
+    const before = this.last.get(host)
+    if (!before) return reading
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const meanwhile = new Promise<HostLooks>(done => (timer = setTimeout(() => done(before), LOOKS_WAIT_MS)))
+    return Promise.race([reading, meanwhile]).finally(() => clearTimeout(timer))
   }
 }

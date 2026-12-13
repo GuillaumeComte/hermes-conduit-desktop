@@ -311,8 +311,9 @@ function Review({
   const here = (d: Drawn) => picture || (at !== null && d.t !== undefined && (d.f !== undefined ? d.f === atFrame : Math.abs(d.t - at) < 0.001))
   const shown = framed.filter(here)
   const sentShown = asking ? [] : sent.map(d => ({ ...d, f: d.t !== undefined ? frameAt(d.t) : undefined })).filter(here)
+  // while a note goes its marks stay as sent, so one that fails comes back exactly so
   const addMark = (m: FrameMark) => {
-    if (marks.length >= MAX_MARKS) return
+    if (busy || marks.length >= MAX_MARKS) return
     const t0 = video && at !== null ? at : undefined
     // numbers stay within 1–99 as the production keeps them: past 99, the lowest one free (at most 20 are taken)
     // (the count stays at 99 then, so every later one takes the lowest free too)
@@ -323,6 +324,7 @@ function Review({
   const clearMarks = () => (setMarks([]), (markSeq.current = 0))
   // numbering goes on from the highest mark left, so removing the newest gives its number to the next one drawn
   const removeMark = (n: number) =>
+    !busy &&
     setMarks(ms => {
       const left = ms.filter(x => x.n !== n)
       markSeq.current = Math.max(0, ...left.map(x => x.n))
