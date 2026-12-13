@@ -202,7 +202,8 @@ export function Cut({
   useEffect(() => {
     if (!saveMenu) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      // a sheet opened over it (Agents, Activity) is the top layer: its Escape is the sheet's
+      if (e.key !== 'Escape' || document.querySelector('.sheet-back')) return
       e.stopPropagation()
       e.preventDefault()
       setSaveMenu(false)

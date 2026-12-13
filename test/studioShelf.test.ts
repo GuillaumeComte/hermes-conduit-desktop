@@ -314,6 +314,34 @@ describe('the Shelf, drawn', () => {
     ])
   })
 
+  it('keeps every mark’s number unique and within 1–99 however many are drawn and taken away', () => {
+    draw(view([item({ id: 'pic', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero.png' })]))
+    act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
+    const img = element.querySelector<HTMLImageElement>('.review img')!
+    Object.defineProperties(img, { naturalWidth: { get: () => 320 }, naturalHeight: { get: () => 180 } })
+    act(() => void img.dispatchEvent(new Event('load')))
+    act(() => button('Ask for changes').click())
+    act(() => button('Point').click())
+    const box = element.querySelector<HTMLElement>('.review .media-box')!
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 180, right: 320, bottom: 180, x: 0, y: 0, toJSON: () => ({}) })
+    const press = () => act(() => void element.querySelector('.review .marks')!.dispatchEvent(new MouseEvent('pointerdown', { clientX: 20, clientY: 20, button: 0, bubbles: true })))
+    const numbers = () => [...element.querySelectorAll('.review .ask .mark-list .mark-num')].map(x => Number(x.textContent))
+    const remove = (n: number) => act(() => element.querySelectorAll<HTMLButtonElement>('.review .ask .mark-list [aria-label="Remove this mark"]')[numbers().indexOf(n)].click())
+    press()
+    press()
+    press()
+    remove(2)
+    // 1 and 3 kept while the rest come and go, until 99 is drawn
+    for (let n = 4; n <= 99; n++) {
+      press()
+      if (n > 4) remove(n - 1)
+    }
+    expect(numbers()).toEqual([1, 3, 99])
+    press()
+    press()
+    expect(numbers()).toEqual([1, 3, 99, 2, 4])
+  })
+
   it('opens a clip from a mark in the Room on that mark’s frame', () => {
     const v = view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4', fps: 24 })])
     let time = 0
