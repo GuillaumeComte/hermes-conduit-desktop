@@ -42,7 +42,7 @@ import {
 import { cleanHeaders, httpsIssue, proxyFetch, withProxyHeaders, type ProxyHeaders } from './proxyHeaders'
 import { t } from '../shared/i18n'
 import { isDownloadPath, isMissingRoutePage } from './hostFiles'
-import { addressNamesNothing } from '../shared/hostNames'
+import { addressNamesNothing, hostDisplayName } from '../shared/hostNames'
 import { differsOnlyByScheme, hostOnOtherScheme } from '../shared/hostAddress'
 import { describeConnectionFailure } from './connectionFailure'
 import { OidcError, canRevokeAt, oidcLogin, refreshOidc, revokeOidc, type OidcGrant } from './oidc'
@@ -148,7 +148,7 @@ export interface ConnectionDeps {
    */
   userDevice?: (url: string, profiles: () => Promise<string[]>) => Promise<UserDeviceDeclaration | null>
   /** A `device.*` request's answer, for the dashboard it came over; null for any other request. */
-  deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string) => Promise<UserDeviceAnswer<object>> | null
+  deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string, botName?: (profile: string) => string) => Promise<UserDeviceAnswer<object>> | null
   /** Hermes withdrew a request (answered, timed out, its turn stopped): a `device.authorize` card goes. */
   deviceCancel?: (url: string, id: string) => void
   /** This dashboard's socket closed: its `device.authorize` cards go with their requests. */
@@ -1039,6 +1039,21 @@ export class Connection {
     return { phase: this.status.phase, ...this.identityOf(saved), sessionAuthority: this.status.sessionAuthority }
   }
 
+  /** Each bot's display name on the dashboard now open, by profile, from its last profiles.list (the ask and the bar name it). */
+  private botTitles = new Map<string, string>()
+
+  /** A dashboard's bots, by profile name, for the declaration's Off list; their display names are kept for the ask. */
+  private async profileNames(client: JsonRpcGatewayClient): Promise<string[]> {
+    const body = await client.request<{ profiles?: unknown } | null>('profiles.list', {}, 10_000)
+    const list: unknown[] = Array.isArray(body?.profiles) ? body.profiles : []
+    const rows = list.flatMap(row => {
+      const { name, display_name: title } = (row && typeof row === 'object' ? row : {}) as { name?: unknown; display_name?: unknown }
+      return typeof name === 'string' && name ? [{ name, title: typeof title === 'string' ? title.trim() : '' }] : []
+    })
+    this.botTitles = new Map(rows.filter(row => row.title).map(row => [row.name, row.title.slice(0, 80)]))
+    return rows.map(row => row.name)
+  }
+
   private identityOf(saved: SavedConnection): Omit<ConnectionStatus, 'phase'> {
     const hosts = this.hosts()
     const here = new URL(saved.url)
@@ -1084,7 +1099,7 @@ export class Connection {
       // mid-turn (the renderer holds that), and a busy Hermes can miss one probe, so every probe gets
       // the second try: a dead socket is found about 8 s later, and a running turn isn't cut off.
       workingSessionCount: () => 1
-    }, (): Promise<UserDeviceDeclaration | null> => (this.deps.userDevice ? this.deps.userDevice(saved.url, () => profileNames(client)) : Promise.resolve(null)))
+    }, (): Promise<UserDeviceDeclaration | null> => (this.deps.userDevice ? this.deps.userDevice(saved.url, () => this.profileNames(client)) : Promise.resolve(null)))
     this.client = client
     this.attach(client, generation)
     // A dial that was cancelled or replaced while it connected leaves no open socket behind.
@@ -1159,7 +1174,8 @@ export class Connection {
       if (this.client !== client) return true
       // Run on this computer: the authority answers, with the error codes Hermes reads.
       const url = this.saved?.url ?? ''
-      const device = this.deps.deviceRequest?.(url, hermesLabel(url), request.method, request.params, request.id)
+      const listed = this.hosts().find(h => h.url === url)
+      const device = this.deps.deviceRequest?.(url, listed ? hostDisplayName(listed) : hermesLabel(url), request.method, request.params, request.id, profile => this.botTitles.get(profile) ?? profile)
       if (device) {
         void device.then(
           answer => (answer.ok ? request.respond(answer.result as Record<string, unknown>) : request.fail(answer.code, answer.message)),
@@ -1551,12 +1567,6 @@ class DeviceGatewayClient extends JsonRpcGatewayClient {
   }
 }
 
-/** A dashboard's bots, by profile name, for the declaration's Off list. */
-async function profileNames(client: JsonRpcGatewayClient): Promise<string[]> {
-  const body = await client.request<{ profiles?: unknown } | null>('profiles.list', {}, 10_000)
-  const list: unknown[] = Array.isArray(body?.profiles) ? body.profiles : []
-  return list.map(row => (row && typeof row === 'object' && typeof (row as { name?: unknown }).name === 'string' ? (row as { name: string }).name : '')).filter(Boolean)
-}
 
 /** The Hermes an ask names: its address' host. */
 function hermesLabel(url: string): string {

@@ -152,15 +152,17 @@ export interface ToolItem {
 /** Whether a call's arguments send it to the user's computer (Hermes' `device="user"`, main/thisComputer.ts). */
 /**
  * Hermes' answer for a step it asked to run on this computer and never ran there: refused at the ask,
- * by this computer, or with no computer connected (hermes-agent tools/user_device/dispatch.py). A step
- * that ran and failed (a read of a missing file) is `{"success": false}` too, but ran: it keeps its mark.
+ * by this computer, turned off for the bot since the chat began, or with no computer connected
+ * (hermes-agent tools/user_device/dispatch.py). Its tools put it in `{"success": false, "error"}`;
+ * computer_use puts it in `{"error": "<action> failed: …"}`, so it's found anywhere in the error. A step
+ * that ran and failed (a read of a missing file) has an error too, but not these words: it keeps its mark.
  */
-const NOT_RUN = /^The user declined to let you |^The user's computer did not allow this action|^The user's computer is not connected right now/
+const NOT_RUN = /The user declined to let you |The user's computer did not allow this action|The user's computer is not connected right now|The user turned off "Execution on this computer"/
 
 export function refusedOnUser(result: unknown): boolean {
   if (result && typeof result === 'object') {
     const { success, error } = result as { success?: unknown; error?: unknown }
-    return success === false && typeof error === 'string' && NOT_RUN.test(error)
+    return success !== true && typeof error === 'string' && NOT_RUN.test(error)
   }
   if (typeof result !== 'string' || !result.trimStart().startsWith('{')) return false
   try {

@@ -64,6 +64,18 @@ interface Grant {
   expiresAt: number
 }
 
+/** The socket a `cua-driver … --socket <path>` command names (Hermes' computer_use on this computer), if any. */
+export function driverSocket(command: string): string | null {
+  if (!/\bcua-driver\b/.test(command)) return null
+  const found = /--socket\s+(?:'([^']+)'|([^\s;&|'"]+))/.exec(command)
+  return found ? (found[1] ?? found[2] ?? null) : null
+}
+
+const shellQuote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
+
+/** The name a dashboard's bot goes by (its profile's display name), for the ask and the bar. */
+export type BotName = (profile: string) => string
+
 interface Running {
   agent: string
   sessionId: string
@@ -116,6 +128,12 @@ export const OFF_REASON = 'Run on this computer is off for this bot in Conduit f
 export class DeviceAuthority {
   private grants = new Map<string, Grant>()
   private running = new Map<string, Running>()
+  /**
+   * The screen drivers bots started here, by socket: Hermes' computer_use leaves `cua-driver serve` running
+   * between calls (nohup, with a watchdog that ends it only after 10 idle minutes), so Stop, turning it off
+   * or unticking the bot ends it here rather than leave a driver nobody may use.
+   */
+  private drivers = new Map<string, string>()
   private finished = new Map<string, { agent: string; sessionId: string; result: ExecResult; at: number }>()
   /** One ask per bot and chat at a time; another action waits for its answer. */
   private asking = new Map<string, Promise<unknown>>()
@@ -177,7 +195,13 @@ export class DeviceAuthority {
    * Allow in This Chat one the chat keeps (Hermes reuses it for later calls),
    * Don't Allow, Esc, closing it or no answer is a no.
    */
-  async authorize(host: string, hermes: string, requestId: string, params: DeviceAuthorizeRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<DeviceAuthorizeResult>> {
+  async authorize(
+    host: string,
+    hermes: string,
+    requestId: string,
+    params: DeviceAuthorizeRequestParams & { session_id?: unknown },
+    botName: BotName = profile => profile
+  ): Promise<UserDeviceAnswer<DeviceAuthorizeResult>> {
     const who = this.agent(host, params)
     // Off for this bot is a no Hermes words with our reason, not an error.
     if ('refused' in who) return who.off ? { ok: true, result: { denied: true, reason: OFF_REASON } } : who.refused
@@ -206,7 +230,7 @@ export class DeviceAuthority {
     this.asks.set(request, { close, agent: who.key, host })
     this.deps.changed()
     const asked = this.deps
-      .ask({ bot: who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }, close.signal)
+      .ask({ bot: botName(who.profile) || who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }, close.signal)
       .catch((): AskAnswer => 'deny')
       .finally(() => {
         clearTimeout(timer)
@@ -250,7 +274,12 @@ export class DeviceAuthority {
     return entry.agent === agent && entry.sessionId === sessionId ? null : 'The grant belongs to another chat.'
   }
 
-  async exec(host: string, params: DeviceExecRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<ExecResult>> {
+  async exec(
+    host: string,
+    params: DeviceExecRequestParams & { session_id?: unknown },
+    hermes: string = host,
+    botName: BotName = profile => profile
+  ): Promise<UserDeviceAnswer<ExecResult>> {
     const who = this.agent(host, params)
     if ('refused' in who) return who.refused
     const sessionId = str(params.session_id)
@@ -284,13 +313,15 @@ export class DeviceAuthority {
     })
     const entry = { agent: who.key, sessionId, exec: running, stopped: false }
     this.running.set(execId, entry)
+    const socket = driverSocket(str(params.command))
+    if (socket) this.drivers.set(socket, who.key)
     // The bar is a notice, never a reason not to answer: one that can't be drawn (the app quitting) leaves the command be.
     // On Linux this path doesn't hide the bar from the bot's screenshots (Control from Hermes wraps its own
     // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
     let screen = false
     if (/\bcua-driver\b/.test(str(params.command))) {
       try {
-        this.deps.screen?.(who.profile, host)
+        this.deps.screen?.(botName(who.profile) || who.profile, hermes)
         screen = true
       } catch {
         screen = false
@@ -327,6 +358,19 @@ export class DeviceAuthority {
     return { ok: true, result: { released } }
   }
 
+  /** Ends a screen driver a bot left running: `cua-driver stop` on its socket, quietly, whatever it answers. */
+  private stopDriver(socket: string): void {
+    const shell = this.deps.shell()
+    if (!shell) return
+    try {
+      void this.deps
+        .run({ ...this.deps.execHost(), shell, command: `cua-driver stop --socket ${shellQuote(socket)} >/dev/null 2>&1; true`, cwd: null, login: false, stdin: null, timeoutMs: 15_000 })
+        .done.catch(() => undefined)
+    } catch {
+      // Nothing to stop it with: its own watchdog ends it.
+    }
+  }
+
   /**
    * Takes back the grants of bots no longer let in (every one, on Stop or
    * off), ends their running commands and takes their cards away.
@@ -337,6 +381,11 @@ export class DeviceAuthority {
       if (keep(entry.agent)) continue
       entry.stopped = true
       entry.exec.cancel()
+    }
+    for (const [socket, agent] of this.drivers) {
+      if (keep(agent)) continue
+      this.drivers.delete(socket)
+      this.stopDriver(socket)
     }
     for (const ask of this.asks.values()) if (!keep(ask.agent)) ask.close.abort()
     this.deps.changed()
@@ -591,7 +640,8 @@ export function answerDeviceRequest(
   hermes: string,
   method: string,
   params: Record<string, unknown>,
-  requestId: string
+  requestId: string,
+  botName?: BotName
 ): Promise<UserDeviceAnswer<object>> | null {
   if (!method.startsWith('device.')) return null
   const judge = authority
@@ -600,9 +650,9 @@ export function answerDeviceRequest(
   const p = params as never
   switch (method) {
     case 'device.authorize':
-      return judge.authorize(host, hermes, requestId, p)
+      return judge.authorize(host, hermes, requestId, p, botName)
     case 'device.exec':
-      return judge.exec(host, p)
+      return judge.exec(host, p, hermes, botName)
     case 'device.cancel':
       return Promise.resolve(judge.cancel(host, p))
     case 'device.release':

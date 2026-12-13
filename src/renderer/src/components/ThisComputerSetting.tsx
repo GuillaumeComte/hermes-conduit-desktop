@@ -50,7 +50,7 @@ export function ThisComputerSetting({ bots, host }: { bots: readonly { name: str
           {state.on && state.shellReady && (
             <p className="meta">
               {state.screen
-                ? t('They can also see and use the screen with Control from Hermes’ driver. Its bar shows who while they do, with Stop.')
+                ? t('Bots with Hermes’ computer_use tool can also see and use the screen with Control from Hermes’ driver. Its bar shows who while they do, with Stop.')
                 : t('To let them also see and use the screen, download the driver under Control from Hermes.')}
             </p>
           )}
