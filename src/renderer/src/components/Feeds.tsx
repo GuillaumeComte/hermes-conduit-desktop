@@ -24,6 +24,9 @@ import {
   folderNames,
   maskedToken,
   mergedReports,
+  rereadReports,
+  reportsReadKey,
+  reportsReadOutcome,
   parseFeedAnswer,
   parseReportAnswer,
   parseFeeds,
@@ -41,7 +44,8 @@ import {
   type FeedSeverity,
   type FeedStore,
   type FeedSummary,
-  type ReportRow
+  type ReportRow,
+  type ReportsAnswer
 } from '../state/feeds'
 import { hostName } from '../state/hostNames'
 import { relativeTime } from '../state/pulseLook'
@@ -229,12 +233,20 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   const [loaded, setReports] = useState<ReportRow[]>([])
   const [cursors, setCursors] = useState<ReadonlyMap<string, string>>(new Map())
   const [phase, setPhase] = useState<'loading' | 'loaded' | { failed: string }>('loading')
+  // Why the rows shown didn't all update: a store whose last read failed keeps the reports it had (#1692). A line
+  // over the list, not a dialog, since the list reads again on every new report while that store stays down.
+  const [stale, setStale] = useState<string | null>(null)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [severity, setSeverity] = useState<FeedSeverity | null>(null)
   // The report open beside the list: kept on its own, so a list read again without it (read now, so out of All unread) leaves it open.
   const [opened, setOpened] = useState<ReportRow | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const run = useRef(0)
+  // The rows and cursors as last rendered, for a read that answers later.
+  const loadedNow = useRef(loaded)
+  loadedNow.current = loaded
+  const cursorsNow = useRef(cursors)
+  cursorsNow.current = cursors
   const feedRow = scope.kind === 'feed' ? scope.row : null
   const all = !feedRow
   const unread = all || unreadOnly
@@ -268,31 +280,41 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     [scopeKey, unread, severity]
   )
 
+  // Which read the rows on screen answer (the scope and its filters): a store whose read fails keeps its rows only
+  // for the same read, never another filter's.
+  const shownFor = useRef('')
   const load = useCallback(async () => {
     const mine = ++run.current
+    const query = reportsReadKey(scopeKey, unread, severity)
     setPhase(current => (current === 'loaded' ? current : 'loading'))
     let failure: string | null = null
-    const nextCursors = new Map<string, string>()
-    const pages = await Promise.all(
-      sources.map(async store => {
+    const answers: ReportsAnswer[] = await Promise.all(
+      sources.map(async (store): Promise<ReportsAnswer> => {
         try {
           const page = await readPage(store, null)
-          if (page.next) nextCursors.set(feedStoreKey(store), page.next)
-          return { store, reports: page.reports }
+          return { store, reports: page.reports, next: page.next }
         } catch (error) {
           failure ??= feedFailure(error)
-          return { store, reports: [] }
+          return { store, failed: true }
         }
       })
     )
     if (mine !== run.current) return
-    setReports(mergedReports(pages))
-    setCursors(nextCursors)
-    setPhase(failure && pages.every(page => page.reports.length === 0) ? { failed: failure } : 'loaded')
+    const same = shownFor.current === query
+    shownFor.current = query
+    // Read from the latest rows and cursors (a page Load More added meanwhile included), set together.
+    const next = rereadReports(same ? loadedNow.current : [], same ? cursorsNow.current : new Map(), answers)
+    setReports(next.rows)
+    setCursors(next.cursors)
+    const outcome = reportsReadOutcome(next.rows.length, failure)
+    setPhase(outcome.phase)
+    setStale(outcome.stale)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourcesKey, readPage])
 
   useEffect(() => {
+    shownFor.current = ''
+    setStale(null)
     setOpened(null)
     setReports([])
     setCursors(new Map())
@@ -314,14 +336,17 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
         if (!store || !before) continue
         const page = await readPage(store, before)
         if (mine !== run.current) return
-        setReports(current => mergedReports([
-          ...current.map(row => ({ store: row.store, reports: [row.report] })),
-          { store, reports: page.reports }
-        ]))
+        // Written through to the refs too, so a read again answering before the next render keeps this page.
+        setReports(current => {
+          const merged = mergedReports([...current.map(row => ({ store: row.store, reports: [row.report] })), { store, reports: page.reports }])
+          loadedNow.current = merged
+          return merged
+        })
         setCursors(current => {
           const changed = new Map(current)
           if (page.next) changed.set(key, page.next)
           else changed.delete(key)
+          cursorsNow.current = changed
           return changed
         })
       }
@@ -428,6 +453,15 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
           {!all && !filtered ? <p className="meta">{t('Reports your scripts and services post to this feed show here. Its address and token are in Settings.')}</p> : null}
         </div>
       ) : (
+        <>
+        {stale ? (
+          <p className="meta feed-reports-stale" role="status">
+            {stale}{' '}
+            <button className="link" onClick={() => void load()}>
+              {t('Try Again')}
+            </button>
+          </p>
+        ) : null}
         <ul className="inbox-list" role="list">
           {reports.map(row => (
             <li key={row.key} className={row.report.read ? 'inbox-row feed-report-row' : 'inbox-row feed-report-row unread'}>
@@ -454,6 +488,7 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
             </li>
           ))}
         </ul>
+        </>
       )}
       {cursors.size > 0 && reports.length > 0 ? (
         <button className="secondary feed-more" disabled={loadingMore} onClick={() => void loadMore()}>
