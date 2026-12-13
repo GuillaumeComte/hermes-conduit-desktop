@@ -845,7 +845,7 @@ export function GptLiveCall({
         throw new SessionRefused(e instanceof Error ? e.message : String(e))
       }
       trace.current?.step(
-        `Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? (answer.briefingRest ? `applied in part, ${answer.briefingRest.length} characters after start` : 'applied') : 'sent after start'})`
+        `Session answered (${answer.dialect} events, briefing ${answer.briefingApplied ? (answer.briefingRest ? `applied in part, ${Array.from(answer.briefingRest).length} characters after start` : 'applied') : 'sent after start'})`
       )
       if (over() || pc.current !== peer) return
       dialect.current = answer.dialect
