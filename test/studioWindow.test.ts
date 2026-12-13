@@ -72,7 +72,8 @@ const drawSide = (v: StudioView) => act(() => root.render(createElement(Side, { 
 
 describe('the Studio window, drawn', () => {
   it('gives a shelf version in the Room the face of the agent that put it there, by id, when two share a name', async () => {
-    const { LooksContext } = (await import(/* @vite-ignore */ '../src/renderer/src/studio/looks')) as { LooksContext: import('react').Context<Record<string, unknown>> }
+    const LOOKS = '../src/renderer/src/studio/looks'
+    const { LooksContext } = (await import(/* @vite-ignore */ LOOKS)) as { LooksContext: import('react').Context<Record<string, unknown>> }
     const now = Date.now()
     const agent = (id: string) => ({ id, name: 'Hermes', kind: 'hermes', state: 'idle', live: true, why: '' })
     const v = { ...view([]), agents: [agent('hermes-a'), agent('hermes-b')], shelf: [{ id: 'e1', slot: 'Sky', title: 'Sky', kind: 'png', file: 'sky.png', version: 1, by: 'Hermes', agent: 'hermes-b', created: now - 5_000, approved: false }] } as unknown as StudioView
