@@ -4,7 +4,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
 const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, OFF_REASON } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
-const { applyEvent, emptyTranscript, failedResult, onUserComputer } = await import('../src/renderer/src/state/transcript')
+const { applyEvent, attachBoards, emptyTranscript, refusedOnUser, fromHistory, onUserComputer } = await import('../src/renderer/src/state/transcript')
 
 import type { AskAnswer, AuthorityDeps } from '../src/main/thisComputer'
 import type { DescriptorHost, DeviceExecSpec, RunningDeviceExec } from '../src/main/thisComputerExec'
@@ -67,6 +67,8 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     expect(foreign.ok).toBe(false)
     const nameless = await h.authority.authorize(HOST, 'hermes', 'r1', authorize(undefined))
     expect(nameless.ok).toBe(false)
+    // Hermes quotes it to the bot, which tells the user what to update: the server, not this app.
+    expect(!nameless.ok && nameless.message).toMatch(/Update Hermes on the server to 1\.0\.3/)
     expect(h.asked).toEqual([])
   })
 
@@ -326,14 +328,26 @@ describe('Run on this computer: the step row’s mark', () => {
 
   it('marks a step this computer refused as not run, never as one that ran', () => {
     const refused = '{"success": false, "error": "The user declined to let you run a command on their computer."}'
-    expect(failedResult(refused)).toBe(true)
-    expect(failedResult('{"output": "ok", "exit_code": 0}')).toBe(false)
-    expect(failedResult('plain text')).toBe(false)
+    expect(refusedOnUser(refused)).toBe(true)
+    expect(refusedOnUser('{"output": "ok", "exit_code": 0}')).toBe(false)
+    expect(refusedOnUser('plain text')).toBe(false)
+    // Ran here and failed: still on this computer.
+    expect(refusedOnUser('{"success": false, "error": "File not found: a.txt"}')).toBe(false)
+    expect(refusedOnUser('{"success": false, "error": "The user\'s computer did not allow this action (off)."}')).toBe(true)
     let state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't1', name: 'terminal', args: { command: 'ls', device: 'user' } } })
     state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 't1', name: 'terminal', result: refused } })
     expect(state.items.at(-1)).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
     let ran = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't2', name: 'terminal', args: { command: 'ls', device: 'user' } } })
     ran = applyEvent(ran, { type: 'tool.complete', payload: { tool_id: 't2', name: 'terminal', result: '{"output": "x", "exit_code": 0}' } })
     expect(ran.items.at(-1)).not.toHaveProperty('notRun')
+  })
+
+  it('marks a refused step not run in saved history, and when a resume left its details out', () => {
+    const refused = '{"success": false, "error": "The user declined to let you run a command on their computer."}'
+    const saved = fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c1', args: { command: 'ls', device: 'user' }, content: refused, row_id: 1 } as never])
+    expect(saved[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
+    const bare = { ...emptyTranscript, items: fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c2', row_id: 2 } as never]) }
+    const filled = attachBoards(bare, new Map([['c2', refused]]), new Map([['c2', '{"command":"ls","device":"user"}']]))
+    expect(filled.items[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
   })
 })
