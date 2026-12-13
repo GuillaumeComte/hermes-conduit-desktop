@@ -40,7 +40,8 @@ function production(a: Agent, ...more: Agent[]): ChatProduction & { logs: string
     logs,
     agentById: id => agents[id],
     pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
-    // as production.ts keeps them: a note left is never owed, and no notes owed reads as none
+    // only how production.ts clears them (a note left is never owed, and no notes owed reads as none); its caps
+    // are tested against the real Production in studioServer.test.ts
     noteLeft: (id, key) => {
       if (!agents[id].noted?.includes(key)) agents[id].noted = [...(agents[id].noted ?? []), key]
       const { [key]: _left, ...rest } = agents[id].owed ?? {}
