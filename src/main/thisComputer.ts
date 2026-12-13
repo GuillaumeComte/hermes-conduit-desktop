@@ -36,6 +36,7 @@ import {
   type UserDeviceAnswer,
   type UserDeviceDeclaration
 } from '../vendor/hermes-shared/user-device'
+import { isThisComputer } from './localFolders'
 import { chooseThisComputer, thisComputerSettings } from './settings'
 import { detectDeviceFacts, realDescriptorHost, type DescriptorHost, type DeviceExecSpec, type DeviceFacts, type RunningDeviceExec } from './thisComputerExec'
 
@@ -100,7 +101,7 @@ export class DeviceAuthority {
   /** One ask per bot and chat at a time; another action waits for its answer. */
   private asking = new Map<string, Promise<unknown>>()
   /** Asks on screen, by the request that asked, so Hermes' cancel takes the card away. */
-  private asks = new Map<string, AbortController>()
+  private asks = new Map<string, { close: AbortController; agent: string; host: string }>()
   private readonly now: () => number
 
   constructor(private readonly deps: AuthorityDeps) {
@@ -168,7 +169,7 @@ export class DeviceAuthority {
     if (kept) return { ok: true, result: { grant: kept.grant, scope: 'session', expires_in_s: kept.expiresIn } }
     const close = new AbortController()
     const timer = setTimeout(() => close.abort(), ASK_TIMEOUT_MS)
-    this.asks.set(requestId, close)
+    this.asks.set(requestId, { close, agent: who.key, host })
     this.deps.changed()
     const asked = this.deps
       .ask({ bot: who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }, close.signal)
@@ -191,7 +192,15 @@ export class DeviceAuthority {
 
   /** Hermes withdrew a request (answered elsewhere, timed out, the turn stopped): its card goes. */
   cancelRequest(requestId: string): void {
-    this.asks.get(requestId)?.abort()
+    this.asks.get(requestId)?.close.abort()
+  }
+
+  /**
+   * A dashboard's socket closed: its asks go, since their requests went with it (a reconnect asks
+   * again once this computer is declared on the new socket), and an answer would reach no one.
+   */
+  closeAsksOf(host: string): void {
+    for (const ask of this.asks.values()) if (ask.host === host) ask.close.abort()
   }
 
   private grantProblem(grant: string, agent: string, sessionId: string): string | null {
@@ -212,7 +221,8 @@ export class DeviceAuthority {
     if (problem) return refuse(problem)
     const execId = str(params.exec_id)
     // Hermes names each exec; a live id used again would leave the first out of reach of cancel and Stop.
-    if (!execId || this.running.has(execId)) return refuse('A command with this exec id is already running.')
+    if (!execId) return refuse('The command has no exec id.')
+    if (this.running.has(execId)) return refuse('A command with this exec id is already running.')
     const shell = this.deps.shell()
     const host_ = this.deps.execHost()
     if (!shell) return { ok: false, code: DEVICE_CANNOT_RUN, message: host_.isWindows ? GIT_BASH_NEEDED : BASH_NEEDED }
@@ -260,23 +270,14 @@ export class DeviceAuthority {
   revoke(keep: (agent: string) => boolean = () => false): void {
     for (const [grant, entry] of this.grants) if (!keep(entry.agent)) this.grants.delete(grant)
     for (const entry of this.running.values()) if (!keep(entry.agent)) entry.exec.cancel()
-    if (!keep('')) for (const close of this.asks.values()) close.abort()
+    for (const ask of this.asks.values()) if (!keep(ask.agent)) ask.close.abort()
     this.deps.changed()
   }
 }
 
-/** A dashboard on this same computer: its bots already act here, so nothing is declared to it. */
-export function isThisMachine(url: string): boolean {
-  try {
-    const host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    return host === 'localhost' || host === '::1' || host.startsWith('127.') || host === os.hostname().toLowerCase()
-  } catch {
-    return false
-  }
-}
-
 /**
- * What a dashboard is told: nothing while it's on this computer; while it's
+ * What a dashboard on another computer is told (one on this computer is told
+ * nothing: its bots already act here; thisComputerDeclaration checks): while it's
  * off, or no bot there is ticked, only this install's id and Off (a Hermes
  * learns "turned off", never the hostname, user or home); otherwise the
  * computer, with every bot there that isn't ticked named Off, so Hermes
@@ -289,7 +290,7 @@ export function declarationFor(
   facts: DeviceFacts,
   profiles: readonly string[]
 ): UserDeviceDeclaration | null {
-  if (!host || isThisMachine(host)) return null
+  if (!host) return null
   const ticked = settings.on && settings.bots.some(bot => bot.startsWith(`${host}\n`))
   if (!ticked) return { device_id: deviceId, mode: 'off' }
   const off = [...new Set(profiles.filter(profile => profile && !pcAllowed(settings.bots, host, profile)))].sort().slice(0, 512)
@@ -354,7 +355,7 @@ export function deviceAuthority(): DeviceAuthority | null {
 /** The declaration for one dashboard's connection. */
 export async function thisComputerDeclaration(host: string, profiles: () => Promise<string[]>): Promise<UserDeviceDeclaration | null> {
   const settings = thisComputerSettings()
-  if (!host || isThisMachine(host)) return null
+  if (!host || (await isThisComputer(host))) return null
   const ticked = settings.on && settings.bots.some(bot => bot.startsWith(`${host}\n`))
   return declarationFor(host, settings, deviceId(), deviceFacts(), ticked ? await profiles().catch(() => []) : [])
 }
@@ -399,6 +400,9 @@ export function stopThisComputer(): void {
 const ASK_URL = 'conduit-device://'
 const ASK_WIDTH = 480
 const ASK_HEIGHT = 340
+/** Each ask open at once sits a step lower and to the right, as Control from Hermes' asks do, so none hides another. */
+const ASK_CASCADE = 24
+const openAsks = new Set<number>()
 
 /**
  * The ask, in a small window of Conduit's own on top of every other one, as
@@ -410,11 +414,18 @@ function askDevice(ask: DeviceAsk, signal: AbortSignal): Promise<AskAnswer> {
   return new Promise<AskAnswer>(resolve => {
     let answered = false
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const left = Math.round(area.x + (area.width - ASK_WIDTH) / 2)
+    const top = Math.round(area.y + (area.height - ASK_HEIGHT) / 3)
+    const room = Math.max(1, Math.floor(Math.min(area.x + area.width - ASK_WIDTH - left, area.y + area.height - ASK_HEIGHT - top) / ASK_CASCADE) + 1)
+    let pos = 0
+    while (pos < room && openAsks.has(pos)) pos++
+    pos %= room
+    openAsks.add(pos)
     const win = new BrowserWindow({
       width: ASK_WIDTH,
       height: ASK_HEIGHT,
-      x: Math.round(area.x + (area.width - ASK_WIDTH) / 2),
-      y: Math.round(area.y + (area.height - ASK_HEIGHT) / 3),
+      x: left + pos * ASK_CASCADE,
+      y: top + pos * ASK_CASCADE,
       frame: false,
       transparent: process.platform !== 'linux',
       backgroundColor: process.platform === 'linux' ? (nativeTheme.shouldUseDarkColors ? '#16181f' : '#ffffff') : '#00000000',
@@ -430,6 +441,7 @@ function askDevice(ask: DeviceAsk, signal: AbortSignal): Promise<AskAnswer> {
     const answer = (value: AskAnswer) => {
       if (answered) return
       answered = true
+      openAsks.delete(pos)
       resolve(value)
       if (!win.isDestroyed()) win.destroy()
     }
@@ -458,10 +470,14 @@ function askDevice(ask: DeviceAsk, signal: AbortSignal): Promise<AskAnswer> {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
+/** The card shows this much of an action's content, so its page stays well under Chromium's 2 MB URL cap. */
+export const ASK_DETAIL_MAX = 200_000
+
 /** The ask's page: who, which Hermes, the action and everything it runs or writes, in Conduit's colors. */
 export function devicePage(ask: DeviceAsk): string {
   const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
-  const detail = ask.detail && ask.detail !== ask.summary ? `<pre>${esc(ask.detail)}</pre>` : ''
+  const shown = ask.detail.length > ASK_DETAIL_MAX ? `${ask.detail.slice(0, ASK_DETAIL_MAX)}\n… ${t('{count} more characters not shown', { count: ask.detail.length - ASK_DETAIL_MAX })}` : ask.detail
+  const detail = shown && shown !== ask.summary ? `<pre>${esc(shown)}</pre>` : ''
   return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
@@ -493,7 +509,8 @@ export function answerDeviceRequest(
 ): Promise<UserDeviceAnswer<object>> | null {
   if (!method.startsWith('device.')) return null
   const judge = authority
-  if (!judge || isThisMachine(host)) return Promise.resolve(refuse(NOT_ALLOWED))
+  // The socket refuses a request on a connection this computer wasn't declared to (json-rpc-channel).
+  if (!judge) return Promise.resolve(refuse(NOT_ALLOWED))
   const p = params as never
   switch (method) {
     case 'device.authorize':

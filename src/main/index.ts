@@ -955,6 +955,7 @@ const keptHosts: KeptHosts = new KeptHosts({
   userDevice: thisComputerDeclaration,
   deviceRequest: answerDeviceRequest,
   deviceCancel: id => deviceAuthority()?.cancelRequest(id),
+  deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
   beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
 })
@@ -995,6 +996,7 @@ const connection = new Connection({
   userDevice: thisComputerDeclaration,
   deviceRequest: answerDeviceRequest,
   deviceCancel: id => deviceAuthority()?.cancelRequest(id),
+  deviceClosed: url => deviceAuthority()?.closeAsksOf(url),
   onHermesName: (url, name) => noteHermesName(url, name)
 })
 

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, declarationFor, devicePage, isThisMachine, GRANT_TTL_S } = await import('../src/main/thisComputer')
+const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
 const { onUserComputer } = await import('../src/renderer/src/state/transcript')
 
@@ -79,6 +79,22 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     expect(h.asked).toHaveLength(1)
     await h.authority.authorize(HOST, 'hermes', 'r3', authorize('atlas', 's2'))
     expect(h.asked).toHaveLength(2)
+  })
+
+  it('withdraws a dashboard’s open asks when its socket closes, and only that dashboard’s', async () => {
+    const h = harness(on('atlas'))
+    const signals: AbortSignal[] = []
+    ;(h.authority as unknown as { deps: AuthorityDeps }).deps.ask = (_ask, signal) =>
+      new Promise<AskAnswer>(resolve => {
+        signals.push(signal)
+        signal.addEventListener('abort', () => resolve('deny'))
+      })
+    const pending = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    await Promise.resolve()
+    h.authority.closeAsksOf('https://other.example.com')
+    expect(signals[0].aborted).toBe(false)
+    h.authority.closeAsksOf(HOST)
+    expect(await pending).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
   })
 
   it('asks once for a burst of actions in one chat', async () => {
@@ -186,13 +202,6 @@ describe('Run on this computer: what a Hermes is told', () => {
     const told = declarationFor(HOST, on('atlas'), DEVICE, facts, ['atlas', 'nova', 'default'])
     expect(told).toMatchObject({ device_id: DEVICE, mode: 'ask', hostname: 'laptop', off_profiles: ['default', 'nova'] })
     expect(told && 'connection_id' in told && told.connection_id!.length).toBeLessThanOrEqual(128)
-  })
-
-  it('declares nothing to a Hermes on this same computer', () => {
-    expect(isThisMachine('http://127.0.0.1:9119')).toBe(true)
-    expect(isThisMachine('http://localhost:9119')).toBe(true)
-    expect(declarationFor('http://localhost:9119', on('atlas'), DEVICE, facts, ['atlas'])).toBeNull()
-    expect(isThisMachine(HOST)).toBe(false)
   })
 
   it('finds Git Bash for Windows, never WSL’s bash', () => {

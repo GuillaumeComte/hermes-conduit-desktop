@@ -151,6 +151,8 @@ export interface ConnectionDeps {
   deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string) => Promise<UserDeviceAnswer<object>> | null
   /** Hermes withdrew a request (answered, timed out, its turn stopped): a `device.authorize` card goes. */
   deviceCancel?: (id: string) => void
+  /** This dashboard's socket closed: its `device.authorize` cards go with their requests. */
+  deviceClosed?: (url: string) => void
   store: ConnectionStore
   /** Opens the system browser for passkeys, not an embedded browser. */
   openExternal?: (url: string) => Promise<void>
@@ -1200,7 +1202,10 @@ export class Connection {
         void this.readHermesName()
         // A reconnect is the other point where Hermes can be reached again.
         if (this.saved) this.retryPendingSignOuts(this.saved.url)
-      } else if ((state === 'closed' || state === 'error') && this.status.phase === 'open') {
+      } else if ((state === 'closed' || state === 'error') && this.saved) {
+        this.deps.deviceClosed?.(this.saved.url)
+      }
+      if ((state === 'closed' || state === 'error') && this.status.phase === 'open') {
         if (isStableOpen(this.openedAt)) this.attempt = 0
         this.openedAt = null
         this.scheduleRetry(generation, t('The connection to Hermes dropped.'))

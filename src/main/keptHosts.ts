@@ -145,6 +145,7 @@ export interface KeptHostsDeps {
   userDevice?: ConnectionDeps['userDevice']
   deviceRequest?: ConnectionDeps['deviceRequest']
   deviceCancel?: ConnectionDeps['deviceCancel']
+  deviceClosed?: ConnectionDeps['deviceClosed']
   /**
    * A kept host is about to stop (it left the group, or the one on screen signed out): what still has to go
    * through its connection, such as handing back its bots' screens (desktop#351). The connection is still
@@ -294,6 +295,7 @@ export class KeptHosts {
       userDevice: this.deps.userDevice,
       deviceRequest: (u, hermes, method, params, id) => (this.kept.get(url)?.connection === connection ? (this.deps.deviceRequest?.(u, hermes, method, params, id) ?? null) : null),
       deviceCancel: this.deps.deviceCancel,
+      deviceClosed: this.deps.deviceClosed,
       refusedWaits: true,
       backoff: KEPT_BACKOFF,
       setTimeout: this.deps.setTimeout,

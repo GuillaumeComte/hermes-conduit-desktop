@@ -68038,5 +68038,20 @@
     "tr": "İşaretler yalnızca bu panoda geçerlidir. Aynı bilgisayardaki bir Hermes zaten burada çalışır ve sorulmaz.",
     "zh-Hans": "勾选只对这个仪表板有效。同一台电脑上的 Hermes 本来就在这里工作，不会询问。",
     "zh-Hant": "勾選只對這個儀表板有效。同一台電腦上的 Hermes 本來就在這裡工作，不會詢問。"
+  },
+  "{count} more characters not shown": {
+    "de": "{count} weitere Zeichen nicht angezeigt",
+    "es": "{count} caracteres más no mostrados",
+    "fr": "{count} caractères de plus non affichés",
+    "id": "{count} karakter lagi tidak ditampilkan",
+    "it": "Altri {count} caratteri non mostrati",
+    "ja": "さらに {count} 文字は表示されていません",
+    "ko": "{count}자 더 표시되지 않음",
+    "pl": "Nie pokazano jeszcze {count} znaków",
+    "pt-BR": "Mais {count} caracteres não mostrados",
+    "ru": "Ещё {count} символов не показано",
+    "tr": "{count} karakter daha gösterilmiyor",
+    "zh-Hans": "还有 {count} 个字符未显示",
+    "zh-Hant": "還有 {count} 個字元未顯示"
   }
 }
