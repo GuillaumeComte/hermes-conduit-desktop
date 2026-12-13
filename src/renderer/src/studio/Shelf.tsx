@@ -30,7 +30,7 @@ export function shelfJump(ch: Anchor & { id?: string }): Omit<ShelfFocus, 'seq'>
 
 /** What the person was writing on a version and hadn't sent, kept while they look at other versions and places. */
 export type ShelfDraft = Draft
-type Draft = { asking: 'changes' | 'decline' | null; text: string; marks: Drawn[]; seq: number }
+type Draft = { asking: 'changes' | 'decline' | null; text: string; marks: Drawn[]; seq: number; error?: string }
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
 const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ? t('Circle') : k === 'draw' ? t('Draw') : t('Region'))
 
@@ -57,6 +57,10 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
     for (const e of v.shelf) by.set(e.slot, [...(by.get(e.slot) ?? []), e])
     return [...by.values()].map(all => all.sort((a, b) => b.version - a.version)).sort((a, b) => b[0].created - a[0].created)
   }, [v.shelf])
+  // a draft for a version no longer on the shelf has nowhere to come back to
+  useEffect(() => {
+    for (const id of [...drafts.current.keys()]) if (!v.shelf.some(e => e.id === id)) drafts.current.delete(id)
+  }, [v.shelf, drafts])
   const [filter, setFilter] = useState<Filter>('all')
   const [pick, setPick] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -277,9 +281,10 @@ function Review({
   // a note takes several marks, each on the moment of the clip it was drawn at, numbered in the order drawn
   const [marks, setMarks] = useState<Drawn[]>(draft?.marks ?? [])
   const markSeq = useRef(draft?.seq ?? 0)
+  const [error, setError] = useState(draft?.error ?? '')
   useEffect(() => {
-    onDraft(asking || text || marks.length ? { asking, text, marks, seq: markSeq.current } : null)
-  }, [asking, text, marks])
+    onDraft(asking || text || marks.length ? { asking, text, marks, seq: markSeq.current, ...(error ? { error } : {}) } : null)
+  }, [asking, text, marks, error])
   // a sent note's marks, drawn where they were made while the person looks back at them
   const [sent, setSent] = useState<Drawn[]>([])
   const [drawing, setDrawing] = useState<FrameMark | null>(null)
@@ -287,7 +292,6 @@ function Review({
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [at, setAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const vid = useRef<HTMLVideoElement>(null)
   const vid2 = useRef<HTMLVideoElement>(null)
@@ -392,7 +396,7 @@ function Review({
           })
     setBusy(false)
     // not sent: it stays a draft (whether or not this version is still open)
-    if (r.error) return (onDraft(kept), setError(r.error))
+    if (r.error) return (onDraft({ ...kept, error: r.error }), setError(r.error))
     setAsking(null)
     setText('')
     clearMarks()
@@ -601,6 +605,8 @@ function Review({
             autoFocus
             rows={2}
             value={text}
+            // what is being sent stays as sent: a failed send brings back exactly that draft
+            readOnly={busy}
             placeholder={asking === 'decline' ? t('Why (optional)') : t('What should change?')}
             onChange={x => (setText(x.target.value), setError(''))}
             onKeyDown={x => {

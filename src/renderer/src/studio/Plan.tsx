@@ -27,7 +27,7 @@ const starterWords = (name: string): string | undefined =>
 export function pageNameProblem(name: string): string | null {
   if (!name) return t('Name the page')
   if (name.length > 60) return t('A page name is at most 60 characters')
-  if (/[<>:"/\\|?*\u0000-\u001f]/.test(name) || /^\.|\.$|^\s|\s$/.test(name)) return t('A page name can’t hold < > : " / \\ | ? * or start or end with a dot or a space')
+  if (/[<>:"/\\|?*\u0000-\u001f]/.test(name) || /^\.|\.$/.test(name)) return t('A page name can’t hold < > : " / \\ | ? * or start or end with a dot or a space')
   if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) return t('That name can’t be a file name on Windows')
   return null
 }

@@ -1,4 +1,4 @@
-/** What an agent last did, in words, and how long ago: drawn wherever an idle agent shows (the Room, the Board, the faces, the panel beside a chat). */
+/** What an agent last did, in words, and how long ago: drawn wherever an idle agent shows (the Room, the faces, the panel beside a chat). */
 import { t } from '@shared/i18n'
 import type { AgentDid } from '@shared/studio'
 

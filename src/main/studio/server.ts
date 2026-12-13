@@ -801,7 +801,7 @@ export class StudioServer {
         return p.boardView() as unknown as Out
       case 'studio_plan': {
         const before = p.plan().scenes.map(x => x.id)
-        if (['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        if (changesPlan(a)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
         const now = new Set(p.plan().scenes.map(x => x.id))
         const dropped = before.filter(id => !now.has(id))
@@ -834,6 +834,10 @@ export class StudioServer {
   }
 }
 
+/** The studio_plan keys that change the plan; a call with none of them only reads it. */
+const PLAN_KEYS = ['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set']
+const changesPlan = (a: Record<string, unknown>) => PLAN_KEYS.some(k => a[k] !== undefined)
+
 /** What a tool call did that the person would see, when it did something (a read does nothing). */
 export function didOf(name: string, a: Record<string, unknown>, out: Out): Omit<AgentDid, 'at'> | null {
   const s = (v: unknown) => (typeof v === 'string' ? v : undefined)
@@ -851,7 +855,7 @@ export function didOf(name: string, a: Record<string, unknown>, out: Out): Omit<
     case 'studio_need':
       return { kind: 'need', what: s(a.slot) }
     case 'studio_plan':
-      return ['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined) ? { kind: 'plan' } : null
+      return changesPlan(a) ? { kind: 'plan' } : null
     case 'studio_board':
       return a.beats !== undefined || a.idea !== undefined ? { kind: 'board' } : null
     case 'studio_page':
