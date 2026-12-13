@@ -429,20 +429,22 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                   {(() => {
                     const row = settingsRow(manage, plugin.name, plugin.folder)
                     const actions =
-                      plugin.canUpdate || plugin.canRemove ? (
-                        <span className="plugin-manage-actions">
-                          {plugin.canUpdate ? (
-                            <button className="secondary" disabled={busy === plugin.name} onClick={() => void update(plugin)}>
-                              {busy === plugin.name ? t('Working…') : t('Update')}
-                            </button>
-                          ) : null}
-                          {plugin.canRemove ? (
-                            <button className="secondary danger" disabled={busy === plugin.name} onClick={() => remove(plugin)}>
-                              {t('Remove')}
-                            </button>
-                          ) : null}
-                        </span>
-                      ) : null
+                      plugin.canUpdate || plugin.canRemove
+                        ? (saving: boolean) => (
+                            <span className="plugin-manage-actions">
+                              {plugin.canUpdate ? (
+                                <button className="secondary" disabled={saving || busy === plugin.name} onClick={() => void update(plugin)}>
+                                  {busy === plugin.name ? t('Working…') : t('Update')}
+                                </button>
+                              ) : null}
+                              {plugin.canRemove ? (
+                                <button className="secondary danger" disabled={saving || busy === plugin.name} onClick={() => remove(plugin)}>
+                                  {t('Remove')}
+                                </button>
+                              ) : null}
+                            </span>
+                          )
+                        : undefined
                     return row ? (
                       <PluginSettingsForm
                         key={`${profile}:${plugin.name}`}
@@ -453,9 +455,10 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                         profile={profile}
                         onSaved={() => void reload(false)}
                         actions={actions}
+                        locked={busy === plugin.name}
                       />
                     ) : actions ? (
-                      <PluginActionsRow>{actions}</PluginActionsRow>
+                      <PluginActionsRow>{actions(false)}</PluginActionsRow>
                     ) : null
                   })()}
                 </div>

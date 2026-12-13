@@ -46,6 +46,10 @@ let catalogGate: Promise<void> | null = null
 /** The catalog's route failing, until the test lets it answer. */
 let catalogFails = false
 let updateAsksConsent = false
+/** A settings save held until the test lets it answer. */
+let saveGate: Promise<void> | null = null
+/** An update held until the test lets it answer. */
+let updateGate: Promise<void> | null = null
 
 const http = vi.fn(async (_method: string, path: string) => {
   reads.push(path)
@@ -65,6 +69,8 @@ const rpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
     return { ok: true, plugin_name: 'claude_sdk', restart_required: false }
   }
   if (params.action === 'update' && updateAsksConsent && params.accept_capabilities !== true) return { consent_required: true, delta_lines: ['Adds a tool'] }
+  if (params.action === 'settings' && saveGate) await saveGate
+  if (params.action === 'update' && updateGate) await updateGate
   if (params.action === 'toggle' && refuseToggle) throw new Error('Hermes refused it.')
   return { ok: true }
 })
@@ -127,6 +133,8 @@ beforeEach(() => {
   catalogGate = null
   catalogFails = false
   updateAsksConsent = false
+  saveGate = null
+  updateGate = null
   localStorage.clear()
 })
 afterEach(() => {
@@ -472,6 +480,33 @@ describe("A change's outcome across a bot switch", () => {
       expect(rows[0].querySelector('.plugin-manage-actions')?.textContent).toBe('UpdateRemove')
       expect(button(view.host, 'Save Settings').className).toContain('primary')
       expect(button(view.host, 'Remove').className).toContain('danger')
+      // A save in flight holds Update and Remove until it ends.
+      let answer = () => undefined as void
+      saveGate = new Promise<void>(resolve => (answer = resolve))
+      const input = view.host.querySelector<HTMLInputElement>('.plugin-setting input')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'http://proxy:3128')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => button(view.host, 'Save Settings').click())
+      expect(button(view.host, 'Remove').disabled).toBe(true)
+      expect(button(view.host, 'Update').disabled).toBe(true)
+      await act(async () => answer())
+      await settle()
+      expect(calls).toContainEqual({ method: 'plugins.manage', action: 'settings', key: 'claude_sdk', values: { upstream_proxy: 'http://proxy:3128' }, profile: 'nahida' })
+      expect(button(view.host, 'Remove').disabled).toBe(false)
+      // And the other way: an Update running holds Save until it ends.
+      let updated = () => undefined as void
+      updateGate = new Promise<void>(resolve => (updated = resolve))
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'http://proxy:8080')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(button(view.host, 'Save Settings').disabled).toBe(false)
+      await act(async () => button(view.host, 'Update').click())
+      expect(button(view.host, 'Save Settings').disabled).toBe(true)
+      await act(async () => updated())
+      await settle()
     } finally {
       view.unmount()
     }
