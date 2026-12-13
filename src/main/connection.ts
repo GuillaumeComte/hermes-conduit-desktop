@@ -744,6 +744,10 @@ export class Connection {
     for (const [session, profile] of handed.profiles ?? []) this.noteProfile(session, profile)
     this.botTitles = new Map(handed.botTitles ?? [])
     this.botTitlesHost = handed.url
+    // Later declarations (a bot ticked, Hermes asking again) read the bot list for this connection now.
+    if (handed.client instanceof DeviceGatewayClient) handed.client.declare = this.declaration(saved.url, () => handed.client)
+    // A list that hadn't come in when the socket was handed over is read now, not at the next dial.
+    if (!this.botTitles.size) void this.profileNames(handed.client, saved.url).catch(() => undefined)
     // Not sent: the client's state, read as soon as it's attached, says open.
     this.status = { phase: 'connecting', ...this.identityOf(saved), sessionAuthority: handed.sessionAuthority }
     // its gateway.ready came to the Connection that handed it over (or was waited for there)
@@ -1048,6 +1052,11 @@ export class Connection {
   /** The dashboard botTitles came from: another host's names never name this one's bots. */
   private botTitlesHost = ''
 
+  /** What `client` declares for Run on this computer, reading the dashboard's bots into this connection. */
+  private declaration(url: string, client: () => JsonRpcGatewayClient): () => Promise<UserDeviceDeclaration | null> {
+    return () => (this.deps.userDevice ? this.deps.userDevice(url, () => this.profileNames(client(), url)) : Promise.resolve(null))
+  }
+
   /** A dashboard's bots, by profile name, for the declaration's Off list; their display names are kept for the ask. */
   private async profileNames(client: JsonRpcGatewayClient, url: string): Promise<string[]> {
     const body = await client.request<{ profiles?: unknown } | null>('profiles.list', {}, 10_000)
@@ -1106,7 +1115,7 @@ export class Connection {
       // mid-turn (the renderer holds that), and a busy Hermes can miss one probe, so every probe gets
       // the second try: a dead socket is found about 8 s later, and a running turn isn't cut off.
       workingSessionCount: () => 1
-    }, (): Promise<UserDeviceDeclaration | null> => (this.deps.userDevice ? this.deps.userDevice(saved.url, () => this.profileNames(client, saved.url)) : Promise.resolve(null)))
+    }, this.declaration(saved.url, () => client))
     this.client = client
     this.attach(client, generation)
     // A dial that was cancelled or replaced while it connected leaves no open socket behind.
@@ -1564,7 +1573,8 @@ export function uploadTimeoutMs(params: Record<string, unknown>): number {
 class DeviceGatewayClient extends JsonRpcGatewayClient {
   constructor(
     options: ConstructorParameters<typeof JsonRpcGatewayClient>[0],
-    private readonly declare: () => Promise<UserDeviceDeclaration | null>
+    /** Replaced when another Connection takes the socket up, so its declarations name that one's bots. */
+    public declare: () => Promise<UserDeviceDeclaration | null>
   ) {
     super(options)
   }
