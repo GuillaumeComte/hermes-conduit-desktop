@@ -157,14 +157,14 @@ export function deletePcDriver(): PcControlState {
  */
 export function showScreenBar(botName: string, host: string) {
   // Held while the command runs, with no timer, as during Control from Hermes' own actions. Counted
-  // only once it shows: a bar that couldn't be drawn leaves nothing for a later Stop to end.
+  // only once the bar exists: one that couldn't be drawn leaves nothing for a later Stop to end.
   showBar(botName, host, '')
   screenUses++
 }
 
 /**
  * A screen command ended: the bar lingers as after any action, once none is running. One the user
- * stopped (Run on this computer's Stop, or turning it off) takes the bar away at once, unless a
+ * stopped (Run on this computer's Stop, turning it off, or unticking the bot) takes the bar away at once, unless a
  * Control from Hermes action still holds it.
  */
 export function endScreenBar(stopped = false) {
@@ -367,8 +367,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     stopDriver()
     return { ok: false, ...(grant ? { grant } : {}), code: 'driver', message: `The driver failed: ${(error as Error).message}` }
   } finally {
-    holdBar()
     running--
+    holdBar()
     if (!running) {
       const waiting = idleWaiters
       idleWaiters = []
@@ -498,8 +498,8 @@ export function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
 function holdBar() {
   if (barTimer) clearTimeout(barTimer)
   barTimer = null
-  // A screen command still running keeps the bar with no timer; its end arms this.
-  if (screenUses) return
+  // A screen command or another action still running keeps the bar with no timer; the last to end arms this.
+  if (screenUses || running) return
   barTimer = setTimeout(() => {
     active = null
     hideBar()
