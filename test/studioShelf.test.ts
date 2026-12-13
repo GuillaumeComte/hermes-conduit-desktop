@@ -10,7 +10,7 @@ import { clipFrame, frameTime, type Need, type ShelfItem, type StudioView } from
 
 let root: Root
 let element: HTMLElement
-type ShelfProps = { v: StudioView; focus: { seq: number; id: string; t?: number } | null; onStage: (scene: string) => void }
+type ShelfProps = { v: StudioView; focus: { seq: number; id: string; t?: number; note?: string } | null; onStage: (scene: string) => void }
 let Shelf: (p: ShelfProps) => null
 const SHELF = '../src/renderer/src/studio/Shelf'
 const act$ = vi.fn(async (_id: string, _a: Record<string, unknown>) => ({}))
@@ -241,7 +241,9 @@ describe('the Shelf, drawn', () => {
     expect(element.querySelector('.review .ask .where')?.textContent).toBe('Change v1, at 3 marks')
     const list = () => [...element.querySelectorAll('.review .ask .mark-list li')].map(li => li.textContent)
     expect(list()).toEqual(['1Pointframe 12', '2Pointframe 12', '3Pointframe 48'])
-    expect([...element.querySelectorAll('.frame-ticks .tick')].map(b => b.textContent)).toEqual(['1', '2', '3'])
+    // one tick a frame: the two on frame 12 share one, named for both
+    expect([...element.querySelectorAll('.frame-ticks .tick')].map(b => b.textContent)).toEqual(['1·2', '3'])
+    expect(element.querySelector('.frame-ticks .tick')?.getAttribute('aria-label')).toBe('Marks 1, 2 at frame 12')
     // back to a mark from the list: the clip goes to its frame and shows the marks there, numbered
     act(() => (element.querySelector('.review .ask .mark-list li button') as HTMLButtonElement).click())
     expect(time).toBeCloseTo(12.5 / 24)
@@ -298,9 +300,9 @@ describe('the Shelf, drawn', () => {
     press(80, 60)
     // the rate lands before the note goes
     draw(view([item({ ...sea, fps: 24 })]))
-    // both now read as frame 12, ticked on the frame bar
+    // both now read as frame 12, on one tick of the frame bar
     expect([...element.querySelectorAll('.review .ask .mark-list li')].map(li => li.textContent)).toEqual(['1Pointframe 12', '2Pointframe 12'])
-    expect(element.querySelectorAll('.frame-ticks .tick')).toHaveLength(2)
+    expect([...element.querySelectorAll('.frame-ticks .tick')].map(b => b.textContent)).toEqual(['1·2'])
     act(() => {
       const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'both of these')
@@ -340,6 +342,95 @@ describe('the Shelf, drawn', () => {
     press()
     press()
     expect(numbers()).toEqual([1, 3, 99, 2, 4])
+  })
+
+  it('keeps a note not sent yet, its marks and words, while the person looks at another version and comes back', () => {
+    draw(view([item({ id: 'hero1', slot: 'Hero', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/hero1.png', created: 2 }), item({ id: 'sky', slot: 'Sky', version: 1, kind: 'png', file: '/films/opening/.conduit-studio/shelf/sky.png', created: 1 })]))
+    const card = (slot: string) => [...element.querySelectorAll<HTMLButtonElement>('.shelf-card')].find(b => b.textContent?.includes(slot))!
+    act(() => card('Hero').click())
+    const img = () => element.querySelector<HTMLImageElement>('.review img')!
+    const ready = () => {
+      Object.defineProperties(img(), { naturalWidth: { configurable: true, get: () => 320 }, naturalHeight: { configurable: true, get: () => 180 } })
+      act(() => void img().dispatchEvent(new Event('load')))
+      element.querySelector<HTMLElement>('.review .media-box')!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 180, right: 320, bottom: 180, x: 0, y: 0, toJSON: () => ({}) })
+    }
+    ready()
+    act(() => button('Ask for changes').click())
+    act(() => button('Point').click())
+    act(() => void element.querySelector('.review .marks')!.dispatchEvent(new MouseEvent('pointerdown', { clientX: 40, clientY: 40, button: 0, bubbles: true })))
+    act(() => void element.querySelector('.review .marks')!.dispatchEvent(new MouseEvent('pointerdown', { clientX: 80, clientY: 40, button: 0, bubbles: true })))
+    act(() => {
+      const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, '1 warmer, 2 gone')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => card('Sky').click())
+    expect(element.querySelector('.review .ask')).toBeNull()
+    act(() => card('Hero').click())
+    ready()
+    expect([...element.querySelectorAll('.review .ask .mark-list .mark-num')].map(x => x.textContent)).toEqual(['1', '2'])
+    expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.value).toBe('1 warmer, 2 gone')
+  })
+
+  it('opens a sent note on its clip at its moment with its marks drawn, and lets the player work under them', () => {
+    const point = (x: number) => ({ tool: 'point', pts: [[x, 40]], w: 320, h: 180 })
+    const v = {
+      ...view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4', fps: 24 })]),
+      notes: [
+        {
+          id: 'n1',
+          text: '1 brighter, 2 out',
+          to: 'a1',
+          created: 1,
+          status: 'sent',
+          seenIn: 'the shelf',
+          asset: { id: 'sea', slot: 'Sea', title: 'Sea', version: 1, kind: 'mp4', by: 'Nahida' },
+          marks: [
+            { n: 1, mark: point(40), t: 12.5 / 24 },
+            { n: 2, mark: point(80), t: 12.5 / 24 },
+            { n: 3, mark: point(200), t: 48.5 / 24 }
+          ]
+        }
+      ]
+    } as unknown as StudioView
+    let time = 0
+    const had = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, 'readyState')
+    Object.defineProperty(HTMLVideoElement.prototype, 'readyState', { configurable: true, get: () => 0 })
+    try {
+      draw(v, { seq: 1, id: 'sea', t: 12.5 / 24, note: 'n1' })
+      const video = element.querySelector<HTMLVideoElement>('.review video')!
+      Object.defineProperties(video, {
+        duration: { get: () => 4 },
+        videoWidth: { get: () => 320 },
+        videoHeight: { get: () => 180 },
+        paused: { get: () => true },
+        pause: { value: () => undefined },
+        currentTime: { get: () => time, set: (x: number) => ((time = x), video.dispatchEvent(new Event('seeked'))) }
+      })
+      act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+      act(() => void video.dispatchEvent(new Event('pause')))
+      expect(Math.round(time * 24 - 0.5)).toBe(12)
+      // the two marks of frame 12, faint and numbered; the controls stay reachable under them
+      expect(element.querySelectorAll('.review .marks .shape.faint')).toHaveLength(2)
+      expect([...element.querySelectorAll('.review .marks .mark-n text')].map(x => x.textContent)).toEqual(['1', '2'])
+      expect(element.querySelector('.review .marks')?.classList.contains('looking')).toBe(true)
+      // on to frame 48: its own mark
+      act(() => void (video.currentTime = 48.5 / 24))
+      expect([...element.querySelectorAll('.review .marks .mark-n text')].map(x => x.textContent)).toEqual(['3'])
+    } finally {
+      if (had) Object.defineProperty(HTMLVideoElement.prototype, 'readyState', had)
+      else delete (HTMLVideoElement.prototype as unknown as Record<string, unknown>).readyState
+    }
+  })
+
+  it('sends Go there on a note made on the shelf to its version at its moment, one mark or several', async () => {
+    const { shelfJump } = (await import(/* @vite-ignore */ SHELF)) as { shelfJump: (ch: Record<string, unknown>) => unknown }
+    const asset = { id: 'sea', slot: 'Sea', title: 'Sea', version: 1, kind: 'mp4', by: 'Nahida' }
+    expect(shelfJump({ id: 'n1', seenIn: 'the shelf', asset, t: 0.52 })).toEqual({ id: 'sea', t: 0.52, note: 'n1' })
+    expect(shelfJump({ id: 'n2', seenIn: 'the shelf', asset, marks: [{ n: 1 }, { n: 2, t: 1.5 }] })).toEqual({ id: 'sea', t: 1.5, note: 'n2' })
+    expect(shelfJump({ id: 'n3', seenIn: 'the shelf', asset })).toEqual({ id: 'sea', note: 'n3' })
+    // a change that uses a shelf version somewhere else goes where it was made
+    expect(shelfJump({ id: 'c1', seenIn: 'the Cut', asset, cut: 'working' })).toBeNull()
   })
 
   it('opens a clip from a mark in the Room on that mark’s frame', () => {

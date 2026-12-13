@@ -126,18 +126,16 @@ export function FrameBar({ video, fps, src, marks }: { video: RefObject<HTMLVide
       </span>
       {marks?.length && last ? (
         <div className="frame-ticks" aria-label={t('Marks along the clip')}>
-          {marks.map(m => (
-            <button
-              key={m.n}
-              className={'tick' + (m.f === frame ? ' on' : '')}
-              style={{ left: `${(Math.min(m.f, last) / last) * 100}%` }}
-              title={t('Mark {n} at frame {f}', { n: m.n, f: m.f })}
-              aria-label={t('Mark {n} at frame {f}', { n: m.n, f: m.f })}
-              onClick={() => go(m.f)}
-            >
-              {m.n}
-            </button>
-          ))}
+          {/* one tick a frame, naming every mark on it, so marks on one frame never hide each other */}
+          {[...new Set(marks.map(m => m.f))].map(f => {
+            const ns = marks.filter(m => m.f === f).map(m => m.n)
+            const label = ns.length > 1 ? t('Marks {n} at frame {f}', { n: ns.join(', '), f }) : t('Mark {n} at frame {f}', { n: ns[0], f })
+            return (
+              <button key={f} className={'tick' + (f === frame ? ' on' : '')} style={{ left: `${(Math.min(f, last) / last) * 100}%` }} title={label} aria-label={label} onClick={() => go(f)}>
+                {ns.join('·')}
+              </button>
+            )
+          })}
         </div>
       ) : null}
     </div>

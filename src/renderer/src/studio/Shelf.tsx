@@ -5,7 +5,7 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, MAX_MARKS, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView } from '@shared/studio'
+import { MARK_TOOLS, MAX_MARKS, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
@@ -19,6 +19,17 @@ const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const VIDEO = /^(mp4|mov|webm|m4v)$/
 
 type Filter = 'all' | 'waiting' | 'approved' | 'declined'
+/** A version to show: `t` the moment to park a clip on, `note` the note or change whose marks are drawn there. */
+export type ShelfFocus = { seq: number; id: string; t?: number; note?: string }
+/** Where "Go there" on a note or change made on the shelf goes: its version, at its moment, with its marks drawn. */
+export function shelfJump(ch: Anchor & { id?: string }): Omit<ShelfFocus, 'seq'> | null {
+  if (!ch.asset || ch.seenIn !== 'the shelf') return null
+  const t0 = ch.t ?? ch.marks?.find(m => m.t !== undefined)?.t
+  return { id: ch.asset.id, ...(t0 !== undefined ? { t: t0 } : {}), ...(ch.id ? { note: ch.id } : {}) }
+}
+
+/** What the person was writing on a version and hadn't sent, kept while they look at others. */
+type Draft = { asking: 'changes' | 'decline' | null; text: string; marks: Drawn[]; seq: number }
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
 const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ? t('Circle') : k === 'draw' ? t('Draw') : t('Region'))
 
@@ -38,7 +49,7 @@ function shotsUsing(v: StudioView, all: ShelfItem[]): { n: number; scene: string
   return scenes.map(s => ({ n: items.findIndex(x => x.id === s.id) + 1, scene: s.id })).filter(x => x.n > 0)
 }
 
-export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: number; id: string; t?: number } | null; onStage: (scene: string) => void }) {
+export function Shelf({ v, focus, onStage }: { v: StudioView; focus: ShelfFocus | null; onStage: (scene: string) => void }) {
   // one card per slot, its newest version first; slots newest first
   const slots = useMemo(() => {
     const by = new Map<string, ShelfItem[]>()
@@ -48,8 +59,11 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
   const [filter, setFilter] = useState<Filter>('all')
   const [pick, setPick] = useState<string | null>(null)
   const [error, setError] = useState('')
+  // the version shown and where: from the Room (focus), or a mark of a note on another version of this slot
+  const [look, setLook] = useState<ShelfFocus | null>(null)
+  const drafts = useRef(new Map<string, Draft>())
   useEffect(() => {
-    if (focus) (setPick(focus.id), setFilter('all'))
+    if (focus) (setPick(focus.id), setFilter('all'), setLook(focus))
   }, [focus])
   const lead = (all: ShelfItem[]) => all.find(e => e.approved) ?? all[0]
   const shown = slots.filter(all => {
@@ -131,7 +145,18 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
             {shown.length ? null : <div className="dim empty">{t('Nothing here.')}</div>}
           </div>
         </div>
-        {current ? <Review key={current.id} v={v} e={current} all={slots.find(s => s[0].slot === current.slot) ?? [current]} start={focus?.id === current.id && focus.t !== undefined ? { seq: focus.seq, t: focus.t } : null} onPick={setPick} onStage={onStage} /> : null}
+        {current ? <Review
+            key={current.id}
+            v={v}
+            e={current}
+            all={slots.find(s => s[0].slot === current.slot) ?? [current]}
+            start={look?.id === current.id ? look : null}
+            draft={drafts.current.get(current.id)}
+            onDraft={d => void (d ? drafts.current.set(current.id, d) : drafts.current.delete(current.id))}
+            onPick={setPick}
+            onLook={f => (setPick(f.id), setLook(f))}
+            onStage={onStage}
+          /> : null}
       </div>
     </section>
   )
@@ -269,13 +294,39 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
 type Drawn = { n: number; mark: FrameMark; t?: number; f?: number }
 
 /** One version large, the others beside it, and what the person does about it. */
-function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: ShelfItem; all: ShelfItem[]; start: { seq: number; t: number } | null; onPick: (id: string) => void; onStage: (scene: string) => void }) {
+function Review({
+  v,
+  e,
+  all,
+  start,
+  draft,
+  onDraft,
+  onPick,
+  onLook,
+  onStage
+}: {
+  v: StudioView
+  e: ShelfItem
+  all: ShelfItem[]
+  start: ShelfFocus | null
+  draft: Draft | undefined
+  onDraft: (d: Draft | null) => void
+  onPick: (id: string) => void
+  onLook: (f: ShelfFocus) => void
+  onStage: (scene: string) => void
+}) {
   const [compare, setCompare] = useState<string | null>(null)
-  const [asking, setAsking] = useState<'changes' | 'decline' | null>(null)
-  const [text, setText] = useState('')
+  // a note not sent yet comes back as it was left when the person looks at another version and returns
+  const [asking, setAsking] = useState<'changes' | 'decline' | null>(draft?.asking ?? null)
+  const [text, setText] = useState(draft?.text ?? '')
   // a note takes several marks, each on the moment of the clip it was drawn at, numbered in the order drawn
-  const [marks, setMarks] = useState<Drawn[]>([])
-  const markSeq = useRef(0)
+  const [marks, setMarks] = useState<Drawn[]>(draft?.marks ?? [])
+  const markSeq = useRef(draft?.seq ?? 0)
+  useEffect(() => {
+    onDraft(asking || text || marks.length ? { asking, text, marks, seq: markSeq.current } : null)
+  }, [asking, text, marks])
+  // a sent note's marks, drawn where they were made while the person looks back at them
+  const [sent, setSent] = useState<Drawn[]>([])
   const [drawing, setDrawing] = useState<FrameMark | null>(null)
   const [tool, setTool] = useState<MarkTool>('circle')
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
@@ -300,6 +351,7 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
   // the marks on the moment shown: every one on a picture, those of this frame on a clip
   const here = (d: Drawn) => picture || (at !== null && d.t !== undefined && (d.f !== undefined ? d.f === atFrame : Math.abs(d.t - at) < 0.001))
   const shown = framed.filter(here)
+  const sentShown = asking ? [] : sent.map(d => ({ ...d, f: d.t !== undefined ? frameAt(d.t) : undefined })).filter(here)
   const addMark = (m: FrameMark) => {
     if (marks.length >= MAX_MARKS) return
     const t0 = video && at !== null ? at : undefined
@@ -323,11 +375,21 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
     if (e.fps && d.f !== undefined) goToFrame(el, d.f, e.fps)
     else (el.pause(), (el.currentTime = d.t))
   }
-  // opened from a mark in the Room: the clip parks on that mark's frame once it can seek
+  // the marks of a note or change, one mark or several, as they were drawn
+  const marksOf = (id: string | undefined): Drawn[] => {
+    const a = id ? (v.notes.find(n => n.id === id) ?? v.changes.find(c => c.id === id)) : undefined
+    if (!a) return []
+    if (a.marks?.length) return a.marks.map(m => ({ n: m.n, mark: m.mark, ...(m.t !== undefined ? { t: m.t } : {}) }))
+    return a.mark ? [{ n: 1, mark: a.mark, ...(a.t !== undefined ? { t: a.t } : {}) }] : []
+  }
+  // opened at a note (from the Room, a change, or a mark): its marks drawn, and a clip parked on the moment once it can seek
   useEffect(() => {
+    if (!start) return
+    setSent(marksOf(start.note))
     const el = vid.current
-    if (!start || !el) return
-    const go = () => showMark({ t: start.t, f: frameAt(start.t) })
+    if (start.t === undefined || !el) return
+    const at0 = start.t
+    const go = () => showMark({ t: at0, f: frameAt(at0) })
     if (el.readyState >= 1) return go()
     el.addEventListener('loadedmetadata', go, { once: true })
     return () => el.removeEventListener('loadedmetadata', go)
@@ -434,9 +496,10 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
                 <audio src={url} controls />
               </div>
             )}
-            {size && (shown.length || drawing || (canMark && asking === 'changes')) ? (
+            {size && (shown.length || sentShown.length || drawing || (canMark && asking === 'changes')) ? (
               <div
-                className={`marks t-${tool}` + (video ? ' on-video' : '')}
+                // only looking (a sent note's marks): the player's controls stay under the pointer
+                className={`marks t-${tool}` + (video ? ' on-video' : '') + (asking === 'changes' ? '' : ' looking')}
                 onPointerDown={x => {
                   if (!canMark || asking !== 'changes' || x.button !== 0) return
                   const p = point(x)
@@ -466,6 +529,24 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
                         const r = Math.max(11, size.w / 90)
                         return (
                           <g key={'n' + d.n} className="mark-n">
+                            <circle cx={px} cy={py} r={r} />
+                            <text x={px} y={py} fontSize={r * 1.25} textAnchor="middle" dominantBaseline="central">
+                              {d.n}
+                            </text>
+                          </g>
+                        )
+                      })
+                    : null}
+                  {/* a sent note's marks, looked back at: faint, numbered when there are several */}
+                  {sentShown.map(d => (
+                    <Shape key={'s' + d.n} m={d.mark} faint />
+                  ))}
+                  {sent.length > 1
+                    ? sentShown.map(d => {
+                        const [px, py] = pinOf(d.mark)
+                        const r = Math.max(11, size.w / 90)
+                        return (
+                          <g key={'sn' + d.n} className="mark-n faint">
                             <circle cx={px} cy={py} r={r} />
                             <text x={px} y={py} fontSize={r * 1.25} textAnchor="middle" dominantBaseline="central">
                               {d.n}
@@ -606,7 +687,7 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
               live={v.agents.filter(a => a.state !== 'gone')}
               nameOf={id => v.agents.find(a => a.id === id)?.name ?? t('An agent')}
               // a mark on the version shown goes to its frame; one on another version shows that version first
-              onMark={m => (n.asset?.id === e.id ? showMark({ t: m.t, f: m.t !== undefined ? frameAt(m.t) : undefined }) : onPick(n.asset!.id))}
+              onMark={m => onLook({ seq: Date.now(), id: n.asset!.id, ...(m.t !== undefined ? { t: m.t } : {}), note: n.id })}
             />
           ))}
         </div>
