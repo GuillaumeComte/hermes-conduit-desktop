@@ -94,7 +94,11 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '')
 export const GIT_BASH_NEEDED = 'Git for Windows is needed to run commands on this computer. Install it from https://git-scm.com/download/win, then restart Conduit.'
 export const BASH_NEEDED = 'Bash is needed to run commands on this computer. Install it, then restart Conduit.'
 const NOT_ALLOWED = 'Run on this computer is turned off for this bot in Conduit.'
-const NO_OWNER = 'This Hermes doesn’t say which bot is asking. Update Hermes to 1.0.3 or newer to run on this computer.'
+// Hermes words a refusal as "The user's computer did not allow this action (<message>)" and a 'no' as
+// "The user declined to let you … on their computer (<reason>)": both say where the fix is, so the bot
+// doesn't send the user to update the wrong app or to Hermes Desktop's settings (live test, 12-13).
+const NO_OWNER = 'Hermes on the server is too old to say which bot is asking. Update Hermes on the server to 1.0.3 or newer; Conduit for desktop needs no update.'
+export const OFF_REASON = 'Run on this computer is off for this bot in Conduit for desktop; the user turns it on in Conduit’s Settings, Browser page'
 
 /**
  * Judges every `device.*` request, for the dashboard (`host`) it came over
@@ -134,11 +138,11 @@ export class DeviceAuthority {
   }
 
   /** The bot a request is for, or why it isn't let in. */
-  private agent(host: string, params: { device_id?: unknown; profile?: unknown }): { key: string; profile: string } | { refused: { ok: false; code: number; message: string } } {
+  private agent(host: string, params: { device_id?: unknown; profile?: unknown }): { key: string; profile: string } | { refused: { ok: false; code: number; message: string }; off?: true } {
     if (str(params.device_id) !== this.deps.deviceId()) return { refused: notThis() }
     const profile = str(params.profile)
     if (!profile) return { refused: refuse(NO_OWNER) }
-    if (!this.allowed(host, profile)) return { refused: refuse(NOT_ALLOWED) }
+    if (!this.allowed(host, profile)) return { refused: refuse(NOT_ALLOWED), off: true }
     return { key: pcAllowKey(host, profile), profile }
   }
 
@@ -167,39 +171,38 @@ export class DeviceAuthority {
    */
   async authorize(host: string, hermes: string, requestId: string, params: DeviceAuthorizeRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<DeviceAuthorizeResult>> {
     const who = this.agent(host, params)
-    if ('refused' in who) {
-      // Off for this bot is a no Hermes words as "turned off", not an error.
-      const refused = who.refused as { ok: false; code: number; message: string }
-      return refused.message === NOT_ALLOWED ? { ok: true, result: { denied: true, reason: 'off' } } : refused
-    }
+    // Off for this bot is a no Hermes words with our reason, not an error.
+    if ('refused' in who) return who.off ? { ok: true, result: { denied: true, reason: OFF_REASON } } : who.refused
     const sessionId = str(params.session_id)
     const key = `${who.key}\n${sessionId}`
+    // Each Hermes numbers its own requests, so a request is known by its dashboard and its id.
+    const request = `${host}\n${requestId}`
     const closes = this.closes.get(host) ?? 0
     if (this.asking.has(key)) {
-      this.waiting.add(requestId)
+      this.waiting.add(request)
       try {
         while (this.asking.has(key)) await this.asking.get(key)!.catch(() => undefined)
       } finally {
-        this.waiting.delete(requestId)
+        this.waiting.delete(request)
       }
       // Its socket closed or Hermes withdrew it while it waited: a card for it would reach no one.
-      const gone = this.withdrawn.delete(requestId) || (this.closes.get(host) ?? 0) !== closes
+      const gone = this.withdrawn.delete(request) || (this.closes.get(host) ?? 0) !== closes
       if (gone) return { ok: true, result: { denied: true, reason: 'no answer' } }
     }
     // Answered while it waited: a chat that was let in, or a bot that was unticked.
-    if (!this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: 'off' } }
+    if (!this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: OFF_REASON } }
     const kept = this.liveSessionGrant(who.key, sessionId)
     if (kept) return { ok: true, result: { grant: kept.grant, scope: 'session', expires_in_s: kept.expiresIn } }
     const close = new AbortController()
     const timer = setTimeout(() => close.abort(), ASK_TIMEOUT_MS)
-    this.asks.set(requestId, { close, agent: who.key, host })
+    this.asks.set(request, { close, agent: who.key, host })
     this.deps.changed()
     const asked = this.deps
       .ask({ bot: who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }, close.signal)
       .catch((): AskAnswer => 'deny')
       .finally(() => {
         clearTimeout(timer)
-        this.asks.delete(requestId)
+        this.asks.delete(request)
         this.deps.changed()
       })
     this.asking.set(key, asked)
@@ -214,9 +217,10 @@ export class DeviceAuthority {
   }
 
   /** Hermes withdrew a request (answered elsewhere, timed out, the turn stopped): its card goes. */
-  cancelRequest(requestId: string): void {
-    this.asks.get(requestId)?.close.abort()
-    if (this.waiting.has(requestId)) this.withdrawn.add(requestId)
+  cancelRequest(host: string, requestId: string): void {
+    const request = `${host}\n${requestId}`
+    this.asks.get(request)?.close.abort()
+    if (this.waiting.has(request)) this.withdrawn.add(request)
   }
 
   /**
@@ -516,8 +520,11 @@ const ASK_SUMMARY_MAX = 2_000
 export function devicePage(ask: DeviceAsk): string {
   const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
   const shown = ask.detail.length > ASK_DETAIL_MAX ? `${ask.detail.slice(0, ASK_DETAIL_MAX)}\n… ${t('{count} more characters not shown', { count: ask.detail.length - ASK_DETAIL_MAX })}` : ask.detail
-  const detail = shown && shown !== ask.summary ? `<pre>${esc(shown)}</pre>` : ''
-  const summary = ask.summary.length > ASK_SUMMARY_MAX ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
+  // A long summary shows its head on the line; the rest is in the box below (the detail, or the summary whole).
+  const cut = ask.summary.length > ASK_SUMMARY_MAX
+  const summary = cut ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
+  const boxed = shown || (cut ? ask.summary.slice(0, ASK_DETAIL_MAX) : '')
+  const detail = boxed && (cut || boxed !== ask.summary) ? `<pre>${esc(boxed)}</pre>` : ''
   return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
