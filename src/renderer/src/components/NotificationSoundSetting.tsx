@@ -25,6 +25,7 @@ export function NotificationSoundSetting() {
           value={sound}
           onChange={picked => {
             const next = picked as NotificationSound
+            if (!NOTIFICATION_SOUNDS.includes(next)) return
             setSound(next)
             saveNotificationSound(next)
             playNotificationSound(next)

@@ -65,7 +65,7 @@ export function notificationSoundFile(sound: NotificationSound): string | null {
 
 let playing: HTMLAudioElement | null = null
 
-/** Plays a tone once, stopping one still playing (a burst of notifications sounds once at a time). */
+/** Plays a tone once, stopping one this window still plays (a burst of its notifications sounds once at a time). */
 export function playNotificationSound(sound: NotificationSound): void {
   const file = notificationSoundFile(sound)
   playing?.pause()

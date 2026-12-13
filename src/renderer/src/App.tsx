@@ -297,6 +297,7 @@ import { hiddenNow, projectIndex, readHiddenProjects } from './state/hiddenProje
 import { hiddenSourcesReader } from './state/hiddenSources'
 import { AppBadgeSetting } from './components/AppBadgeSetting'
 import { NotificationSoundSetting } from './components/NotificationSoundSetting'
+import { loadNotificationSound, playNotificationSound, withNotificationSound } from './state/notificationSound'
 import { readRowFor, useOpenChatRead } from './state/openChatRead'
 import { isDone, useChatDone } from './state/chatDone'
 import { useHiddenRowReads } from './state/hiddenRows'
@@ -3655,8 +3656,12 @@ function Shell({
       // Said aloud, or shown when this computer has no voice to say it with: an answered test always confirms itself.
       const line = testCallSpokenLine(call.name || 'Hermes')
       const show = () => {
-        // Not showNotification: it answers the ring the user just took, so it asks for no attention.
-        if (typeof Notification !== 'undefined') new Notification(t('Try a test call'), { body: line, tag: `test-${call.id}` })
+        // Not showNotification: it answers the ring the user just took, so it asks for no attention. It plays the picked sound, as every notification does.
+        if (typeof Notification !== 'undefined') {
+          const sounded = withNotificationSound({ body: line, tag: `test-${call.id}` }, loadNotificationSound())
+          new Notification(t('Try a test call'), sounded.options)
+          if (sounded.plays && Notification.permission === 'granted') playNotificationSound(sounded.plays)
+        }
       }
       if (computerCanSpeak()) void speakOnComputer(line).done.catch(show)
       else show()
