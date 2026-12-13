@@ -97,6 +97,29 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     expect(await pending).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
   })
 
+  it('opens no card for a waiting action whose socket closed or that Hermes withdrew', async () => {
+    const h = harness(on('atlas'))
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    let opened = 0
+    deps.ask = (_ask, signal) => {
+      opened++
+      return new Promise<AskAnswer>(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    }
+    const first = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const waiter = h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas'))
+    const withdrawn = h.authority.authorize(HOST, 'hermes', 'r3', authorize('atlas', 's2'))
+    const behind = h.authority.authorize(HOST, 'hermes', 'r4', authorize('atlas', 's2'))
+    await Promise.resolve()
+    h.authority.cancelRequest('r4')
+    h.authority.cancelRequest('r3')
+    expect(await withdrawn).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    expect(await behind).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    h.authority.closeAsksOf(HOST)
+    expect(await first).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    expect(await waiter).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    expect(opened).toBe(2)
+  })
+
   it('asks once for a burst of actions in one chat', async () => {
     const h = harness(on('atlas'), ['chat'])
     const [a, b] = await Promise.all([h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas')), h.authority.authorize(HOST, 'hermes', 'r2', authorize('atlas'))])
