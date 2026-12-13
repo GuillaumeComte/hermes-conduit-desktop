@@ -72,6 +72,13 @@ export function Cut({
   const [kind, setKind] = useState<ChangeKind>('change')
   const [text, setText] = useState('')
   const [hint, setHint] = useState('')
+  // where a saved copy went (or why it wasn't saved), shown in the hint line for a while
+  const [savedNote, setSavedNote] = useState<{ text: string; failed?: boolean } | null>(null)
+  useEffect(() => {
+    if (!savedNote) return
+    const id = setTimeout(() => setSavedNote(null), 10_000)
+    return () => clearTimeout(id)
+  }, [savedNote])
   const [busy, setBusy] = useState(false)
   // a stretch of the take behind a shot, offered from "Where shot N comes from"
   const [srcPick, setSrcPick] = useState<SourcePick | null>(null)
@@ -314,6 +321,20 @@ export function Cut({
         >
           {t('Save pass')}
         </button>
+        <button
+          title={t('Save this Cut as a video file on your computer, as Studio plays it (preview size)')}
+          disabled={!c?.file}
+          onClick={async () => {
+            if (!c?.file) return
+            const name = cuts.find(([id]) => id === pick)?.[1] ?? t('Working Cut')
+            const r = await host().act(v.id, { op: 'save-cut', file: c.file, name })
+            const saved = (r.ok as { saved?: string } | null)?.saved
+            if (r.error) setSavedNote({ text: r.error, failed: true })
+            else if (saved) setSavedNote({ text: t('Saved {file}', { file: saved }) })
+          }}
+        >
+          {t('Save a copy…')}
+        </button>
         <div className="seg minor" role="group" aria-label={t('How much to show')}>
           <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => onDetail(false)}>
             {t('Overview')}
@@ -422,7 +443,13 @@ export function Cut({
         </button>
         </div>
       </div>
-      <div className="dim hint">{t('Shift-drag on the picture, or press I and O, to select a range. Drag on the music, or press a sound, to select it.')}</div>
+      {savedNote ? (
+        <div className={'hint saved-note' + (savedNote.failed ? ' stale' : ' dim')} role="status">
+          {savedNote.text}
+        </div>
+      ) : (
+        <div className="dim hint">{t('Shift-drag on the picture, or press I and O, to select a range. Drag on the music, or press a sound, to select it.')}</div>
+      )}
       {composing && c?.file ? (
         <Compose
           kind={kind}
