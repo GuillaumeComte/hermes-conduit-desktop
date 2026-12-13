@@ -69,7 +69,8 @@ import {
   type SourceInfo,
   type StudioView,
   type Track,
-  type ProductionGlance
+  type ProductionGlance,
+  filmChatTitle
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
@@ -2538,7 +2539,7 @@ export class Production extends EventEmitter {
         ? `Conduit Studio: ${this.person} answered on ${n.id} in "${this.s.title}": "${answer.slice(0, 200)}". Call ${notes} to read the whole thread with its frame, then answer with ${reply} or make the change and close it with ${ack}.${this.stillOpen(a.id, ns)}`
         : `Conduit Studio: ${this.person} sent ${ns.length} change${ns.length > 1 ? 's' : ''} together on "${this.s.title}" (${n.batch ?? n.id}): ${ns
             .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
-            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.${this.stillOpen(a.id, ns)}`
+            .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${a.chat ? `Ask or answer about a note on its thread with ${reply}; anything about the whole film, just say here: ${this.person} reads this chat in Studio.` : `${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.`}${this.stillOpen(a.id, ns)}`
     if (caps.live) {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
@@ -3005,7 +3006,7 @@ export class Production extends EventEmitter {
     return this.s.notes.some(n => n.to === a.id && n.status !== 'done') ? 'waiting' : 'idle'
   }
 
-  join(b: { kind: AgentKind; name?: string; sessionId?: string; pid?: number; socket?: string; token?: string; version?: string; cwd?: string; machine?: string; host?: string; profile?: string }): Agent {
+  join(b: { kind: AgentKind; name?: string; sessionId?: string; pid?: number; socket?: string; token?: string; version?: string; cwd?: string; machine?: string; host?: string; profile?: string; chatTitle?: string }): Agent {
     const name = b.name || 'Claude'
     const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-')
     // a bot is one agent by its profile on its Hermes, whichever chat calls
@@ -3018,12 +3019,17 @@ export class Production extends EventEmitter {
           ? `hermes-${slug(b.profile === 'default' ? name : b.profile)}-${createHash('sha1').update(b.host ?? '').digest('hex').slice(0, 4)}`
           : `${b.kind}-${slug(name)}`
     const prev = this.s.agents[id]
+    // a bot with a chat for this film stays on it whichever chat calls; Hermes compacting that chat into a new one
+    // keeps its title, so a call from a chat of that title moves the pin there
+    let chat = prev?.chat
+    if (chat && b.sessionId && b.sessionId !== chat && b.chatTitle?.startsWith(filmChatTitle(this.s.title))) chat = b.sessionId
     const a: Agent = {
       ...prev,
       id,
       name,
       kind: b.kind,
-      sessionId: b.sessionId ?? prev?.sessionId,
+      ...(chat ? { chat } : {}),
+      sessionId: chat ?? b.sessionId ?? prev?.sessionId,
       pid: b.pid,
       socket: b.socket,
       token: b.token,
@@ -3074,6 +3080,14 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  /** A bot's chat for this film: Studio reaches it only there from now on (filmChat.ts). */
+  pinChat(agentId: string, chat: string, home?: string): void {
+    const a = this.s.agents[agentId]
+    if (!a) return
+    Object.assign(a, { chat, sessionId: chat, ...(home && home !== chat ? { home } : {}) })
+    this.push()
+  }
+
   agentById(agentId: string): Agent | undefined {
     return this.s.agents[agentId]
   }
@@ -3101,14 +3115,19 @@ export class Production extends EventEmitter {
     }, WORKING_MS + 100)
   }
 
-  brief(remote = false): string {
+  brief(remote = false, o: { agent?: string; from?: string } = {}): string {
     const pins = this.pins()
+    const chat = o.agent ? this.s.agents[o.agent]?.chat : undefined
     if (remote)
       return [
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
-        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id. Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
+        `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${
+          chat
+            ? `Ask a question about a note, or answer one they wrote on its thread, with reply (id, text). Anything about the whole film goes in your chat for this film ("${filmChatTitle(this.s.title)}"), in plain words: ${this.person} reads it in Studio's Room.${o.from && o.from !== chat ? ` You're calling from another chat: finish what you're doing here, and leave the rest of the film's work to that chat, where Studio sends its notes.` : ''}`
+            : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id.`
+        } Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
         `When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with need (slot, prompt, kind, shape, seconds): they make it elsewhere and drop it on that slot in Studio, and you're told with your notes. Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]

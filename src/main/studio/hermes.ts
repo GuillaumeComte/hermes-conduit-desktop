@@ -270,7 +270,8 @@ export class HermesRelay {
       name: (call.bot || call.profile || 'Hermes').slice(0, 64),
       sessionId: call.session || undefined,
       host,
-      profile: call.profile || 'default'
+      profile: call.profile || 'default',
+      ...(call.chat ? { chatTitle: call.chat.slice(0, 200) } : {})
     }
     const args: Record<string, unknown> = { ...(call.args ?? {}) }
     const me = this.deps.computer()
@@ -357,7 +358,7 @@ export interface CodexReach {
   poke(a: Agent, text: string): Promise<{ ok: boolean; why?: string }>
 }
 
-export function reachWith(local: AgentReach, relay: () => HermesRelay | null, codex: () => CodexReach | null = () => null, claude: () => CodexReach | null = () => null): AgentReach {
+export function reachWith(local: AgentReach, relay: () => Pick<HermesRelay, 'capabilities' | 'poke'> | null, codex: () => CodexReach | null = () => null, claude: () => CodexReach | null = () => null): AgentReach {
   // Codex, or a Claude Code Studio started (known by the key it gave it): reached through the host that runs it
   const started = (a: Agent) => (a.kind === 'codex' ? codex() : a.kind === 'claude-code' && a.sessionId?.startsWith(STUDIO_CLAUDE) ? claude() : null)
   return {

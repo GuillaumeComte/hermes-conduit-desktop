@@ -2106,6 +2106,28 @@ describe('Hermes bots through their plugin', () => {
     expect(String(named.message)).toContain('start=true')
   })
 
+  it('keeps a bot with a chat for the film on that chat, follows the chat when Hermes compacts it, and has it talk there', async () => {
+    await hp.call('join')
+    const id = Object.keys(p.view('', null).agents.reduce((m, a) => ({ ...m, [a.id]: 1 }), {}))[0]
+    p.pinChat(id, 'film-1', 's-1')
+    expect(p.agentById(id)).toMatchObject({ chat: 'film-1', home: 's-1', sessionId: 'film-1' })
+    // its Bot Chat calls again: Studio still reaches it in the film's chat, and the brief says so
+    const joined = await hp.call('join', {}, { session: 's-2', chat: 'Bot Chat' })
+    expect(p.agentById(id)?.sessionId).toBe('film-1')
+    expect(String(joined.data?.brief)).toContain('Opening · Studio')
+    expect(String(joined.data?.brief)).toContain("finish what you're doing here")
+    // a call from the film's chat is told to talk there, and doesn't hear it's calling from elsewhere
+    const there = await hp.call('join', {}, { session: 'film-1', chat: 'Opening · Studio' })
+    expect(String(there.data?.brief)).not.toContain('calling from another chat')
+    // what's about the whole film is said in the chat, not as a thread
+    const said = await hp.call('reply', { text: 'Looks good' }, { session: 'film-1', chat: 'Opening · Studio' })
+    expect(said).toMatchObject({ ok: false })
+    expect(String(said.message)).toContain('Opening · Studio')
+    // Hermes compacted the film's chat into a new one of the same title: the pin moves there
+    await hp.call('notes', {}, { session: 'film-2', chat: 'Opening · Studio #2' })
+    expect(p.agentById(id)).toMatchObject({ chat: 'film-2', sessionId: 'film-2' })
+  })
+
   it('publishes a file the plugin carries, fetches one back, and refuses code scenes', async () => {
     const published = await hp.call('publish', { title: 'Shot 4', slot: 'Shot 4', note: 'the bridge' }, { blob: Buffer.from('clip one') })
     expect(published).toMatchObject({ ok: true, data: { slot: 'Shot 4', version: 1 } })

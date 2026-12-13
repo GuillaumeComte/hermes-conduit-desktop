@@ -12,7 +12,7 @@ import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
-import { faceColor, Side } from './Side'
+import { faceColor, Side, sideWidth } from './Side'
 import { Stage, type StageFocus } from './Stage'
 import { Shelf } from './Shelf'
 import type { Here } from './Film'
@@ -20,6 +20,7 @@ import type { Here } from './Film'
 const LAST = 'conduit.studio.last'
 const DETAIL = 'conduit.studio.detail'
 const SIDE = 'conduit.studio.side'
+const SIDE_W = 'conduit.studio.sideWidth'
 
 /** Under the production's name: how long the Working Cut runs and how many shots it has. */
 function summary(v: StudioView): string {
@@ -243,6 +244,13 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [more, setMore] = useState(false)
   // the side panel folds away so the footage gets the width; the choice stays
   const [sideOpen, setSideOpen] = useState(() => localStorage.getItem(SIDE) !== '0')
+  // the width the person dragged the side panel to (a full chat needs room); none: the usual width
+  const [sideW, setSideW] = useState<number | null>(() => Number(localStorage.getItem(SIDE_W)) || null)
+  const widen = (w: number | null) => {
+    if (w) localStorage.setItem(SIDE_W, String(w))
+    else localStorage.removeItem(SIDE_W)
+    setSideW(w)
+  }
   const showSide = (on: boolean) => {
     localStorage.setItem(SIDE, on ? '1' : '0')
     setSideOpen(on)
@@ -409,7 +417,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           </div>
         ))}
       {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
-      <main className={sideOpen ? '' : 'side-shut'}>
+      <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `${sideWidth(sideW, window.innerWidth)}px` } : undefined}>
         {shown === 'board' ? (
           <Board
             v={v}
@@ -448,7 +456,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             }}
           />
         )}
-        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} shownKey={shownCut?.key} /> : <span />}
+        {sideOpen ? <Side v={v} to={to} here={shown === 'stage' ? here : null} onTo={pickTo} onJump={jump} onAgents={() => setAgents(true)} onCompare={compareBatch} onShelf={openShelf} onWidth={widen} shownKey={shownCut?.key} /> : <span />}
       </main>
       {agents ? <AgentsSheet id={v.id} onClose={() => setAgents(false)} /> : null}
       {activity ? <ActivitySheet log={v.log} onClose={() => setActivity(false)} /> : null}

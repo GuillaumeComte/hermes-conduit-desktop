@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os'
 import { basename, delimiter, join, resolve } from 'node:path'
 import { t } from '../../shared/i18n'
-import { NEED_FILE, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
+import { NEED_FILE, filmChatTitle, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
@@ -21,6 +21,7 @@ import { toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandAnswer, type CommandTrust } from './production'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { ClaudeHost, savedClaude } from './claude'
+import { FilmChats } from './filmChat'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
@@ -142,9 +143,20 @@ let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
 let codex: CodexHost | null = null
 let claude: ClaudeHost | null = null
+let filmChats: FilmChats | null = null
+/** The open production an agent object belongs to (a production pokes its own agents). */
+const holderOf = (a: { id: string }) => [...productions.values()].find(p => p.agentById(a.id) === a)
 const reach = reachWith(
   localReach,
-  () => relay,
+  // a Hermes bot is reached in its chat for the film, made the first time Studio reaches it
+  () =>
+    relay && {
+      capabilities: a => relay!.capabilities(a),
+      poke: (a, text) => {
+        const p = holderOf(a)
+        return p && filmChats ? filmChats.poke(p, a, text, (b, t) => relay!.poke(b, t)) : relay!.poke(a, text)
+      }
+    },
   () => codex && { capabilities: a => codex!.capabilities(a, agentProductionOf(a)), poke: (a, text) => codex!.poke(a, agentProductionOf(a), text) },
   () => claude && { capabilities: a => claude!.capabilities(a, agentProductionOf(a)), poke: (a, text) => claude!.poke(a, agentProductionOf(a), text) }
 )
@@ -162,6 +174,14 @@ function agentProductionOf(a: { sessionId?: string; id?: string }): CodexProduct
 
 /** The dashboards Conduit is connected to, for the Hermes bots' relay; main's index sets them once. */
 let hermesHosts: { hosts: () => string[]; link: (host: string) => HermesLink | null } = { hosts: () => [], link: () => null }
+/** The address of Conduit's own chat page for a chat, docked (main's index sets it): '' when the app page isn't loaded. */
+let chatPage: (chat: { id: string; host: string; profile: string; title: string; author: string }) => string = () => ''
+/** Main's index says how a docked chat in Studio's window is let in and wired (its gateway calls and events). */
+let watchChats: (win: BrowserWindow) => void = () => {}
+export function setStudioChats(c: { page: typeof chatPage; watch: typeof watchChats }): void {
+  chatPage = c.page
+  watchChats = c.watch
+}
 export function setStudioHermes(h: typeof hermesHosts): void {
   hermesHosts = h
 }
@@ -214,6 +234,8 @@ function byId(id: string): Production | undefined {
 function forAgent(info: AgentInfo): Production | undefined {
   // a bot: the production it last worked on here, else the one the person has open
   if (info.kind === 'hermes') {
+    const filmOf = info.sessionId ? [...productions.values()].find(p => p.hermesAgent(info.host ?? '', info.profile ?? '')?.chat === info.sessionId) : undefined
+    if (filmOf) return filmOf
     const mine = [...productions.values()]
       .map(p => ({ p, a: p.hermesAgent(info.host ?? '', info.profile ?? '') }))
       .filter(x => x.a)
@@ -366,9 +388,11 @@ export function openStudioWindow(productionId?: string): void {
     title: 'Conduit Studio',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0b0d12' : '#f5f5f7',
     autoHideMenuBar: true,
-    webPreferences: { preload: join(__dirname, '../preload/studio.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+    // the Room docks a bot's film chat as Conduit's own chat page; main's index lets in only that (watchChats)
+    webPreferences: { preload: join(__dirname, '../preload/studio.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, webviewTag: true }
   })
   studioWindow = win
+  watchChats(win)
   keepWindowPlace(win, 'studio', place)
   win.on('ready-to-show', () => (place.maximized ? win.maximize() : win.show()))
   win.on('closed', () => {
@@ -454,6 +478,7 @@ type Act =
   | { op: 'codex-stop' }
   | { op: 'claude-check' }
   | { op: 'claude-start'; text?: string }
+  | { op: 'chat-open'; agent: string }
 
 async function act(id: string, a: Act): Promise<unknown> {
   const p = byId(id)
@@ -526,6 +551,16 @@ async function act(id: string, a: Act): Promise<unknown> {
       const r = await claude.start(asCodexProduction(p), String(a.text ?? '').slice(0, 4000))
       p.changed()
       return r
+    }
+    case 'chat-open': {
+      // the Room opens on a bot: its chat for this film (made the first time, with no turn), as Conduit's own chat page
+      const agent = p.agentById(String(a.agent))
+      if (!agent) throw new Error('That agent left this production.')
+      if (!filmChats) throw new Error('Conduit Studio is off')
+      const { chat } = await filmChats.ensure(p, agent)
+      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: filmChatTitle(p.title), author: agent.name })
+      if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
+      return { url }
     }
     case 'codex-stop':
       codex?.stop(p.id)
@@ -619,6 +654,7 @@ export function startStudio(): Promise<void> {
       incoming: () => join(dataDir(), 'incoming')
     })
     relay.start()
+    filmChats = new FilmChats({ link: host => hermesHosts.link(host) })
     codex = new CodexHost({
       mcp: (productionId, key) => {
         const entry = (mcpConfig(productionId) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }).mcpServers['conduit-studio']
@@ -657,6 +693,7 @@ export async function stopStudio(): Promise<void> {
   probeNode(false)
   relay?.stop()
   relay = null
+  filmChats = null
   codex?.stop()
   codex = null
   claude?.stop()

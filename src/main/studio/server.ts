@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { cleanSteps, describeAnchor, type AgentKind } from '../../shared/studio'
+import { cleanSteps, describeAnchor, filmChatTitle, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
 import type { Image, Production } from './production'
@@ -38,6 +38,8 @@ export interface AgentInfo {
   /** A Hermes bot's dashboard and profile: it calls from there through the plugin's conduit_studio tool (hermes.ts). */
   host?: string
   profile?: string
+  /** The title of the bot's chat it called from: a film chat Hermes compacted into a new one keeps it. */
+  chatTitle?: string
 }
 
 export interface StudioHub {
@@ -617,8 +619,10 @@ export class StudioServer {
   private ensure(p: Production, info: AgentInfo, force = false): string {
     const k = this.agentKey(p, info)
     let id = this.joined.get(k)
-    // a bot calling from another chat than before: its pokes go to that chat from now on
-    if (force || !id || !p.touch(id) || (info.kind === 'hermes' && info.sessionId && p.agentById(id)?.sessionId !== info.sessionId)) {
+    // a bot calling from another chat than before: its pokes go to that chat from now on, unless it has a chat for
+    // this film (it stays there; join moves it to that chat's compacted continuation)
+    const was = id ? p.agentById(id) : undefined
+    if (force || !id || !p.touch(id) || (info.kind === 'hermes' && info.sessionId && was?.sessionId !== info.sessionId && (!was?.chat || info.chatTitle?.startsWith(filmChatTitle(p.title))))) {
       const kind: AgentKind = info.kind ?? (info.socket || info.sessionId ? 'claude-code' : 'mcp')
       id = p.join({ ...info, kind, name: info.name || (kind === 'claude-code' ? 'Claude' : 'Agent') }).id
       this.joined.set(k, id)
@@ -683,7 +687,7 @@ export class StudioServer {
     switch (name) {
       case 'studio_join':
         return remote
-          ? { production: p.title, you: agent, brief: p.brief(true), plan_reference: planReference() }
+          ? { production: p.title, you: agent, brief: p.brief(true, { agent, from: info.sessionId }), plan_reference: planReference() }
           : { production: p.title, folder: p.folder, you: agent, brief: p.brief(), plan_reference: planReference() }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
@@ -694,6 +698,8 @@ export class StudioServer {
       }
       case 'studio_reply': {
         const id = str('id')?.trim() || undefined
+        // a bot with a chat for this film says what's about the whole film there, in its own words
+        if (!id && p.agentById(agent)?.chat) throw new Error(`id is the note you answer. Say anything about the whole film in your chat for this film ("${filmChatTitle(p.title)}"): the person reads it in Studio's Room.`)
         const n = p.say(agent, id, str('text') ?? '')
         if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
         return { ok: true, note: n.id }
