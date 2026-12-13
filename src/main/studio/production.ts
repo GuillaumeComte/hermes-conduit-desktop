@@ -23,6 +23,7 @@ import {
   STUDIO_RATES,
   cleanMark,
   MAX_MARKS,
+  SEEN_ON_SHELF,
   composes,
   cutRate,
   clipFrame,
@@ -2774,7 +2775,7 @@ export class Production extends EventEmitter {
           marks.push({ n: marks.some(x => x.n === n) ? Math.max(...marks.map(x => x.n)) + 1 : n, mark: m.mark, ...(m.t !== undefined ? { t: m.t } : {}), frame: pictures.get(key) ?? null })
         }
         Object.assign(ch, {
-          seenIn: 'the shelf',
+          seenIn: SEEN_ON_SHELF,
           track: b.track ?? 'picture',
           asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
           frame: marks[0].frame ?? null,
@@ -2790,7 +2791,7 @@ export class Production extends EventEmitter {
       if (one && typeof one.overlay === 'string') b = { ...b, overlay: one.overlay }
       const at = one ? one.t : moment(b.t)
       Object.assign(ch, {
-        seenIn: 'the shelf',
+        seenIn: SEEN_ON_SHELF,
         track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
         asset: { id: e.id, slot: e.slot, title: e.title, version: e.version, kind: e.kind, by: e.by },
         frame: PICTURE.test(e.file) ? e.file : null,
