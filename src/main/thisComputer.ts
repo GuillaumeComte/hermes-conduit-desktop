@@ -107,6 +107,11 @@ export class DeviceAuthority {
   private finished = new Map<string, { agent: string; sessionId: string; result: ExecResult; at: number }>()
   /** One ask per bot and chat at a time; another action waits for its answer. */
   private asking = new Map<string, Promise<unknown>>()
+  /** Socket closes per dashboard, so an action that waited behind another chat's card notices its socket went. */
+  private closes = new Map<string, number>()
+  /** Requests waiting behind a card that Hermes withdrew meanwhile. */
+  private waiting = new Set<string>()
+  private withdrawn = new Set<string>()
   /** Asks on screen, by the request that asked, so Hermes' cancel takes the card away. */
   private asks = new Map<string, { close: AbortController; agent: string; host: string }>()
   private readonly now: () => number
@@ -169,7 +174,18 @@ export class DeviceAuthority {
     }
     const sessionId = str(params.session_id)
     const key = `${who.key}\n${sessionId}`
-    while (this.asking.has(key)) await this.asking.get(key)!.catch(() => undefined)
+    const closes = this.closes.get(host) ?? 0
+    if (this.asking.has(key)) {
+      this.waiting.add(requestId)
+      try {
+        while (this.asking.has(key)) await this.asking.get(key)!.catch(() => undefined)
+      } finally {
+        this.waiting.delete(requestId)
+      }
+      // Its socket closed or Hermes withdrew it while it waited: a card for it would reach no one.
+      const gone = this.withdrawn.delete(requestId) || (this.closes.get(host) ?? 0) !== closes
+      if (gone) return { ok: true, result: { denied: true, reason: 'no answer' } }
+    }
     // Answered while it waited: a chat that was let in, or a bot that was unticked.
     if (!this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: 'off' } }
     const kept = this.liveSessionGrant(who.key, sessionId)
@@ -200,6 +216,7 @@ export class DeviceAuthority {
   /** Hermes withdrew a request (answered elsewhere, timed out, the turn stopped): its card goes. */
   cancelRequest(requestId: string): void {
     this.asks.get(requestId)?.close.abort()
+    if (this.waiting.has(requestId)) this.withdrawn.add(requestId)
   }
 
   /**
@@ -207,6 +224,7 @@ export class DeviceAuthority {
    * again once this computer is declared on the new socket), and an answer would reach no one.
    */
   closeAsksOf(host: string): void {
+    this.closes.set(host, (this.closes.get(host) ?? 0) + 1)
     for (const ask of this.asks.values()) if (ask.host === host) ask.close.abort()
   }
 
