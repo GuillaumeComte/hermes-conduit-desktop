@@ -126,6 +126,12 @@ const api: ConduitApi = {
     set: on => ipcRenderer.invoke(IPC.setLoginItem, on),
     openSystemSettings: () => ipcRenderer.send(IPC.openStartupSettings)
   },
+  thisComputer: {
+    state: () => ipcRenderer.invoke(IPC.thisComputerState),
+    set: change => ipcRenderer.invoke(IPC.thisComputerSet, change),
+    stop: () => ipcRenderer.send(IPC.thisComputerStop),
+    onState: listener => listen(IPC.thisComputerChanged, listener)
+  },
   pcControl: {
     state: () => ipcRenderer.invoke(IPC.pcControlState),
     set: change => ipcRenderer.invoke(IPC.pcControlSet, change),

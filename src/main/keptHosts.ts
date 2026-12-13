@@ -12,7 +12,7 @@
  * opened, and one that can't connect is tried again after 30 s, doubling to
  * 5 minutes. Switching to one takes up its open socket.
  */
-import { Connection, type ConnectionStore, type HandedSocket, type SocketFactory } from './connection'
+import { Connection, type ConnectionDeps, type ConnectionStore, type HandedSocket, type SocketFactory } from './connection'
 import type { Fetch } from './auth'
 import { BOTS_META_KEY } from '../shared/botsMeta'
 import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, PendingRequest } from '../shared/ipc'
@@ -141,6 +141,10 @@ export interface KeptHostsDeps {
   onRequests?: (url: string, requests: PendingRequest[]) => void
   /** One of Hermes' requests a window's own surface answers (connection.ts's windowRequest), for the host it came from. */
   windowRequest?: (url: string, method: string, params: Record<string, unknown>, id: string) => Promise<Record<string, unknown>> | null
+  /** Run on this computer, on each kept host's socket as on the main one (connection.ts's userDevice and deviceRequest). */
+  userDevice?: ConnectionDeps['userDevice']
+  deviceRequest?: ConnectionDeps['deviceRequest']
+  deviceCancel?: ConnectionDeps['deviceCancel']
   /**
    * A kept host is about to stop (it left the group, or the one on screen signed out): what still has to go
    * through its connection, such as handing back its bots' screens (desktop#351). The connection is still
@@ -162,6 +166,11 @@ export class KeptHosts {
   private readonly kept = new Map<string, { connection: Connection; state: KeptHostState }>()
 
   constructor(private readonly deps: KeptHostsDeps) {}
+
+  /** Run on this computer's setting changed: every kept socket tells its Hermes again. */
+  redeclareDevice(): void {
+    for (const kept of this.kept.values()) kept.connection.redeclareDevice()
+  }
 
   list(): KeptHost[] {
     return [...this.kept.entries()].map(([url, { state }]) => ({ url, state }))
@@ -282,6 +291,9 @@ export class KeptHosts {
       },
       windowRequest: (method, params, id) => (this.kept.get(url)?.connection === connection ? (this.deps.windowRequest?.(url, method, params, id) ?? null) : null),
       onHermesName: this.deps.onHermesName,
+      userDevice: this.deps.userDevice,
+      deviceRequest: (u, hermes, method, params, id) => (this.kept.get(url)?.connection === connection ? (this.deps.deviceRequest?.(u, hermes, method, params, id) ?? null) : null),
+      deviceCancel: this.deps.deviceCancel,
       refusedWaits: true,
       backoff: KEPT_BACKOFF,
       setTimeout: this.deps.setTimeout,

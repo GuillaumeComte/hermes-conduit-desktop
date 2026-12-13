@@ -93,6 +93,8 @@ import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
+import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, thisComputerDeclaration, thisComputerState } from './thisComputer'
+import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, setPcControl, stopControl } from './pcControl'
 import {
   appIconChoice,
@@ -950,6 +952,9 @@ const keptHosts: KeptHosts = new KeptHosts({
   },
   onRequests: (url, requests) => sendToFarWindows(url, IPC.requestsChanged, requests),
   windowRequest: (url, method, params, id) => sharedBrowser.request(url, method, params, id),
+  userDevice: thisComputerDeclaration,
+  deviceRequest: answerDeviceRequest,
+  deviceCancel: id => deviceAuthority()?.cancelRequest(id),
   // Its bots' screens close and hand back their holds through its connection, before that closes (desktop#351).
   beforeStop: (url: string): Promise<void> => screenWindows.closeWhere(key => parseScreenKey(key).host === url)
 })
@@ -987,6 +992,9 @@ const connection = new Connection({
   },
   onRequests: requests => sendGatewayEvent(IPC.requestsChanged, requests),
   windowRequest: (method, params, id) => (shownHost ? sharedBrowser.request(shownHost, method, params, id) : null),
+  userDevice: thisComputerDeclaration,
+  deviceRequest: answerDeviceRequest,
+  deviceCancel: id => deviceAuthority()?.cancelRequest(id),
   onHermesName: (url, name) => noteHermesName(url, name)
 })
 
@@ -1334,6 +1342,19 @@ function registerIpc(): void {
   // Stop stays open to every window: stopping is always safe.
   ipcMain.on(IPC.pcControlStop, () => stopControl())
   resumePcDriverInstall()
+  initThisComputer({
+    host: () => realDescriptorHost(app.getVersion()),
+    run: runDeviceExec,
+    notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.thisComputerChanged, state),
+    redeclare: () => {
+      connection.redeclareDevice()
+      keptHosts.redeclareDevice()
+    }
+  })
+  ipcMain.handle(IPC.thisComputerState, event => (fromMain(event) ? thisComputerState() : null))
+  ipcMain.handle(IPC.thisComputerSet, (event, change: unknown) => (fromMain(event) ? setThisComputer(change && typeof change === 'object' ? change : {}) : null))
+  // Stop stays open to every window: stopping is always safe.
+  ipcMain.on(IPC.thisComputerStop, () => stopThisComputer())
   ipcMain.handle(IPC.setLoginItem, (_event, on: unknown) => setLoginItem(on === true))
   ipcMain.on(IPC.openStartupSettings, () => openStartupSettings())
   ipcMain.handle(IPC.checkForUpdates, () => checkForUpdates())

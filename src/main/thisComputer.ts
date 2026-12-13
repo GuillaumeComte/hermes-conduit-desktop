@@ -1,0 +1,510 @@
+/**
+ * Run on this computer: a bot whose Hermes runs on another machine runs
+ * commands and reads, writes and searches files on the computer Conduit for
+ * desktop is open on, over the connection this app already holds, with no
+ * SSH back to it. Hermes 1.0 built the other half ("Execution on this
+ * computer"): this app declares the computer on its gateway socket
+ * (`client.capabilities {device}`), Hermes gives that chat's `terminal`,
+ * `read_file`, `write_file`, `patch` and `search_files` a `device="user"`
+ * choice, and every such call comes back as `device.authorize`, then
+ * `device.exec` (one bash script each), `device.cancel` and `device.release`,
+ * to this socket alone.
+ *
+ * This process is the authority (Eric 2026-12-13, picked "Off by default, ask
+ * once per chat"): off until turned on, only the bots ticked here (per
+ * dashboard, as Control from Hermes keeps them), and each chat asks first
+ * (Allow Once, Allow in This Chat, Don't Allow). A command runs only under a
+ * grant this process minted for that chat and bot; unticking a bot, turning it
+ * off or Stop takes every grant back and ends what's running. Hermes' own
+ * command approvals still judge each command before it's sent.
+ */
+import { BrowserWindow, nativeTheme, screen } from 'electron'
+import { createHash, randomBytes } from 'node:crypto'
+import os from 'node:os'
+import { t } from '../shared/i18n'
+import type { ThisComputerSettings, ThisComputerState } from '../shared/ipc'
+import { pcAllowKey, pcAllowed } from '../shared/pcControl'
+import {
+  DEVICE_CANNOT_RUN,
+  DEVICE_NOT_THIS,
+  DEVICE_REFUSED,
+  type DeviceAuthorizeRequestParams,
+  type DeviceAuthorizeResult,
+  type DeviceCancelRequestParams,
+  type DeviceExecRequestParams,
+  type DeviceReleaseRequestParams,
+  type UserDeviceAnswer,
+  type UserDeviceDeclaration
+} from '../vendor/hermes-shared/user-device'
+import { chooseThisComputer, thisComputerSettings } from './settings'
+import { detectDeviceFacts, realDescriptorHost, type DescriptorHost, type DeviceExecSpec, type DeviceFacts, type RunningDeviceExec } from './thisComputerExec'
+
+/** How long a grant lives: one chat's working day, as Hermes Desktop's. */
+export const GRANT_TTL_S = 12 * 60 * 60
+const DEFAULT_TIMEOUT_S = 180
+const MAX_TIMEOUT_S = 24 * 60 * 60
+/** No answer in this long is a no; Hermes itself gives up on an ask after ten minutes. */
+const ASK_TIMEOUT_MS = 9 * 60 * 1000
+
+export type AskAnswer = 'once' | 'chat' | 'deny'
+
+/** What one ask shows: the bot, its Hermes and the action, in full. */
+export interface DeviceAsk {
+  bot: string
+  hermes: string
+  summary: string
+  detail: string
+}
+
+interface Grant {
+  agent: string
+  sessionId: string
+  scope: 'once' | 'session'
+  expiresAt: number
+}
+
+interface Running {
+  agent: string
+  sessionId: string
+  exec: RunningDeviceExec
+}
+
+export interface AuthorityDeps {
+  deviceId: () => string
+  settings: () => ThisComputerSettings
+  shell: () => string | null
+  execHost: () => Pick<DeviceExecSpec, 'env' | 'isWindows' | 'spawnCwd'>
+  run: (spec: DeviceExecSpec) => RunningDeviceExec
+  ask: (ask: DeviceAsk, signal: AbortSignal) => Promise<AskAnswer>
+  changed: () => void
+  now?: () => number
+}
+
+const refuse = (message: string) => ({ ok: false, code: DEVICE_REFUSED, message }) as const
+const notThis = () => ({ ok: false, code: DEVICE_NOT_THIS, message: 'This window is a different computer.' }) as const
+const str = (value: unknown) => (typeof value === 'string' ? value : '')
+
+export const GIT_BASH_NEEDED = 'Git for Windows is needed to run commands on this computer. Install it from https://git-scm.com/download/win, then restart Conduit.'
+export const BASH_NEEDED = 'Bash is needed to run commands on this computer. Install it, then restart Conduit.'
+const NOT_ALLOWED = 'Run on this computer is turned off for this bot in Conduit.'
+const NO_OWNER = 'This Hermes doesn’t say which bot is asking. Update Hermes to 1.0.3 or newer to run on this computer.'
+
+/**
+ * Judges every `device.*` request, for the dashboard (`host`) it came over
+ * and the bot (`profile`) Hermes names: only this mints a grant, and exec
+ * refuses any grant it didn't mint for that bot's chat.
+ */
+export class DeviceAuthority {
+  private grants = new Map<string, Grant>()
+  private running = new Map<string, Running>()
+  /** One ask per bot and chat at a time; another action waits for its answer. */
+  private asking = new Map<string, Promise<unknown>>()
+  /** Asks on screen, by the request that asked, so Hermes' cancel takes the card away. */
+  private asks = new Map<string, AbortController>()
+  private readonly now: () => number
+
+  constructor(private readonly deps: AuthorityDeps) {
+    this.now = deps.now ?? Date.now
+  }
+
+  get runningCount(): number {
+    return this.running.size
+  }
+
+  get askingCount(): number {
+    return this.asks.size
+  }
+
+  private allowed(host: string, profile: string): boolean {
+    const settings = this.deps.settings()
+    return settings.on && pcAllowed(settings.bots, host, profile)
+  }
+
+  /** The bot a request is for, or why it isn't let in. */
+  private agent(host: string, params: { device_id?: unknown; profile?: unknown }): { key: string; profile: string } | { refused: { ok: false; code: number; message: string } } {
+    if (str(params.device_id) !== this.deps.deviceId()) return { refused: notThis() }
+    const profile = str(params.profile)
+    if (!profile) return { refused: refuse(NO_OWNER) }
+    if (!this.allowed(host, profile)) return { refused: refuse(NOT_ALLOWED) }
+    return { key: pcAllowKey(host, profile), profile }
+  }
+
+  private liveSessionGrant(agent: string, sessionId: string): { grant: string; expiresIn: number } | null {
+    for (const [grant, entry] of this.grants) {
+      if (entry.agent !== agent || entry.sessionId !== sessionId || entry.scope !== 'session') continue
+      if (entry.expiresAt <= this.now()) {
+        this.grants.delete(grant)
+        continue
+      }
+      return { grant, expiresIn: Math.max(1, Math.round((entry.expiresAt - this.now()) / 1000)) }
+    }
+    return null
+  }
+
+  private mint(agent: string, sessionId: string, scope: 'once' | 'session'): DeviceAuthorizeResult {
+    const grant = randomBytes(24).toString('base64url')
+    this.grants.set(grant, { agent, sessionId, scope, expiresAt: this.now() + GRANT_TTL_S * 1000 })
+    return { grant, scope, expires_in_s: GRANT_TTL_S }
+  }
+
+  /**
+   * A chat's first action asks: Allow Once mints a grant for this call alone,
+   * Allow in This Chat one the chat keeps (Hermes reuses it for later calls),
+   * Don't Allow, Esc, closing it or no answer is a no.
+   */
+  async authorize(host: string, hermes: string, requestId: string, params: DeviceAuthorizeRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<DeviceAuthorizeResult>> {
+    const who = this.agent(host, params)
+    if ('refused' in who) {
+      // Off for this bot is a no Hermes words as "turned off", not an error.
+      const refused = who.refused as { ok: false; code: number; message: string }
+      return refused.message === NOT_ALLOWED ? { ok: true, result: { denied: true, reason: 'off' } } : refused
+    }
+    const sessionId = str(params.session_id)
+    const key = `${who.key}\n${sessionId}`
+    while (this.asking.has(key)) await this.asking.get(key)!.catch(() => undefined)
+    // Answered while it waited: a chat that was let in, or a bot that was unticked.
+    if (!this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: 'off' } }
+    const kept = this.liveSessionGrant(who.key, sessionId)
+    if (kept) return { ok: true, result: { grant: kept.grant, scope: 'session', expires_in_s: kept.expiresIn } }
+    const close = new AbortController()
+    const timer = setTimeout(() => close.abort(), ASK_TIMEOUT_MS)
+    this.asks.set(requestId, close)
+    this.deps.changed()
+    const asked = this.deps
+      .ask({ bot: who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }, close.signal)
+      .catch((): AskAnswer => 'deny')
+      .finally(() => {
+        clearTimeout(timer)
+        this.asks.delete(requestId)
+        this.deps.changed()
+      })
+    this.asking.set(key, asked)
+    try {
+      const answer = await asked
+      // Unticked or turned off while the card was up: its Allow no longer counts.
+      if (answer === 'deny' || !this.allowed(host, who.profile)) return { ok: true, result: { denied: true, reason: close.signal.aborted ? 'no answer' : 'declined' } }
+      return { ok: true, result: this.mint(who.key, sessionId, answer === 'chat' ? 'session' : 'once') }
+    } finally {
+      this.asking.delete(key)
+    }
+  }
+
+  /** Hermes withdrew a request (answered elsewhere, timed out, the turn stopped): its card goes. */
+  cancelRequest(requestId: string): void {
+    this.asks.get(requestId)?.abort()
+  }
+
+  private grantProblem(grant: string, agent: string, sessionId: string): string | null {
+    const entry = this.grants.get(grant)
+    if (!entry) return 'Unknown grant: the user hasn’t allowed this action.'
+    if (entry.expiresAt <= this.now()) {
+      this.grants.delete(grant)
+      return 'The grant has expired.'
+    }
+    return entry.agent === agent && entry.sessionId === sessionId ? null : 'The grant belongs to another chat.'
+  }
+
+  async exec(host: string, params: DeviceExecRequestParams & { session_id?: unknown }): Promise<UserDeviceAnswer<{ output: string; exit_code: number; truncated: boolean }>> {
+    const who = this.agent(host, params)
+    if ('refused' in who) return who.refused
+    const sessionId = str(params.session_id)
+    const problem = this.grantProblem(str(params.grant), who.key, sessionId)
+    if (problem) return refuse(problem)
+    const execId = str(params.exec_id)
+    // Hermes names each exec; a live id used again would leave the first out of reach of cancel and Stop.
+    if (!execId || this.running.has(execId)) return refuse('A command with this exec id is already running.')
+    const shell = this.deps.shell()
+    const host_ = this.deps.execHost()
+    if (!shell) return { ok: false, code: DEVICE_CANNOT_RUN, message: host_.isWindows ? GIT_BASH_NEEDED : BASH_NEEDED }
+    const timeoutS = Math.min(Math.max(Number(params.timeout_s) || DEFAULT_TIMEOUT_S, 1), MAX_TIMEOUT_S)
+    const running = this.deps.run({
+      ...host_,
+      shell,
+      command: str(params.command),
+      cwd: typeof params.cwd === 'string' ? params.cwd : null,
+      login: params.login === true,
+      stdin: typeof params.stdin === 'string' ? params.stdin : null,
+      timeoutMs: timeoutS * 1000
+    })
+    this.running.set(execId, { agent: who.key, sessionId, exec: running })
+    this.deps.changed()
+    try {
+      return { ok: true, result: await running.done }
+    } finally {
+      this.running.delete(execId)
+      this.deps.changed()
+    }
+  }
+
+  cancel(host: string, params: DeviceCancelRequestParams & { session_id?: unknown }): UserDeviceAnswer<{ cancelled: boolean }> {
+    if (str(params.device_id) !== this.deps.deviceId()) return notThis()
+    const entry = this.running.get(str(params.exec_id))
+    // Cancelling is always safe, but only the chat that started a command may stop it.
+    const owned = !!entry && entry.sessionId === str(params.session_id) && entry.agent === pcAllowKey(host, str(params.profile))
+    if (owned) entry.exec.cancel()
+    return { ok: true, result: { cancelled: owned } }
+  }
+
+  release(host: string, params: DeviceReleaseRequestParams & { session_id?: unknown }): UserDeviceAnswer<{ released: boolean }> {
+    if (str(params.device_id) !== this.deps.deviceId()) return notThis()
+    const entry = this.grants.get(str(params.grant))
+    const released = !!entry && entry.sessionId === str(params.session_id) && entry.agent === pcAllowKey(host, str(params.profile))
+    if (released) this.grants.delete(str(params.grant))
+    return { ok: true, result: { released } }
+  }
+
+  /**
+   * Takes back the grants of bots no longer let in (every one, on Stop or
+   * off), ends their running commands and takes their cards away.
+   */
+  revoke(keep: (agent: string) => boolean = () => false): void {
+    for (const [grant, entry] of this.grants) if (!keep(entry.agent)) this.grants.delete(grant)
+    for (const entry of this.running.values()) if (!keep(entry.agent)) entry.exec.cancel()
+    if (!keep('')) for (const close of this.asks.values()) close.abort()
+    this.deps.changed()
+  }
+}
+
+/** A dashboard on this same computer: its bots already act here, so nothing is declared to it. */
+export function isThisMachine(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    return host === 'localhost' || host === '::1' || host.startsWith('127.') || host === os.hostname().toLowerCase()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What a dashboard is told: nothing while it's on this computer; while it's
+ * off, or no bot there is ticked, only this install's id and Off (a Hermes
+ * learns "turned off", never the hostname, user or home); otherwise the
+ * computer, with every bot there that isn't ticked named Off, so Hermes
+ * offers them nothing.
+ */
+export function declarationFor(
+  host: string,
+  settings: ThisComputerSettings,
+  deviceId: string,
+  facts: DeviceFacts,
+  profiles: readonly string[]
+): UserDeviceDeclaration | null {
+  if (!host || isThisMachine(host)) return null
+  const ticked = settings.on && settings.bots.some(bot => bot.startsWith(`${host}\n`))
+  if (!ticked) return { device_id: deviceId, mode: 'off' }
+  const off = [...new Set(profiles.filter(profile => profile && !pcAllowed(settings.bots, host, profile)))].sort().slice(0, 512)
+  return {
+    ...facts.descriptor,
+    device_id: deviceId,
+    mode: 'ask',
+    off_profiles: off,
+    connection_id: createHash('sha256').update(host).digest('base64url').slice(0, 32)
+  }
+}
+
+// ── The app's one authority, its state for Settings, and the ask's window ──
+
+let notify: (state: ThisComputerState) => void = () => undefined
+let redeclare: () => void = () => undefined
+let facts: DeviceFacts | null = null
+let authority: DeviceAuthority | null = null
+
+export function deviceId(): string {
+  let { id } = thisComputerSettings()
+  if (!id) {
+    id = randomBytes(12).toString('base64url')
+    chooseThisComputer({ id })
+  }
+  return id
+}
+
+function deviceFacts(): DeviceFacts {
+  facts ??= detectDeviceFacts(hostFacts(), deviceId())
+  return facts
+}
+
+let hostFacts: () => DescriptorHost = () => realDescriptorHost('')
+
+export function initThisComputer(deps: {
+  host: () => DescriptorHost
+  run: (spec: DeviceExecSpec) => RunningDeviceExec
+  notify: (state: ThisComputerState) => void
+  /** Every connection sends its declaration again (the setting changed). */
+  redeclare: () => void
+}): DeviceAuthority {
+  hostFacts = deps.host
+  notify = deps.notify
+  redeclare = deps.redeclare
+  authority = new DeviceAuthority({
+    deviceId,
+    settings: thisComputerSettings,
+    shell: () => deviceFacts().shell,
+    execHost: () => ({ env: process.env, isWindows: process.platform === 'win32', spawnCwd: os.homedir() }),
+    run: deps.run,
+    ask: askDevice,
+    changed: () => notify(thisComputerState())
+  })
+  return authority
+}
+
+export function deviceAuthority(): DeviceAuthority | null {
+  return authority
+}
+
+/** The declaration for one dashboard's connection. */
+export async function thisComputerDeclaration(host: string, profiles: () => Promise<string[]>): Promise<UserDeviceDeclaration | null> {
+  const settings = thisComputerSettings()
+  if (!host || isThisMachine(host)) return null
+  const ticked = settings.on && settings.bots.some(bot => bot.startsWith(`${host}\n`))
+  return declarationFor(host, settings, deviceId(), deviceFacts(), ticked ? await profiles().catch(() => []) : [])
+}
+
+export function thisComputerState(): ThisComputerState {
+  const settings = thisComputerSettings()
+  const shown = deviceFacts()
+  return {
+    on: settings.on,
+    bots: settings.bots,
+    shell: shown.descriptor.shell,
+    shellReady: shown.shell !== null,
+    platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux',
+    running: authority?.runningCount ?? 0,
+    asking: authority?.askingCount ?? 0
+  }
+}
+
+export function setThisComputer(change: { on?: unknown; bot?: unknown }): ThisComputerState {
+  const now = thisComputerSettings()
+  const clean: Partial<ThisComputerSettings> = {}
+  const bot = change.bot as { name?: unknown; host?: unknown; on?: unknown } | undefined
+  if (bot && typeof bot.name === 'string' && bot.name && typeof bot.host === 'string' && bot.host && typeof bot.on === 'boolean') {
+    const key = pcAllowKey(bot.host, bot.name)
+    clean.bots = (bot.on ? [...new Set([...now.bots, key])] : now.bots.filter(entry => entry !== key)).slice(0, 64)
+  }
+  if (typeof change.on === 'boolean') clean.on = change.on
+  chooseThisComputer(clean)
+  const after = thisComputerSettings()
+  const allowed = new Set(after.on ? after.bots : [])
+  authority?.revoke(agent => allowed.has(agent))
+  redeclare()
+  notify(thisComputerState())
+  return thisComputerState()
+}
+
+/** Stop: every grant goes and every running command ends; the bots stay ticked, and their chats ask again. */
+export function stopThisComputer(): void {
+  authority?.revoke()
+}
+
+const ASK_URL = 'conduit-device://'
+const ASK_WIDTH = 480
+const ASK_HEIGHT = 340
+
+/**
+ * The ask, in a small window of Conduit's own on top of every other one, as
+ * Control from Hermes asks: the user may be in another app when a bot's
+ * command arrives. Don't Allow has the focus, so a stray Enter never lets a
+ * bot in; Esc and closing it are a no.
+ */
+function askDevice(ask: DeviceAsk, signal: AbortSignal): Promise<AskAnswer> {
+  return new Promise<AskAnswer>(resolve => {
+    let answered = false
+    const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const win = new BrowserWindow({
+      width: ASK_WIDTH,
+      height: ASK_HEIGHT,
+      x: Math.round(area.x + (area.width - ASK_WIDTH) / 2),
+      y: Math.round(area.y + (area.height - ASK_HEIGHT) / 3),
+      frame: false,
+      transparent: process.platform !== 'linux',
+      backgroundColor: process.platform === 'linux' ? (nativeTheme.shouldUseDarkColors ? '#16181f' : '#ffffff') : '#00000000',
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      alwaysOnTop: true,
+      show: false,
+      title: 'Conduit',
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false }
+    })
+    const answer = (value: AskAnswer) => {
+      if (answered) return
+      answered = true
+      resolve(value)
+      if (!win.isDestroyed()) win.destroy()
+    }
+    signal.addEventListener('abort', () => answer('deny'))
+    win.setAlwaysOnTop(true, 'screen-saver')
+    win.webContents.on('will-navigate', (event, url) => {
+      event.preventDefault()
+      if (url.startsWith(ASK_URL)) answer(url.startsWith(`${ASK_URL}chat`) ? 'chat' : url.startsWith(`${ASK_URL}once`) ? 'once' : 'deny')
+    })
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'Escape') {
+        event.preventDefault()
+        answer('deny')
+      }
+    })
+    win.on('closed', () => answer('deny'))
+    win.once('ready-to-show', () => {
+      if (win.isDestroyed()) return
+      win.show()
+      win.focus()
+      win.flashFrame(true)
+    })
+    void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(devicePage(ask))).catch(() => answer('deny'))
+  })
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+
+/** The ask's page: who, which Hermes, the action and everything it runs or writes, in Conduit's colors. */
+export function devicePage(ask: DeviceAsk): string {
+  const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
+  const detail = ask.detail && ask.detail !== ask.summary ? `<pre>${esc(ask.detail)}</pre>` : ''
+  return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
+:root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
+@media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
+html,body{margin:0;height:100%;background:transparent;font:13px -apple-system,BlinkMacSystemFont,'Segoe UI Variable','Segoe UI',system-ui,sans-serif;color:var(--text);overflow:hidden}
+.card{box-sizing:border-box;height:calc(100% - 16px);margin:8px;padding:18px 20px 16px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.35);display:flex;flex-direction:column}
+.top{display:flex;gap:12px;align-items:center;-webkit-app-region:drag;-webkit-user-select:none}
+.face{flex:none;width:40px;height:40px;border-radius:50%;background:var(--accent);color:var(--ink);display:grid;place-items:center;font-weight:700;font-size:17px}
+.kicker{margin:0;font-size:12px;color:var(--text-3)}
+h1{margin:2px 0 0;font-size:16px;font-weight:600;line-height:1.3}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;margin:10px 0 12px}
+p{margin:4px 0 0;color:var(--text-3);line-height:1.4}
+p.what{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+pre{flex:1;min-height:0;overflow:auto;margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--soft);border:1px solid var(--line);font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.actions{display:flex;justify-content:flex-end;gap:8px}
+a{text-decoration:none;padding:7px 14px;border-radius:10px;font-weight:600;-webkit-user-select:none}
+a.no,a.once{color:var(--text);background:var(--soft);border:1px solid var(--line)}
+a.yes{color:var(--ink);background:var(--accent)}
+a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Run on this computer'))}</p><h1>${esc(t('Allow {bot} to work on this computer?', { bot: ask.bot }))}</h1></div></div><div class="body"><p>${esc(t('Hermes: {host}', { host: ask.hermes }))}</p><p class="what">${esc(ask.summary)}</p>${detail}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(t('Don’t Allow'))}</a><a class="once" href="${ASK_URL}once">${esc(t('Allow Once'))}</a><a class="yes" href="${ASK_URL}chat">${esc(t('Allow in This Chat'))}</a></div></div>`
+}
+
+/** Hermes asked this app something on a dashboard's socket: a `device.*` request's answer, or null for any other. */
+export function answerDeviceRequest(
+  host: string,
+  hermes: string,
+  method: string,
+  params: Record<string, unknown>,
+  requestId: string
+): Promise<UserDeviceAnswer<object>> | null {
+  if (!method.startsWith('device.')) return null
+  const judge = authority
+  if (!judge || isThisMachine(host)) return Promise.resolve(refuse(NOT_ALLOWED))
+  const p = params as never
+  switch (method) {
+    case 'device.authorize':
+      return judge.authorize(host, hermes, requestId, p)
+    case 'device.exec':
+      return judge.exec(host, p)
+    case 'device.cancel':
+      return Promise.resolve(judge.cancel(host, p))
+    case 'device.release':
+      return Promise.resolve(judge.release(host, p))
+    default:
+      return Promise.resolve({ ok: false, code: -32601, message: `Conduit doesn’t answer ${method}` })
+  }
+}
