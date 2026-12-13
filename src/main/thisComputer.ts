@@ -38,7 +38,7 @@ import {
 } from '../vendor/hermes-shared/user-device'
 import { isThisComputer } from './localFolders'
 import { chooseThisComputer, thisComputerSettings } from './settings'
-import { detectDeviceFacts, realDescriptorHost, type DescriptorHost, type DeviceExecSpec, type DeviceFacts, type RunningDeviceExec } from './thisComputerExec'
+import { detectDeviceFacts, deviceExecEnv, realDescriptorHost, type DescriptorHost, type DeviceExecSpec, type DeviceFacts, type RunningDeviceExec } from './thisComputerExec'
 
 /** How long a grant lives: one chat's working day, as Hermes Desktop's. */
 export const GRANT_TTL_S = 12 * 60 * 60
@@ -77,6 +77,8 @@ const FINISHED_KEEP = 8
 const FINISHED_TTL_MS = 15 * 60_000
 
 export interface AuthorityDeps {
+  /** A command that drives the screen (Hermes' computer_use runs `cua-driver`) started: Control from Hermes' bar shows who. */
+  screen?: (bot: string, host: string) => void
   deviceId: () => string
   settings: () => ThisComputerSettings
   shell: () => string | null
@@ -275,6 +277,7 @@ export class DeviceAuthority {
       timeoutMs: timeoutS * 1000
     })
     this.running.set(execId, { agent: who.key, sessionId, exec: running })
+    if (/\bcua-driver\b/.test(str(params.command))) this.deps.screen?.(who.profile, host)
     this.deps.changed()
     try {
       const result = await running.done
@@ -374,6 +377,8 @@ export function initThisComputer(deps: {
   notify: (state: ThisComputerState) => void
   /** Every connection sends its declaration again (the setting changed). */
   redeclare: () => void
+  /** Control from Hermes' bar, while a bot uses the screen. */
+  screen?: (bot: string, host: string) => void
 }): DeviceAuthority {
   hostFacts = deps.host
   notify = deps.notify
@@ -382,12 +387,20 @@ export function initThisComputer(deps: {
     deviceId,
     settings: thisComputerSettings,
     shell: () => deviceFacts().shell,
-    execHost: () => ({ env: process.env, isWindows: process.platform === 'win32', spawnCwd: os.homedir() }),
+    execHost: () => ({ env: deviceExecEnv(process.env, deviceFacts().cuaDriver), isWindows: process.platform === 'win32', spawnCwd: os.homedir() }),
     run: deps.run,
+    screen: deps.screen,
     ask: askDevice,
     changed: () => notify(thisComputerState())
   })
   return authority
+}
+
+/** The driver was downloaded or deleted: what this computer offers changed, so every connection says so again. */
+export function deviceFactsChanged(): void {
+  facts = null
+  notify(thisComputerState())
+  redeclare()
 }
 
 export function deviceAuthority(): DeviceAuthority | null {
@@ -410,6 +423,7 @@ export function thisComputerState(): ThisComputerState {
     bots: settings.bots,
     shell: shown.descriptor.shell,
     shellReady: shown.shell !== null,
+    screen: shown.cuaDriver !== null,
     platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux',
     running: authority?.runningCount ?? 0,
     asking: authority?.askingCount ?? 0

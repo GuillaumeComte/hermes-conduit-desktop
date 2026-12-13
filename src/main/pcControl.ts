@@ -25,6 +25,7 @@ import { choosePcControl, pcControlSettings } from './settings'
 import { adoptBareBots, pcAllowKey, pcAllowed } from '../shared/pcControl'
 
 import { STOP_KEYS, claimStopKeys, releaseStopKeys } from './pcControlKeys'
+import { deviceFactsChanged } from './thisComputer'
 
 export { STOP_KEYS }
 /** The bar stays this long after the last action. */
@@ -131,6 +132,8 @@ export async function installPcDriver(): Promise<PcControlState> {
   }
   downloading = null
   changed()
+  // Run on this computer offers the screen too, now the driver is here.
+  deviceFactsChanged()
   return pcControlState()
 }
 
@@ -140,7 +143,17 @@ export function deletePcDriver(): PcControlState {
   downloading = null
   failed = false
   changed()
+  deviceFactsChanged()
   return pcControlState()
+}
+
+/**
+ * Run on this computer: a bot on another computer's Hermes is using the screen (its computer_use
+ * runs Conduit's driver through a command). The same bar shows who, and its Stop ends that too.
+ */
+export function showScreenBar(botName: string, host: string) {
+  showBar(botName, host, '')
+  holdBar()
 }
 
 const ASK_URL = 'conduit-ask://'
