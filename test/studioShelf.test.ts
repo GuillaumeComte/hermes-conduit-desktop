@@ -185,6 +185,9 @@ describe('the Shelf, drawn', () => {
     expect(input.value).toBe('47')
     act(() => button('Ask for changes').click())
     expect(element.querySelector('.review .ask .where')?.textContent).toBe('Change v1 at frame 47 (1.98 s)')
+    // paused at the very end, the player sits past the last frame: still frame 95
+    act(() => void (video.currentTime = 4))
+    expect(input.value).toBe('95')
   })
 
   it('says a clip’s frame numbers wait for its frame rate', () => {

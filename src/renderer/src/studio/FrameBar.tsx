@@ -4,7 +4,7 @@
  * frame, so the person can check the frames an agent names.
  */
 import { useEffect, useState, type RefObject } from 'react'
-import { clipFrame, frameTime } from '@shared/studio'
+import { clipFrame, frameTime, lastFrame } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { Ic } from './icons'
 
@@ -13,8 +13,7 @@ type FrameVideo = HTMLVideoElement & {
   cancelVideoFrameCallback?: (id: number) => void
 }
 
-/** The last frame of a clip `seconds` long at `fps`, counted from 0. */
-export const lastFrame = (seconds: number, fps: number): number => Math.max(0, Math.round(seconds * fps) - 1)
+export { lastFrame }
 
 /** Moves a clip to frame `f` (kept within it) and pauses it there. */
 export function goToFrame(video: HTMLVideoElement, f: number, fps: number): void {
@@ -26,7 +25,7 @@ export function goToFrame(video: HTMLVideoElement, f: number, fps: number): void
 /** `,` and `.` step a frame back and forward, as in other players; true when the key was one of them. */
 export function stepKey(key: string, video: HTMLVideoElement | null, fps: number | undefined): boolean {
   if (!video || !fps || (key !== ',' && key !== '.')) return false
-  goToFrame(video, clipFrame(video.currentTime, fps) + (key === '.' ? 1 : -1), fps)
+  goToFrame(video, clipFrame(video.currentTime, fps, video.duration) + (key === '.' ? 1 : -1), fps)
   return true
 }
 
@@ -41,8 +40,9 @@ export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElemen
     let id: number | null = null
     // the frame on screen while it plays (where Chromium says which it presented), else at each move
     const read = (time = v.currentTime) => {
-      setFrame(clipFrame(time, fps))
-      if (Number.isFinite(v.duration)) setSeconds(v.duration)
+      setFrame(clipFrame(time, fps, v.duration))
+      // a clip not read yet (a source just swapped in) has no range, never the last one's
+      setSeconds(Number.isFinite(v.duration) ? v.duration : 0)
     }
     const watch = () => {
       if (!v.requestVideoFrameCallback) return

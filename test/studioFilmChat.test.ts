@@ -3,14 +3,15 @@ import { FilmChats, HANDOFF_CHARS, NOTE_RETRY_MS, handoffFrom, type ChatProducti
 import type { HermesLink } from '../src/main/studio/hermes'
 import type { Agent } from '../src/shared/studio'
 
-function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean; noteRefused?: boolean } = {}) {
+function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean; noteRefused?: boolean; noteDropped?: boolean; open?: boolean } = {}) {
   const calls: { method: string; params: Record<string, unknown> }[] = []
   const notes: { path: string; body: unknown }[] = []
   const link = {
-    isOpen: () => true,
+    isOpen: () => o.open !== false,
     current: () => ({ sessionAuthority: o.owned === true }),
     http: async (_method: string, path: string, body: unknown) => {
-      if (o.noteRefused) throw new Error('409 The note wasn’t written: no Bot Chat yet')
+      if (o.noteRefused) throw Object.assign(new Error('Not Found'), { code: 404 })
+      if (o.noteDropped) throw new Error('request timed out')
       notes.push({ path, body })
       return { ok: true }
     },
@@ -40,6 +41,11 @@ function production(a: Agent, ...more: Agent[]): ChatProduction & { logs: string
     pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
     noteLeft: (id, key) => {
       agents[id].noted = [...(agents[id].noted ?? []), key]
+      const { [key]: _left, ...rest } = agents[id].owed ?? {}
+      agents[id].owed = rest
+    },
+    noteOwed: (id, key, text) => {
+      agents[id].owed = { ...agents[id].owed, [key]: text }
     },
     filmChatAgents: () => Object.values(agents).filter(x => x.kind === 'hermes' && !!x.chat),
     log: line => logs.push(line)
@@ -212,6 +218,42 @@ describe('the Bot Chat hearing where a film stands', () => {
     expect(await chats.moved(p, a)).toBe(true)
     expect(notes).toHaveLength(1)
     expect(a.noted).toEqual(['moved'])
+  })
+
+  it('sends a note a dropped request lost the next time Studio reaches the bot, logging it once', async () => {
+    const o = { noteDropped: true }
+    const { link, notes } = hermes(o)
+    const chats = new FilmChats({ link: () => link })
+    const a = { ...nahida(), chat: 'film-1', noted: ['moved'] }
+    const p = production(a)
+    await chats.approved(p, 'cut-1', 2)
+    expect(notes).toHaveLength(0)
+    await chats.ensure(p, a)
+    await settle()
+    expect(p.logs.filter(l => l.includes("didn't get Studio's note"))).toHaveLength(1)
+    o.noteDropped = false
+    await chats.ensure(p, a)
+    await settle()
+    expect(notes.map(n => (n.body as { key: string }).key)).toEqual(['p1:approved:cut-1'])
+    expect(a.noted).toEqual(['moved', 'approved:cut-1'])
+  })
+
+  it('keeps a note asked for while the host is away with the production, and sends it after a restart, unlogged', async () => {
+    const o = { open: false }
+    const { link, notes } = hermes(o)
+    const a = { ...nahida(), chat: 'film-1', noted: ['moved'] }
+    const p = production(a)
+    await new FilmChats({ link: () => link }).approved(p, 'cut-1', 2)
+    expect(notes).toHaveLength(0)
+    expect(a.owed).toEqual({ 'approved:cut-1': 'Conduit Studio: the cut of "Lantern Night" was approved in Studio (2 shots newly approved).' })
+    expect(p.logs).toEqual([])
+    // Studio restarts (a new FilmChats, nothing in memory) and reaches the bot again
+    o.open = true
+    await new FilmChats({ link: () => link }).ensure(p, a)
+    await settle()
+    expect(notes.map(n => (n.body as { key: string }).key)).toEqual(['p1:approved:cut-1'])
+    expect(a.owed).toEqual({})
+    expect(a.noted).toEqual(['moved', 'approved:cut-1'])
   })
 
   it('names no chat in the note when the chat was made untitled', async () => {

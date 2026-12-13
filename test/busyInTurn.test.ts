@@ -213,7 +213,7 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
     expect(sent('prompt.submit')).toEqual([])
     expect(sent('session.redirect')).toEqual([])
     const notes = hook.result().transcript.items.filter(i => i.kind === 'output').map(i => (i.kind === 'output' ? i.text : ''))
-    expect(notes.some(text => text.startsWith('Nothing is queued.') && text.includes('Usage: /queue <message> | /queue list'))).toBe(true)
+    expect(notes.some(text => text.startsWith('Nothing is queued.') && text.includes('Usage: /queue [add] <message> | /queue list'))).toBe(true)
   })
 
   it('lists, edits, removes and clears the chat’s queue with Hermes’ words, through the dock’s own verbs', async () => {
@@ -287,7 +287,7 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
     expect(sent('session.create')).toEqual([])
     expect(sent('prompt.submit')).toEqual([])
     const notes = hook.result().transcript.items.filter(i => i.kind === 'output').map(i => (i.kind === 'output' ? i.text : ''))
-    expect(notes.some(text => text.includes('Usage: /queue <message>'))).toBe(true)
+    expect(notes.some(text => text.includes('Usage: /queue [add] <message>'))).toBe(true)
   })
 })
 

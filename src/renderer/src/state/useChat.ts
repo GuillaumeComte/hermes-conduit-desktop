@@ -1660,7 +1660,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (composer?.type === 'queue') {
         const verbs = queueVerbsRef.current
         const pinned = liveId.current
-        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: (row, text) => verbs.edit(row, options.mentionNote?.(text) ?? text) }))
+        const sends = (text: string) => options.mentionNote?.(text) ?? text
+        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: (row, text) => verbs.edit(row, sends(text)), sends }))
         return { kind: 'done', created: null }
       }
       let sid = liveId.current

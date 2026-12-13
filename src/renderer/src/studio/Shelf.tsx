@@ -455,7 +455,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                 ? t('Change v{v}, at what you marked', { v: e.version })
                 : video && at !== null
                   ? e.fps
-                    ? t('Change v{v} at frame {f} ({s} s)', { v: e.version, f: clipFrame(at, e.fps), s: at.toFixed(2) })
+                    ? t('Change v{v} at frame {f} ({s} s)', { v: e.version, f: clipFrame(at, e.fps, vid.current?.duration), s: at.toFixed(2) })
                     : t('Change v{v} at {s} s', { v: e.version, s: at.toFixed(1) })
                   : t('Change v{v}', { v: e.version })}
           </div>

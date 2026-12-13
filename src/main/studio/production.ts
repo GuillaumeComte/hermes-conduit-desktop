@@ -25,6 +25,8 @@ import {
   composes,
   cutRate,
   clipFrame,
+  frameTime,
+  lastFrame,
   describeAnchor,
   fpsOf,
   itemAt,
@@ -283,6 +285,7 @@ export class Production extends EventEmitter {
   /** The folder's video and audio files, found at each rescan. */
   private media: string[] = []
   private probing: Promise<void> | null = null
+  private probeAgain = false
   private probingRenders: Promise<void> | null = null
   /** The scenes the plan listed when it last changed (null until the production first reads it). */
   private planIds: Set<string> | null = null
@@ -677,22 +680,27 @@ export class Production extends EventEmitter {
 
   /** Reads the length of every source not known yet (one FFprobe at a time), then shows them. */
   probeSources(): Promise<void> {
-    if (this.probing) return this.probing
+    // asked while a pass runs (a clip just published to the Shelf): that pass read the list before it, so one more
+    if (this.probing) return ((this.probeAgain = true), this.probing)
     this.probing = (async () => {
       const tools = this.deps.tools()
       if (!tools) return
       let found = false
-      for (const src of this.sources()) {
-        const abs = absOf(this.folder, src.file)
-        const stamp = this.stampOf(abs)
-        if (!stamp || this.lengths.get(abs)?.stamp === stamp) continue
-        try {
-          const len = await probeSeconds(tools, abs)
-          this.lengths.set(abs, { stamp, s: len, rate: VIDEO_FILE.test(abs) ? await probeRate(tools, abs).catch(() => null) : null })
-          found = true
-        } catch {
-          this.lengths.set(abs, { stamp, s: 0 })
+      for (let again = true; again; ) {
+        this.probeAgain = false
+        for (const src of this.sources()) {
+          const abs = absOf(this.folder, src.file)
+          const stamp = this.stampOf(abs)
+          if (!stamp || this.lengths.get(abs)?.stamp === stamp) continue
+          try {
+            const len = await probeSeconds(tools, abs)
+            this.lengths.set(abs, { stamp, s: len, rate: VIDEO_FILE.test(abs) ? await probeRate(tools, abs).catch(() => null) : null })
+            found = true
+          } catch {
+            this.lengths.set(abs, { stamp, s: 0 })
+          }
         }
+        again = this.probeAgain
       }
       if (found) this.push()
     })().finally(() => (this.probing = null))
@@ -787,10 +795,15 @@ export class Production extends EventEmitter {
 
   /** A video's own frame rate, once FFprobe has read it (probeSources reads every source, the shelf's clips too). */
   private rateOf(abs: string): number | null {
+    return this.probed(abs)?.rate ?? null
+  }
+
+  /** What FFprobe read of a file still as it is (its length, a video's rate), or null. */
+  private probed(abs: string): { s: number; rate?: number | null } | null {
     // read under the spelling the sources list took (the plan's, where case doesn't matter and it spells it otherwise)
     const key = this.lengths.has(abs) ? abs : ([...this.lengths.keys()].find(k => samePath(k, abs, this.folds)) ?? abs)
     const l = this.lengths.get(key)
-    return l && l.stamp === this.stampOf(key) ? (l.rate ?? null) : null
+    return l && l.stamp === this.stampOf(key) ? l : null
   }
 
   /** The shelf as Studio and the agents see it: each clip with its own frame rate, once known. */
@@ -1992,6 +2005,17 @@ export class Production extends EventEmitter {
    * 1 GB of them after one plan) and the pieces of renders that are gone. A file a minute old or newer is left,
    * since a rebuild of the other Cut may have just made it, and so is the one the window is still playing.
    */
+  /**
+   * A Cut's file, for a copy the person saves: one in this production's cuts folder (a Working Cut held on screen
+   * while a newer one waits too, for as long as it's there). Null for anything else.
+   */
+  cutFileFor(file: string): string | null {
+    const name = basename(String(file))
+    if (!/^cut-\w+\.mp4$/.test(name)) return null
+    const f = join(this.data, 'cuts', name)
+    return existsSync(f) ? f : null
+  }
+
   private tidy(): void {
     const old = (f: string) => {
       try {
@@ -2493,9 +2517,12 @@ export class Production extends EventEmitter {
       const e = this.s.shelf.find(x => x.id === b.asset)
       if (!e) throw new Error('no such asset on the shelf')
       const mark = cleanMark(b.mark)
-      const at = !PICTURE.test(e.file) && !AUDIO.test(e.kind) && typeof b.t === 'number' && b.t >= 0 ? b.t : undefined
+      let at = !PICTURE.test(e.file) && !AUDIO.test(e.kind) && typeof b.t === 'number' && b.t >= 0 ? b.t : undefined
       // the clip's own rate, so the frame the agent hears is the one the person saw (never the Cut's rate)
-      const rate = at !== undefined && VIDEO_FILE.test(e.file) ? this.rateOf(absOf(this.folder, e.file)) : null
+      const read = at !== undefined && VIDEO_FILE.test(e.file) ? this.probed(absOf(this.folder, e.file)) : null
+      const rate = read?.rate ?? null
+      // paused at the very end, the player sits past the last frame: the note is at the last frame they saw
+      if (at !== undefined && rate && read && read.s > 0) at = Math.min(at, frameTime(lastFrame(read.s, rate), rate))
       Object.assign(ch, {
         seenIn: 'the shelf',
         track: b.track ?? (AUDIO.test(e.kind) ? 'music' : 'picture'),
@@ -3137,8 +3164,26 @@ export class Production extends EventEmitter {
   /** A note Studio left in the bot's Bot Chat (filmChat.ts), so it is left once. */
   noteLeft(agentId: string, key: string): void {
     const a = this.s.agents[agentId]
-    if (!a || a.noted?.includes(key)) return
-    a.noted = [...(a.noted ?? []), key].slice(-50)
+    if (!a) return
+    const owed = !!a.owed && key in a.owed
+    if (owed) {
+      const { [key]: _left, ...rest } = a.owed!
+      a.owed = Object.keys(rest).length ? rest : undefined
+    }
+    if (a.noted?.includes(key)) return void (owed && this.push())
+    // the last 50 notes, and the moved note always: Studio checks that one on every reach
+    const kept = [...(a.noted ?? []), key]
+    const others = kept.filter((k) => k !== 'moved').slice(-50)
+    a.noted = kept.includes('moved') ? ['moved', ...others] : others
+    this.push()
+  }
+
+  /** A Bot Chat note Studio couldn't leave yet, kept with the production (the newest 20) so a restart doesn't lose it. */
+  noteOwed(agentId: string, key: string, text: string): void {
+    const a = this.s.agents[agentId]
+    if (!a || a.noted?.includes(key) || a.owed?.[key] === text) return
+    const { [key]: _old, ...rest } = a.owed ?? {}
+    a.owed = Object.fromEntries([...Object.entries(rest), [key, text]].slice(-20))
     this.push()
   }
 
@@ -3206,7 +3251,7 @@ export class Production extends EventEmitter {
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames, counted from 0 as ${this.person} sees them in the Shelf ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${

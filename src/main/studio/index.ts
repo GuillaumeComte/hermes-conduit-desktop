@@ -9,10 +9,11 @@
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
-import { NEED_FILE, filmChatTitle, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
+import { NEED_FILE, cutCopyName, filmChatTitle, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
@@ -445,6 +446,7 @@ type Act =
   | { op: 'showing'; file: string | null }
   | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
+  | { op: 'save-cut'; file: string; name: string }
   | { op: 'add-clips' }
   | { op: 'add-own'; paths?: string[]; need?: string }
   | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
@@ -568,6 +570,19 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.rhythmFrames(a.cut)
     case 'reveal':
       return shell.openPath(p.folder)
+    case 'save-cut': {
+      // a copy of the Cut the person is watching, as Studio plays it, wherever they pick
+      const from = p.cutFileFor(String(a.file))
+      if (!from) throw new Error(t('That Cut was made again since. Save the one showing now.'))
+      if (!studioWindow) return null
+      const r = await dialog.showSaveDialog(studioWindow, {
+        defaultPath: join(app.getPath('videos'), cutCopyName(p.title, String(a.name ?? ''), new Date())),
+        filters: [{ name: t('Video'), extensions: ['mp4'] }]
+      })
+      if (r.canceled || !r.filePath) return null
+      await copyFile(from, r.filePath)
+      return { saved: r.filePath }
+    }
     case 'add-clips': {
       if (!studioWindow) return null
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile', 'multiSelections'], filters: [{ name: t('Video clips'), extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'] }] })

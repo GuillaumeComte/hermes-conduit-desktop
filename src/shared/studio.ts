@@ -594,6 +594,8 @@ export interface Agent {
   chatName?: string
   /** Notes Studio left in the bot's Bot Chat, by key (the film moving to its chat, a cut approved): each is left once. */
   noted?: string[]
+  /** Notes Studio still owes the bot's Bot Chat (the host was away, a request dropped), by key: sent the next time Studio reaches it, after a restart too. */
+  owed?: Record<string, string>
 }
 
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */
@@ -743,7 +745,14 @@ export interface ProductionCard extends ProductionEntry {
  * The frame of a clip showing at `t` seconds, at the clip's own rate, counted from 0 (as a plan's { value, rate }
  * counts): the Shelf's frame readout, a shelf note's frame and what the agent is told all use it.
  */
-export const clipFrame = (t: number, fps: number): number => Math.max(0, Math.floor(t * fps + 1e-6))
+export const clipFrame = (t: number, fps: number, seconds?: number): number => {
+  const f = Math.max(0, Math.floor(t * fps + 1e-6))
+  // paused at the very end, a player sits past the last frame: that's still the last frame the person saw
+  return seconds && Number.isFinite(seconds) && seconds > 0 ? Math.min(f, lastFrame(seconds, fps)) : f
+}
+
+/** The last frame of a clip `seconds` long at `fps`, counted from 0. */
+export const lastFrame = (seconds: number, fps: number): number => Math.max(0, Math.round(seconds * fps) - 1)
 
 /** Where to seek a clip so it shows frame `f`: the middle of the frame, so rounding never lands on its neighbour. */
 export const frameTime = (f: number, fps: number): number => (Math.max(0, Math.round(f)) + 0.5) / fps
@@ -858,4 +867,11 @@ export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file
   if (!rel) return null
   const [base, q] = v.files.split('?')
   return `${base}/${rel.split('/').map(encodeURIComponent).join('/')}?${q}`
+}
+
+/** The name a saved Cut gets: the film, which Cut, and the day ("Anime - Working Cut 2026-12-13.mp4"), safe on every system. */
+export function cutCopyName(film: string, cut: string, day: Date): string {
+  const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+  const name = [film.trim() || 'Film', cut.trim(), date].filter(Boolean).join(' - ')
+  return `${name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 150)}.mp4`
 }
