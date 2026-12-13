@@ -206,6 +206,20 @@ describe('changes are collected and sent together', () => {
     expect(pokes.at(-1)?.agent).toBe(next.id)
   })
 
+  it('carries the Bot Chat notes a bot was left and is owed to the same bot joining again', async () => {
+    const { p, gone } = production()
+    const old = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://old', sessionId: 's1' })
+    p.noteLeft(old.id, 'moved')
+    p.noteLeft(old.id, 'approved:c1')
+    p.noteOwed(old.id, 'approved:c2', 'the second cut was approved')
+    gone.add(old.id)
+    const next = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://new', sessionId: 's2' })
+    expect(next.id).not.toBe(old.id)
+    expect(p.agentById(old.id)).toBeUndefined()
+    expect(p.agentById(next.id)?.noted).toEqual(['moved', 'approved:c1'])
+    expect(p.agentById(next.id)?.owed).toEqual({ 'approved:c2': 'the second cut was approved' })
+  })
+
   it('never re-sends to an agent no poke reaches, so Activity is not flooded', async () => {
     const { p, pokes, live } = production()
     const a = p.join({ kind: 'mcp', name: 'Desktop chat' })

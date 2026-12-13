@@ -3,7 +3,7 @@ import { FilmChats, HANDOFF_CHARS, NOTE_RETRY_MS, handoffFrom, type ChatProducti
 import type { HermesLink } from '../src/main/studio/hermes'
 import type { Agent } from '../src/shared/studio'
 
-function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean; noteRefused?: boolean; noteDropped?: boolean; open?: boolean } = {}) {
+function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean; noteRefused?: boolean; noteDropped?: boolean; open?: boolean; noteHeld?: Promise<void> } = {}) {
   const calls: { method: string; params: Record<string, unknown> }[] = []
   const notes: { path: string; body: unknown }[] = []
   const link = {
@@ -12,6 +12,7 @@ function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean;
     http: async (_method: string, path: string, body: unknown) => {
       if (o.noteRefused) throw Object.assign(new Error('Not Found'), { code: 404 })
       if (o.noteDropped) throw new Error('request timed out')
+      if (o.noteHeld) await o.noteHeld
       notes.push({ path, body })
       return { ok: true }
     },
@@ -39,12 +40,14 @@ function production(a: Agent, ...more: Agent[]): ChatProduction & { logs: string
     logs,
     agentById: id => agents[id],
     pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
+    // as production.ts keeps them: a note left is never owed, and no notes owed reads as none
     noteLeft: (id, key) => {
-      agents[id].noted = [...(agents[id].noted ?? []), key]
+      if (!agents[id].noted?.includes(key)) agents[id].noted = [...(agents[id].noted ?? []), key]
       const { [key]: _left, ...rest } = agents[id].owed ?? {}
-      agents[id].owed = rest
+      agents[id].owed = Object.keys(rest).length ? rest : undefined
     },
     noteOwed: (id, key, text) => {
+      if (agents[id].noted?.includes(key)) return
       agents[id].owed = { ...agents[id].owed, [key]: text }
     },
     filmChatAgents: () => Object.values(agents).filter(x => x.kind === 'hermes' && !!x.chat),
@@ -252,8 +255,22 @@ describe('the Bot Chat hearing where a film stands', () => {
     await new FilmChats({ link: () => link }).ensure(p, a)
     await settle()
     expect(notes.map(n => (n.body as { key: string }).key)).toEqual(['p1:approved:cut-1'])
-    expect(a.owed).toEqual({})
+    expect(a.owed).toBeUndefined()
     expect(a.noted).toEqual(['moved', 'approved:cut-1'])
+  })
+
+  it('owes a note while its request is out, so a quit then doesn’t lose it', async () => {
+    let answer = () => {}
+    const { link, notes } = hermes({ noteHeld: new Promise<void>(r => (answer = r)) })
+    const a = { ...nahida(), chat: 'film-1', noted: ['moved'] }
+    const p = production(a)
+    const sent = new FilmChats({ link: () => link }).approved(p, 'cut-1', 2)
+    await settle()
+    expect(Object.keys(a.owed ?? {})).toEqual(['approved:cut-1'])
+    answer()
+    await sent
+    expect(notes).toHaveLength(1)
+    expect(a.owed).toBeUndefined()
   })
 
   it('names no chat in the note when the chat was made untitled', async () => {
