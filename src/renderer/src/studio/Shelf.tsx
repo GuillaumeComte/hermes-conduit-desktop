@@ -357,8 +357,9 @@ function Review({
     const t0 = video && at !== null ? at : undefined
     // numbers stay within 1–99 as the production keeps them: past 99, the lowest one free (at most 20 are taken)
     // (the count stays at 99 then, so every later one takes the lowest free too)
-    const n = markSeq.current < 99 ? ++markSeq.current : [...Array(99).keys()].map(i => i + 1).find(i => !marks.some(x => x.n === i))!
-    setMarks(ms => [...ms, { n, mark: m, ...(t0 !== undefined ? { t: t0 } : {}) }])
+    const next = markSeq.current < 99 ? ++markSeq.current : null
+    // the lowest free is read from the marks as they stand when this one is added, never from an older render
+    setMarks(ms => [...ms, { n: next ?? [...Array(99).keys()].map(i => i + 1).find(i => !ms.some(x => x.n === i))!, mark: m, ...(t0 !== undefined ? { t: t0 } : {}) }])
   }
   const clearMarks = () => (setMarks([]), (markSeq.current = 0))
   // numbering goes on from the highest mark left, so removing the newest gives its number to the next one drawn

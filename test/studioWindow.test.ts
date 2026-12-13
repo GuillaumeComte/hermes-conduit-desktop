@@ -309,14 +309,19 @@ describe('the Cut’s Save video menu', () => {
     expect(open()).toBe(true)
     escape()
     expect(open()).toBe(false)
+    // a note started on the Cut (n), then the menu
+    const composing = () => element.querySelector('.compose') !== null
+    act(() => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })))
+    expect(composing()).toBe(true)
     act(() => save().click())
-    // a sheet (Agents, Activity) opened over the menu takes this Escape; the menu stays under it
+    // a sheet (Agents, Activity) opened over the menu takes this Escape; the menu and the note stay under it
     const sheet = document.createElement('div')
     sheet.className = 'sheet-back'
     document.body.append(sheet)
     try {
       escape()
       expect(open()).toBe(true)
+      expect(composing()).toBe(true)
     } finally {
       sheet.remove()
     }
