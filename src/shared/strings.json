@@ -67858,5 +67858,20 @@
     "tr": "{file} konumuna aktarıldı",
     "zh-Hans": "已导出到 {file}",
     "zh-Hant": "已匯出到 {file}"
+  },
+  "Pick a place outside Studio’s own folder.": {
+    "de": "Wähle einen Ort außerhalb von Studios eigenem Ordner.",
+    "es": "Elige un lugar fuera de la carpeta propia de Studio.",
+    "fr": "Choisissez un emplacement hors du dossier propre à Studio.",
+    "id": "Pilih tempat di luar folder milik Studio.",
+    "it": "Scegli un percorso fuori dalla cartella di Studio.",
+    "ja": "Studio 自身のフォルダの外を選んでください。",
+    "ko": "Studio 자체 폴더 밖의 위치를 고르세요.",
+    "pl": "Wybierz miejsce poza własnym folderem Studio.",
+    "pt-BR": "Escolha um local fora da pasta do próprio Studio.",
+    "ru": "Выберите место вне собственной папки Studio.",
+    "tr": "Studio’nun kendi klasörünün dışında bir yer seçin.",
+    "zh-Hans": "请选择 Studio 自身文件夹之外的位置。",
+    "zh-Hant": "請選擇 Studio 自身資料夾以外的位置。"
   }
 }

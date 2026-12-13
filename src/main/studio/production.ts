@@ -1998,14 +1998,22 @@ export class Production extends EventEmitter {
     const plan = this.plan()
     const fps = this.fps(plan)
     const dir = join(this.data, 'export')
-    rmSync(dir, { recursive: true, force: true })
-    mkdirSync(join(dir, 'renders'), { recursive: true })
+    // the export's own folder goes when it ends, so the copy is never saved inside it
+    const rel = relative(dir, resolve(dest))
+    if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) {
+      this.exporting = { cut: kind, progress: 0, error: t('Pick a place outside Studio’s own folder.') }
+      this.push()
+      return this.exporting
+    }
     const state: ExportState = (this.exporting = { cut: kind, progress: 0 })
     this.exportStop = false
     const stopped = () => this.exportStop || this.closed
     const fromPreview: string[] = []
     this.push()
     try {
+      // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
+      rmSync(dir, { recursive: true, force: true })
+      mkdirSync(join(dir, 'renders'), { recursive: true })
       const full: typeof out = []
       for (let i = 0; i < out.length; i++) {
         if (stopped()) throw new Error('stopped')

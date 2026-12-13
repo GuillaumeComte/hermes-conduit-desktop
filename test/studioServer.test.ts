@@ -1044,6 +1044,11 @@ describe('clip scenes', () => {
     expect(existsSync(elsewhere)).toBe(false)
     expect(existsSync(join(folder, '.conduit-studio', 'export'))).toBe(false)
     expect(p.exportRefusal('working')).toBeNull()
+    // never saved inside the export's own folder, which goes when it ends; the Cut bar says so
+    const inside = join(folder, '.conduit-studio', 'export', 'mine.mp4')
+    expect(await p.exportCut('working', inside)).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
+    expect(p.view('', null).exporting?.error).toBe('Pick a place outside Studio’s own folder.')
+    expect(p.exportRefusal('working')).toBeNull()
   }, 120_000)
 
   it.skipIf(!hasFfmpeg)('keeps the Cut at its old rate until its scenes are made at the new one', async () => {
