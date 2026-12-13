@@ -16,6 +16,7 @@ type SideProps = { v: StudioView; to?: string; onTo: () => void; onJump: () => v
 type CopyProps = { code: string }
 type ActivityProps = { log: { t: number; m: string }[]; onClose: () => void }
 let Side: (p: SideProps) => null
+let keyInputs: (e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>) => unknown[]
 let CopyBlock: (p: CopyProps) => null
 let ActivitySheet: (p: ActivityProps) => null
 
@@ -30,6 +31,7 @@ beforeEach(async () => {
   document.body.append(element)
   root = createRoot(element)
   Side = ((await import(/* @vite-ignore */ SIDE)) as { Side: typeof Side }).Side
+  keyInputs = ((await import(/* @vite-ignore */ SIDE)) as { keyInputs: typeof keyInputs }).keyInputs
   CopyBlock = ((await import(/* @vite-ignore */ STUDIO)) as { CopyBlock: typeof CopyBlock }).CopyBlock
   ActivitySheet = ((await import(/* @vite-ignore */ STUDIO)) as { ActivitySheet: typeof ActivitySheet }).ActivitySheet
 })
@@ -157,6 +159,41 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
+  it('gives the docked chat a key that reached Studio while the chat had focus, and keeps it from Studio’s shortcuts', async () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: { url: 'file:///app/index.html#chat=x' } }) }
+    const v = { ...view([]), agents: [{ id: 'n1', name: 'Nahida', kind: 'hermes', state: 'idle', live: true, why: '', chat: 'film-1' }] } as unknown as StudioView
+    act(() => root.render(createElement(Side, { v, to: 'n1', onTo: noop, onJump: noop, onAgents: noop })))
+    await act(async () => settle())
+    const frame = element.querySelector('webview.film-chat') as HTMLElement & { sendInputEvent?: unknown }
+    const sent: unknown[] = []
+    const moves: string[] = []
+    frame.tabIndex = 0
+    frame.sendInputEvent = (input: unknown) => sent.push(input)
+    frame.addEventListener('blur', () => moves.push('blur'))
+    frame.addEventListener('focus', () => moves.push('focus'))
+    const studioSaw: string[] = []
+    const shortcut = (e: KeyboardEvent) => studioSaw.push(e.key)
+    addEventListener('keydown', shortcut)
+    // the chat doesn't have focus: Studio's shortcuts get the key
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', bubbles: true }))
+    expect(studioSaw).toEqual(['h'])
+    expect(sent).toEqual([])
+    // it has focus, yet the key reached Studio's body: the frame takes the keyboard back and gets the key
+    frame.focus()
+    moves.length = 0
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', shiftKey: true, bubbles: true, cancelable: true }))
+    expect(studioSaw).toEqual(['h'])
+    expect(moves).toEqual(['blur', 'focus'])
+    expect(sent).toEqual([
+      { type: 'keyDown', keyCode: 'h', modifiers: ['shift'] },
+      { type: 'char', keyCode: 'h', modifiers: ['shift'] },
+      { type: 'keyUp', keyCode: 'h', modifiers: ['shift'] }
+    ])
+    removeEventListener('keydown', shortcut)
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
   it('keeps the shelf and other agents’ whole-film threads under a bot’s film chat, and says when the chat can’t load', async () => {
     localStorage.setItem('conduit.studio.sideTab', 'room')
     ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: { url: 'file:///app/index.html#chat=x' } }) }
@@ -184,6 +221,14 @@ describe('the Studio window, drawn', () => {
     expect(element.textContent).toContain('Nahida’s chat didn’t open.')
     expect(element.querySelector('.film-chat.waiting button')?.textContent).toBe('Try again')
     localStorage.removeItem('conduit.studio.sideTab')
+  })
+
+  it('hands a key to the docked chat by Electron’s names: Enter and arrows as keys, a letter with its character, a shortcut without one', () => {
+    const k = (key: string, o: Partial<KeyboardEvent> = {}) => keyInputs({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...o })
+    expect(k('Enter')).toEqual([{ type: 'keyDown', keyCode: 'Enter' }, { type: 'keyUp', keyCode: 'Enter' }])
+    expect(k('ArrowLeft')).toEqual([{ type: 'keyDown', keyCode: 'Left' }, { type: 'keyUp', keyCode: 'Left' }])
+    expect(k(' ')).toEqual([{ type: 'keyDown', keyCode: 'Space' }, { type: 'char', keyCode: ' ' }, { type: 'keyUp', keyCode: 'Space' }])
+    expect(k('v', { ctrlKey: true })).toEqual([{ type: 'keyDown', keyCode: 'v', modifiers: ['control'] }, { type: 'keyUp', keyCode: 'v', modifiers: ['control'] }])
   })
 
   it('lets the side panel take 300 px up to 60% of the window, at most 960 px', async () => {
