@@ -14,7 +14,9 @@ let el: HTMLElement
 let acts: { op: string; [k: string]: unknown }[]
 let answer: (a: { op: string }) => { ok?: unknown; error?: string }
 const PLAN = '../src/renderer/src/studio/Plan'
-const { Plan } = (await import(/* @vite-ignore */ PLAN)) as { Plan: (p: { v: StudioView; to?: string; onScene: (s: string) => void }) => null }
+const { Plan } = (await import(/* @vite-ignore */ PLAN)) as {
+  Plan: (p: { v: StudioView; to?: string; focus?: { seq: number; beat: string } | null; onFocused?: () => void; onScene: (s: string) => void }) => null
+}
 
 beforeEach(() => {
   acts = []
@@ -119,5 +121,18 @@ describe('the Plan tab', () => {
     type('Song timing')
     act(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
     expect(el.querySelector('.pg-head h1')?.textContent).toBe('Song timing')
+  })
+  it('opens on the shot list for a followed beat note once, and says so, so the next visit opens on Start here', () => {
+    let done = 0
+    const v = view({ board: [{ id: 'open', title: 'Open' }] } as Partial<StudioView>)
+    act(() => root.render(createElement(Plan, { v, focus: { seq: 1, beat: 'open' }, onFocused: () => done++, onScene: () => {} })))
+    expect(done).toBe(1)
+    expect(el.querySelector('.pg-facts')).toBeNull()
+    // Studio clears the focus when told; a later visit (a fresh Plan) opens where it always does
+    act(() => root.unmount())
+    root = createRoot(el)
+    act(() => root.render(createElement(Plan, { v, focus: null, onFocused: () => done++, onScene: () => {} })))
+    expect(done).toBe(1)
+    expect(el.querySelector('.pg-facts')).not.toBeNull()
   })
 })

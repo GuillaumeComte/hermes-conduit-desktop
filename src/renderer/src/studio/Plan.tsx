@@ -42,13 +42,15 @@ const when = (at: number) => formatDate(at, { month: 'short', day: 'numeric', ho
 
 type Place = { page: string } | 'shots'
 
-export function Plan({ v, to, focus, onScene }: { v: StudioView; to?: string; focus?: { seq: number; beat: string } | null; onScene: (scene: string) => void }) {
+export function Plan({ v, to, focus, onFocused, onScene }: { v: StudioView; to?: string; focus?: { seq: number; beat: string } | null; onFocused?: () => void; onScene: (scene: string) => void }) {
   const has = (name: string) => v.pages.some(p => p.name.toLowerCase() === name.toLowerCase())
   const [place, setPlace] = useState<Place>(() => (has(START_HERE) || !v.board.length ? { page: START_HERE } : 'shots'))
   const [naming, setNaming] = useState<string | null>(null)
-  // a note on a beat, followed from elsewhere, opens the shot list
+  // a note on a beat, followed from elsewhere, opens the shot list, once: the next visit to the Plan opens where it always does
   useEffect(() => {
-    if (focus) setPlace('shots')
+    if (!focus) return
+    setPlace('shots')
+    onFocused?.()
   }, [focus?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
   const others = v.pages.filter(p => !PAGE_STARTERS.some(s => s.toLowerCase() === p.name.toLowerCase()))
   const onPage = (name: string) => typeof place === 'object' && place.page.toLowerCase() === name.toLowerCase()

@@ -442,6 +442,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             v={v}
             to={to}
             focus={planFocus}
+            onFocused={() => setPlanFocus(null)}
             onScene={scene => {
               const inFilm = !!v.cuts.working?.file && v.cuts.working.items.some(x => x.id === scene)
               if (!inFilm && v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })
