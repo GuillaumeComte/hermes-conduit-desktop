@@ -14,7 +14,7 @@ import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
 import { KindSwitch } from './KindSwitch'
 import { AgentFace, useLookOf } from './looks'
-import { didLine } from './Side'
+import { didLine } from './did'
 import { ShotBadge } from './Timeline'
 import { boardRows, mmss } from './layout'
 

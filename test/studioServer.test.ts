@@ -2088,15 +2088,36 @@ describe('the MCP server', () => {
     expect(didOf('studio_publish', {}, { unchanged: true })).toBeNull()
     expect(didOf('studio_publish', {}, { title: 'Sky', version: 2 })).toEqual({ kind: 'publish', what: 'Sky v2' })
     expect(didOf('studio_plan', {}, {})).toBeNull()
+    // closing a closed note again changes nothing, and keeping one open answers it rather than closing it
+    expect(didOf('studio_ack', { done: true }, { already: true })).toBeNull()
+    expect(didOf('studio_ack', { done: false }, {})).toEqual({ kind: 'reply' })
+    expect(didOf('studio_ack', {}, {})).toEqual({ kind: 'ack' })
+    expect(didOf('studio_reply', { id: 'N-1', text: 'done' }, {})).toEqual({ kind: 'reply' })
+    expect(didOf('studio_reply', { text: 'rough cut is up' }, {})).toEqual({ kind: 'film' })
     // a status line set before a long quiet is gone at the next call: it was about work before
     await call('studio_status', { text: 'Rebuilding the plaza', steps: [{ text: 'Plaza', state: 'now' }] })
     await call('studio_notes')
     expect(p.agentById(you)!.status).toBe('Rebuilding the plaza')
-    p.agentById(you)!.lastCall -= STATUS_STALE_MS + 1
+    // even when closing a note cleared lastCall (it reads idle then), the quiet counts from its last call
+    const ag = p.agentById(you)!
+    ag.lastCall = 0
+    ag.seen! -= STATUS_STALE_MS + 1
     await call('studio_notes')
     expect(p.agentById(you)!).toMatchObject({ status: null })
     expect(p.agentById(you)!.steps).toBeUndefined()
     expect(p.agentById(you)!.since).toBeUndefined()
+    // a state saved before seen was kept, closed (lastCall 0): its quiet counts from its join
+    await call('studio_status', { text: 'Old line' })
+    delete ag.seen
+    ag.lastCall = 0
+    ag.joined -= STATUS_STALE_MS + 1
+    await call('studio_notes')
+    expect(p.agentById(you)!.status).toBeNull()
+    // joining again after a long quiet is coming back too
+    await call('studio_status', { text: 'Shrine fight next' })
+    p.agentById(you)!.seen! -= STATUS_STALE_MS + 1
+    await call('studio_join')
+    expect(p.agentById(you)!.status).toBeNull()
   })
 
   it('joins a production by its name, wherever the agent works, and keeps its later calls there', async () => {

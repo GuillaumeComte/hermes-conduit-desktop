@@ -810,9 +810,11 @@ export function didOf(name: string, a: Record<string, unknown>, out: Out): Omit<
   const s = (v: unknown) => (typeof v === 'string' ? v : undefined)
   switch (name) {
     case 'studio_ack':
-      return { kind: 'ack' }
+      // closing it again changes nothing; keeping it open is an answer on the note, not a close
+      return out.already ? null : a.done === false ? { kind: 'reply' } : { kind: 'ack' }
     case 'studio_reply':
-      return { kind: 'reply' }
+      // with no note named, it is a word on the whole film
+      return { kind: typeof a.id === 'string' && a.id.trim() ? 'reply' : 'film' }
     case 'studio_suggest':
       return { kind: 'suggest', what: s(a.text) }
     case 'studio_publish':

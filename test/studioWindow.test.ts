@@ -71,6 +71,22 @@ const noop = () => {}
 const drawSide = (v: StudioView) => act(() => root.render(createElement(Side, { v, to: undefined, onTo: noop, onJump: noop, onAgents: noop })))
 
 describe('the Studio window, drawn', () => {
+  it('gives a shelf version in the Room the face of the agent that put it there, by id, when two share a name', async () => {
+    const LOOKS = '../src/renderer/src/studio/looks'
+    const { LooksContext } = (await import(/* @vite-ignore */ LOOKS)) as { LooksContext: import('react').Context<Record<string, unknown>> }
+    const now = Date.now()
+    const agent = (id: string) => ({ id, name: 'Hermes', kind: 'hermes', state: 'idle', live: true, why: '' })
+    const v = { ...view([]), agents: [agent('hermes-a'), agent('hermes-b')], shelf: [{ id: 'e1', slot: 'Sky', title: 'Sky', kind: 'png', file: 'sky.png', version: 1, by: 'Hermes', agent: 'hermes-b', created: now - 5_000, approved: false }] } as unknown as StudioView
+    const looks = { 'hermes-a': { color: '#111111', avatar: null, face: 1 }, 'hermes-b': { color: '#222222', avatar: null, face: 2 } }
+    act(() => root.render(createElement(LooksContext.Provider, { value: looks }, createElement(Side, { v, to: undefined, onTo: noop, onJump: noop, onAgents: noop }))))
+    const face = element.querySelector('.feed .said .face') as HTMLElement
+    expect(face.style.getPropertyValue('--face')).toBe('#222222')
+    // a publisher no longer in the production goes by its name, as the shelf review does
+    const gone = { ...v, agents: [agent('hermes-a')], shelf: [{ ...(v.shelf[0] as object), agent: 'hermes-gone' }] } as unknown as StudioView
+    act(() => root.render(createElement(LooksContext.Provider, { value: looks }, createElement(Side, { v: gone, to: undefined, onTo: noop, onJump: noop, onAgents: noop }))))
+    expect((element.querySelector('.feed .said .face') as HTMLElement).style.getPropertyValue('--face')).toBe('#111111')
+  })
+
   it('keeps Activity out of the side panel: it opens from More, and says when it has nothing yet', () => {
     drawSide(view([{ t: Date.now(), m: 'Approved the Cut' }]))
     expect(element.textContent).not.toContain('Approved the Cut')

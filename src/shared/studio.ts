@@ -608,6 +608,8 @@ export interface Agent {
   profile?: string
   joined: number
   lastCall: number
+  /** When it last called at all: lastCall is cleared when it closes a note (it reads idle then), this never is. */
+  seen?: number
   /** when it last read the person's decisions on what it put on the shelf. */
   decisionsRead?: number
   status?: string | null
@@ -675,17 +677,17 @@ export function cleanSteps(x: unknown): AgentStep[] | undefined {
     })
 }
 
-/**
- * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
- * minutes between calls, and its steps stay up until it says they're done or it leaves).
- */
 /** Something an agent did in the production, as Studio saw it happen: what kind, a few words of what, when. */
 export interface AgentDid {
-  kind: 'ack' | 'reply' | 'suggest' | 'publish' | 'need' | 'plan' | 'board' | 'page' | 'transcript'
+  kind: 'ack' | 'reply' | 'film' | 'suggest' | 'publish' | 'need' | 'plan' | 'board' | 'page' | 'transcript'
   what?: string
   at: number
 }
 
+/**
+ * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
+ * minutes between calls, and its steps stay up until it says they're done or it leaves).
+ */
 export const onWork = (a: { state: AgentView['state']; steps?: AgentStep[] }): boolean =>
   a.state === 'working' || (a.state !== 'gone' && !!a.steps?.some(x => x.state !== 'done'))
 
