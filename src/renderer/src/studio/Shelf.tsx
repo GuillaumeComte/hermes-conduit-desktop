@@ -38,7 +38,7 @@ function shotsUsing(v: StudioView, all: ShelfItem[]): { n: number; scene: string
   return scenes.map(s => ({ n: items.findIndex(x => x.id === s.id) + 1, scene: s.id })).filter(x => x.n > 0)
 }
 
-export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: number; id: string } | null; onStage: (scene: string) => void }) {
+export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: number; id: string; t?: number } | null; onStage: (scene: string) => void }) {
   // one card per slot, its newest version first; slots newest first
   const slots = useMemo(() => {
     const by = new Map<string, ShelfItem[]>()
@@ -131,7 +131,7 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: { seq: numb
             {shown.length ? null : <div className="dim empty">{t('Nothing here.')}</div>}
           </div>
         </div>
-        {current ? <Review key={current.id} v={v} e={current} all={slots.find(s => s[0].slot === current.slot) ?? [current]} onPick={setPick} onStage={onStage} /> : null}
+        {current ? <Review key={current.id} v={v} e={current} all={slots.find(s => s[0].slot === current.slot) ?? [current]} start={focus?.id === current.id && focus.t !== undefined ? { seq: focus.seq, t: focus.t } : null} onPick={setPick} onStage={onStage} /> : null}
       </div>
     </section>
   )
@@ -269,7 +269,7 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
 type Drawn = { n: number; mark: FrameMark; t?: number; f?: number }
 
 /** One version large, the others beside it, and what the person does about it. */
-function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; all: ShelfItem[]; onPick: (id: string) => void; onStage: (scene: string) => void }) {
+function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: ShelfItem; all: ShelfItem[]; start: { seq: number; t: number } | null; onPick: (id: string) => void; onStage: (scene: string) => void }) {
   const [compare, setCompare] = useState<string | null>(null)
   const [asking, setAsking] = useState<'changes' | 'decline' | null>(null)
   const [text, setText] = useState('')
@@ -304,13 +304,29 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
     setMarks(ms => [...ms, { n: ++markSeq.current, mark: m, ...(t0 !== undefined ? { t: t0, f: frameAt(t0) } : {}) }])
   }
   const clearMarks = () => (setMarks([]), (markSeq.current = 0))
+  // numbering goes on from the highest mark left, so removing the newest gives its number to the next one drawn
+  const removeMark = (n: number) =>
+    setMarks(ms => {
+      const left = ms.filter(x => x.n !== n)
+      markSeq.current = Math.max(0, ...left.map(x => x.n))
+      return left
+    })
   // back to where a mark was drawn: its frame on a clip
-  const showMark = (d: Drawn) => {
+  const showMark = (d: { t?: number; f?: number }) => {
     const el = vid.current
     if (!el || d.t === undefined) return
     if (e.fps && d.f !== undefined) goToFrame(el, d.f, e.fps)
     else (el.pause(), (el.currentTime = d.t))
   }
+  // opened from a mark in the Room: the clip parks on that mark's frame once it can seek
+  useEffect(() => {
+    const el = vid.current
+    if (!start || !el) return
+    const go = () => showMark({ t: start.t, f: frameAt(start.t) })
+    if (el.readyState >= 1) return go()
+    el.addEventListener('loadedmetadata', go, { once: true })
+    return () => el.removeEventListener('loadedmetadata', go)
+  }, [start?.seq])
 
   const point = (ev: { clientX: number; clientY: number }): [number, number] => {
     const r = box.current!.getBoundingClientRect()
@@ -335,7 +351,8 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
               ? {
                   // each moment's marks drawn together and numbered, sent with the first mark of that moment
                   marks: marks.map((d, i) => {
-                    const moment = (x: Drawn) => String(x.f ?? x.t ?? 'still')
+                    // by frame where the clip's rate is known now, as the production groups them, even for marks drawn before it was
+                    const moment = (x: Drawn) => String((x.t !== undefined ? frameAt(x.t) : undefined) ?? x.t ?? 'still')
                     const same = marks.filter(x => moment(x) === moment(d))
                     const first = marks.findIndex(x => moment(x) === moment(d)) === i
                     return { n: d.n, mark: d.mark, t: d.t, ...(first ? { overlay: marksPng(same.map(x => ({ m: x.mark, n: x.n }))) } : {}) }
@@ -524,7 +541,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                     {toolWord(d.mark.tool)}
                     {d.f !== undefined ? <span className="dim">{t('frame {f}', { f: d.f })}</span> : d.t !== undefined ? <span className="dim">{`${d.t.toFixed(2)} s`}</span> : null}
                   </button>
-                  <button className="ghost icon" title={t('Remove this mark')} aria-label={t('Remove this mark')} onClick={() => setMarks(ms => ms.filter(x => x !== d))}>
+                  <button className="ghost icon" title={t('Remove this mark')} aria-label={t('Remove this mark')} onClick={() => removeMark(d.n)}>
                     <Ic n="x" s={12} />
                   </button>
                 </li>
@@ -584,7 +601,7 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
               live={v.agents.filter(a => a.state !== 'gone')}
               nameOf={id => v.agents.find(a => a.id === id)?.name ?? t('An agent')}
               // a mark on the version shown goes to its frame; one on another version shows that version first
-              onMark={m => (n.asset?.id === e.id ? showMark({ n: m.n, mark: m.mark, t: m.t, f: m.t !== undefined ? frameAt(m.t) : undefined }) : onPick(n.asset!.id))}
+              onMark={m => (n.asset?.id === e.id ? showMark({ t: m.t, f: m.t !== undefined ? frameAt(m.t) : undefined }) : onPick(n.asset!.id))}
             />
           ))}
         </div>

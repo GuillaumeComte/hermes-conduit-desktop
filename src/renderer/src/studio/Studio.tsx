@@ -233,8 +233,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
   const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
-  const [shelfFocus, setShelfFocus] = useState<{ seq: number; id: string } | null>(null)
-  const openShelf = (id: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id }))
+  const [shelfFocus, setShelfFocus] = useState<{ seq: number; id: string; t?: number } | null>(null)
+  // a mark in the Room opens its clip on the shelf at the moment it was drawn
+  const openShelf = (id: string, t?: number) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id, ...(t !== undefined ? { t } : {}) }))
   // files made elsewhere, dropped anywhere or pasted: on the shelf as the person's, shown there
   const own = useOwnFiles(id, ids => openShelf(ids[0]))
   const [to, setTo] = useState<string | undefined>()

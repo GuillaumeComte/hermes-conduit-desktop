@@ -106,7 +106,7 @@ export function Side({
   onJump: (ch: Anchor) => void
   onAgents: () => void
   onCompare: (before: string, after: string, frames: [number, number]) => void
-  onShelf: (id: string) => void
+  onShelf: (id: string, t?: number) => void
   /** The panel's width as the person drags its edge (null: back to the usual width). */
   onWidth?: (w: number | null) => void
 }) {
@@ -192,7 +192,7 @@ export function Side({
         </div>
       </div>
     ) : (
-      <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+      <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} onMark={x.n.asset ? m => onShelf(x.n.asset!.id, m.t) : undefined} />
     )
   // beside a bot's film chat: what the shelf got, and other agents' whole-film threads (the bot's own are in its chat)
   const beside = chatWith || streamWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== (chatWith ?? streamWith)!.id).slice(-60) : []
@@ -356,7 +356,7 @@ export function Side({
           ) : null}
           {threads.length ? <div className="group">{t('Sent and suggested')}</div> : null}
           {threads.map(n => (
-            <Thread key={n.id} v={v} n={n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+            <Thread key={n.id} v={v} n={n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} onMark={n.asset ? m => onShelf(n.asset!.id, m.t) : undefined} />
           ))}
         </div>
       ) : chatWith || streamWith ? (

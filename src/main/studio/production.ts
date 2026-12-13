@@ -1329,12 +1329,12 @@ export class Production extends EventEmitter {
   }
 
   /**
-   * Resolves once the background work under way has ended (a render, a Cut build, a probe, a strip, the poster), at most `ms`
+   * Resolves once the background work under way has ended (a render, a Cut build, a probe, a strip, the poster, an export), at most `ms`
    * later: after close() nothing new starts, so then the production's folder can go without FFmpeg still writing in it.
    */
   async settled(ms = 15_000): Promise<void> {
     const end = Date.now() + ms
-    const busy = () => this.job || this.probing || this.probingRenders || this.stripping || this.posterRun || Object.values(this.building).some(b => b.run)
+    const busy = () => this.job || this.probing || this.probingRenders || this.stripping || this.posterRun || this.exportBusy() || Object.values(this.building).some(b => b.run)
     while (busy() && Date.now() < end) await new Promise(r => setTimeout(r, 20))
   }
 
@@ -2006,14 +2006,15 @@ export class Production extends EventEmitter {
       () => undefined
     )
     if (this.posterRun) return
+    // cleared once the run has ended, never inside it: a run that ends at once (closed meanwhile) would otherwise clear
+    // it before it is set, and stay set for good
     this.posterRun = (async () => {
       while (this.posterNext && !this.closed) {
         const next = this.posterNext
         this.posterNext = null
         await next()
       }
-      this.posterRun = null
-    })()
+    })().finally(() => (this.posterRun = null))
   }
 
   /** The Cut file the Studio window plays, which tidy leaves while it is held there (a newer one only offers itself). */
