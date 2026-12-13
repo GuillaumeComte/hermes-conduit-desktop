@@ -7,7 +7,7 @@ import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } f
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
 import { host } from './api'
-import { Board } from './Board'
+import { Plan } from './Plan'
 import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
 import { codexToml } from './layout'
@@ -232,7 +232,7 @@ function HomePage({ onOpen }: { onOpen: (id: string) => void }) {
 function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [v, setV] = useState<StudioView | null>(null)
   const [missing, setMissing] = useState(false)
-  const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
+  const [tab, setTab] = useState<'plan' | 'stage' | 'cut' | 'shelf' | null>(null)
   const [shelfFocus, setShelfFocus] = useState<ShelfFocus | null>(null)
   // a mark in the Room opens its clip on the shelf at the moment it was drawn, with that note's marks drawn there
   const openShelf = (id: string, t?: number, note?: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id, ...(t !== undefined ? { t } : {}), ...(note ? { note } : {}) }))
@@ -310,11 +310,11 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
       </div>
     )
   if (!v) return <div className="home" />
-  // the Board is where a production with beats and nothing made yet starts; otherwise the Stage
-  const shown = tab ?? (v.board.length && !v.plan.scenes.length ? 'board' : 'stage')
+  // the Plan is where a production with beats or pages and nothing made yet starts; otherwise the Stage
+  const shown = tab ?? ((v.board.length || v.pages.length) && !v.plan.scenes.length ? 'plan' : 'stage')
 
   const jump = (ch: Anchor & { id?: string }) => {
-    if (ch.beat) return setTab('board')
+    if (ch.beat) return setTab('plan')
     // a note made on the shelf goes back to its version there, at its moment, its marks drawn
     const shelf = shelfJump(ch)
     if (shelf) return openShelf(shelf.id, shelf.t, shelf.note)
@@ -351,9 +351,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <span className="sub">{summary(v)}</span>
         </div>
         <nav className="places" role="tablist" aria-label={t('Places in the production')}>
-          {(['board', 'shelf', 'stage', 'cut'] as const).map(k => (
+          {(['plan', 'shelf', 'stage', 'cut'] as const).map(k => (
             <button key={k} role="tab" aria-selected={shown === k} className={shown === k ? 'on' : ''} onClick={() => setTab(k)}>
-              {k === 'board' ? t('Board@@studio') : k === 'stage' ? t('Stage@@studio') : k === 'cut' ? t('Cut@@studio') : t('Shelf@@studio')}
+              {k === 'plan' ? t('Plan@@studio') : k === 'stage' ? t('Stage@@studio') : k === 'cut' ? t('Cut@@studio') : t('Shelf@@studio')}
               {k === 'shelf' && waiting ? <span className="n" title={t('{n} waiting for you', { n: waiting })}>{waiting}</span> : null}
             </button>
           ))}
@@ -429,10 +429,10 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             </button>
           </div>
         ))}
-      {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
+      {setup || (empty && shown !== 'plan') ? <SceneSetup v={v} /> : null}
       <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `min(${sideW}px, 60vw, 960px)` } : undefined}>
-        {shown === 'board' ? (
-          <Board
+        {shown === 'plan' ? (
+          <Plan
             v={v}
             to={to}
             onScene={scene => {

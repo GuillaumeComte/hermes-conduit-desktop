@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
+  START_HERE,
   STILL,
   STUDIO_FPS,
   TIMING_OPS,
@@ -87,6 +88,7 @@ import { compose, frameMap } from './compose'
 import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
+import { PLAN_DIR, Pages } from './pages'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
@@ -217,6 +219,10 @@ const cannotFill = (sc: PlanScene, r: Pick<RenderSpec, 'args'>): string | null =
   !sc.out && (r.args ?? []).some(a => a.includes('{to}')) ? 'its command uses {to}, but the scene has no out' : null
 /** The Board's idea: the film in a sentence or two. */
 export const MAX_IDEA = 600
+/** How soon after the production changes Studio brings Start here's part it keeps up to date. */
+const FACTS_EVERY_MS = 5000
+/** Most of Start here studio_join hands over; the rest is a page read away. */
+const HANDOVER_CHARS = 20_000
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
 
 export interface ProductionDeps {
@@ -264,6 +270,10 @@ export class Production extends EventEmitter {
   private deps: ProductionDeps
   private now: () => number
   private watcher: FSWatcher | null = null
+  /** The Plan's pages, in the production's Plan folder. */
+  readonly pages: Pages
+  /** Start here's part Studio keeps, brought up to date a few seconds after the production last changed. */
+  private factsTimer: ReturnType<typeof setTimeout> | null = null
   private fileHash = new Map<string, [number, number, string]>()
   private hashing = new Set<string>()
   /** Clip files whose read failed: how many times, when to try again, and which generation of the file failed. */
@@ -315,6 +325,7 @@ export class Production extends EventEmitter {
     this.data = join(this.folder, DATA_DIR)
     for (const d of ['renders', 'frames', 'parts', 'cuts', 'shelf']) mkdirSync(join(this.data, d), { recursive: true })
     this.s = this.load()
+    this.pages = new Pages(this.folder, this.data, this.now)
     if (deps.watch !== false) this.startWatch()
   }
 
@@ -387,6 +398,11 @@ export class Production extends EventEmitter {
       this.save()
       this.emit('change')
     }, 30)
+    if (this.deps.watch !== false && !this.factsTimer)
+      this.factsTimer = setTimeout(() => {
+        this.factsTimer = null
+        if (!this.closed) this.syncFacts()
+      }, FACTS_EVERY_MS)
   }
 
   /** Tells the window something changed (an agent's work, from outside a tool call). */
@@ -1082,6 +1098,147 @@ export class Production extends EventEmitter {
     return this.boardView()
   }
 
+  // ---- the Plan's pages: the film written down, so any agent that joins knows what's going on
+
+  /**
+   * Where the film stands, in plain lines, from what Studio holds: the top of Start here, and what every agent is
+   * handed when it joins. Nothing in it depends on the clock, so it only changes when the production does.
+   */
+  facts(): string[] {
+    const out: string[] = []
+    const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+    const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`
+    const plan = this.plan()
+    const c = this.s.cuts.working
+    const items = c?.items ?? []
+    const fps = c?.fps ?? STUDIO_FPS
+    if (items.length) {
+      const approved = items.filter(x => this.s.scenes[x.id]?.approved === x.hash).length
+      const len = c?.frames ? `, ${mmss(c.frames / fps)} long at ${fps} fps` : ''
+      out.push(`The Working Cut has ${plural(items.length, 'shot')}${len}; ${approved} approved by ${this.person}, ${items.length - approved} not yet.`)
+    } else if (plan.scenes.length) out.push(`The plan lists ${plural(plan.scenes.length, 'scene')}; none is in the Working Cut yet.`)
+    else out.push('Nothing is made yet: the plan has no scenes.')
+    const ap = this.s.cuts.approved
+    if (ap?.items.length) out.push(`${cap(this.person)} approved a Cut of ${plural(ap.items.length, 'shot')} on ${new Date(ap.at).toISOString().slice(0, 10)}.`)
+    out.push(plan.music ? `Music: ${basename(plan.music)}.` : 'No music yet.')
+    const beats = this.board()
+    if (beats.length) {
+      const planned = beats.filter(b => !b.scene || !plan.scenes.some(x => x.id === b.scene)).length
+      out.push(`The shot list has ${plural(beats.length, 'shot')}${planned ? `, ${planned} not made yet` : ''}.`)
+    }
+    const name = (id: string | null) => (id && this.s.agents[id]?.name) || 'nobody yet'
+    const open = this.s.notes.filter(n => n.status !== 'done' && !n.by && !n.suggest)
+    if (open.length) {
+      const by = new Map<string, number>()
+      for (const n of open) by.set(name(n.to), (by.get(name(n.to)) ?? 0) + 1)
+      out.push(`Open notes from ${this.person}: ${[...by].map(([who, n]) => `${n} for ${who}`).join(', ')}.`)
+    }
+    const suggested = this.s.notes.filter(n => n.suggest && (n.suggest.state === 'open' || n.suggest.state === 'trying')).length
+    if (suggested) out.push(`${plural(suggested, 'suggestion')} waiting for ${this.person} to try, keep or dismiss.`)
+    const needs = this.needs().filter(n => !n.filled && !n.dropped)
+    if (needs.length) out.push(`Waiting for ${this.person} to make: ${needs.slice(0, 8).map(n => n.slot).join(', ')}${needs.length > 8 ? ` and ${needs.length - 8} more` : ''}.`)
+    const slots = new Map<string, ShelfItem[]>()
+    for (const e of this.s.shelf) slots.set(e.slot, [...(slots.get(e.slot) ?? []), e])
+    const unseen = [...slots.values()].filter(all => {
+      const e = slotVersion(all)
+      return e && !e.approved && !e.declined
+    }).length
+    if (unseen) out.push(`${plural(unseen, 'shelf asset')} waiting for ${this.person}’s review.`)
+    const agents = Object.values(this.s.agents).map(a => a.name)
+    if (agents.length) out.push(`Agents on this film: ${[...new Set(agents)].join(', ')}.`)
+    const others = this.pages.names().filter(n => n.toLowerCase() !== START_HERE.toLowerCase())
+    if (others.length) out.push(`Other pages in the Plan: ${others.join(', ')}.`)
+    return out
+  }
+
+  /** Start here's part Studio keeps, brought up to date when it changed (written only when there's a Start here). */
+  syncFacts(): void {
+    try {
+      this.pages.refreshFacts(this.facts())
+    } catch (e) {
+      this.log(`Couldn't bring Start here up to date: ${(e as Error).message}`)
+    }
+  }
+
+  /** A page changed in the Plan folder: kept as a version, and the window shows it. */
+  pagesChanged(): void {
+    try {
+      const kept = this.pages.notice()
+      for (const name of kept) this.log(`${name} was changed in the Plan folder`)
+    } catch {
+      // a folder being moved or synced: the next change tries again
+    }
+    this.push()
+  }
+
+  /** The Plan as an agent reads it: one page whole (an earlier version by its number, 1 the newest), or the list of pages. */
+  pageFor(name?: string, version?: number): object {
+    // the person's versions say 'you' in the window; to an agent, 'you' would read as itself
+    const who = (by: string | undefined) => (by === 'you' ? this.person : by)
+    if (!name) {
+      const start = this.pages.find(START_HERE)
+      return {
+        pages: this.pages.names().map(n => ({ name: n, edited: new Date(this.pages.edited(n)).toISOString(), by: who(this.pages.versions(n)[0]?.by), chars: (this.pages.read(n) ?? '').length })),
+        where_it_stands: this.facts(),
+        ...(start ? {} : { no_start_here: `There's no ${START_HERE} page yet. Write one when you know the film: what it is, where it stands, what's next, and the rules a newcomer must keep.` }),
+        folder: this.pages.folder
+      }
+    }
+    const found = this.pages.find(name)
+    if (!found) throw new Error(`no page called “${name}”; the Plan has ${this.pages.names().map(n => `“${n}”`).join(', ') || 'no pages yet'}. Writing text makes it.`)
+    const versions = this.pages.versions(found)
+    if (version !== undefined) {
+      const v = versions[version - 1]
+      if (!v) throw new Error(`${found} has ${versions.length} version${versions.length === 1 ? '' : 's'}; 1 is the newest`)
+      return { page: found, version, of: versions.length, at: new Date(v.at).toISOString(), by: who(v.by), text: v.text }
+    }
+    return {
+      page: found,
+      text: this.pages.read(found) ?? '',
+      ...(found.toLowerCase() === START_HERE.toLowerCase() ? { where_it_stands: this.facts() } : {}),
+      edited: new Date(this.pages.edited(found)).toISOString(),
+      versions: versions.slice(0, 10).map((v, i) => ({ version: i + 1, at: new Date(v.at).toISOString(), by: who(v.by) }))
+    }
+  }
+
+  /**
+   * What studio_join hands every agent: Start here whole (the film, where it stands, what's next, its rules), where it
+   * stands as Studio knows it, and the other pages to read when it needs them.
+   */
+  handover(remote = false): { start_here?: string; where_it_stands: string[]; plan_pages: string[]; no_start_here?: string } {
+    const tool = remote ? 'page' : 'studio_page'
+    const facts = this.facts()
+    const start = this.pages.find(START_HERE)
+    const plan_pages = this.pages.names().filter(n => n !== start)
+    if (!start) return { where_it_stands: facts, plan_pages, no_start_here: `This film has no ${START_HERE} page yet. Once you know the film, write one with ${tool} (what it is, where it stands, what's next, the rules a newcomer must keep), so the next agent knows it too.` }
+    const text = this.pages.read(start) ?? ''
+    const cut = text.length > HANDOVER_CHARS
+    return { start_here: cut ? `${text.slice(0, HANDOVER_CHARS)}\n\n[…the rest of ${START_HERE}: read it with ${tool}]` : text, where_it_stands: facts, plan_pages }
+  }
+
+  /** Someone writes a page: an agent (by its name) or the person ('you', with the text they started from). */
+  writePage(by: string, name: string, text: string, o: { append?: boolean; base?: string } = {}): { page: string; created: boolean } {
+    const facts = this.facts()
+    const r = o.append ? this.pages.append(name, text, by, { facts }) : this.pages.write(name, text, by, { facts, base: o.base })
+    this.log(`${by === 'you' ? cap(this.person) : by} ${r.created ? 'started' : o.append ? 'added to' : 'changed'} ${r.name}`)
+    this.push()
+    return { page: r.name, created: r.created }
+  }
+
+  /** The person brings an earlier version of a page back (as a new version, so going back is never lost). */
+  restorePage(name: string, at: number): { page: string } {
+    const found = this.pages.find(name)
+    const v = found ? this.pages.versions(found).find(x => x.at === at) : undefined
+    if (!found || !v) throw new Error('That version is no longer kept.')
+    return { page: this.writePage('you', found, v.text).page }
+  }
+
+  /** An earlier version's text, for the window to show. */
+  pageVersion(name: string, at: number): string | null {
+    const found = this.pages.find(name)
+    return (found && this.pages.versions(found).find(x => x.at === at)?.text) ?? null
+  }
+
   /** A source's transcript, or with `segments` a new one. */
   transcript(name: string, segments: unknown, o: { files: boolean; by: string }): { source: string; segments: Segment[]; by?: string } {
     const abs = this.sourceFile(name, o.files)
@@ -1345,6 +1502,7 @@ export class Production extends EventEmitter {
     for (const run of this.running) run.stop()
     this.watcher?.close()
     if (this.settleTimer) clearTimeout(this.settleTimer)
+    if (this.factsTimer) clearTimeout(this.factsTimer)
     if (this.pushTimer) {
       clearTimeout(this.pushTimer)
       this.save()
@@ -1611,6 +1769,7 @@ export class Production extends EventEmitter {
     try {
       let p: ReturnType<typeof setTimeout> | null = null
       let b: ReturnType<typeof setTimeout> | null = null
+      let g: ReturnType<typeof setTimeout> | null = null
       this.watcher = watch(this.folder, { recursive: true }, (_ev, f) => {
         const name = String(f ?? '')
         if (name.replace(/\\/g, '/') === `${DATA_DIR}/cut.json`) {
@@ -1622,6 +1781,12 @@ export class Production extends EventEmitter {
         if (name.replace(/\\/g, '/') === `${DATA_DIR}/board.json`) {
           if (b) clearTimeout(b)
           b = setTimeout(() => this.push(), 150)
+          return
+        }
+        // a Plan page written outside Studio (an agent here, an editor) becomes a version and shows
+        if (name.replace(/\\/g, '/').startsWith(`${PLAN_DIR}/`) || name === PLAN_DIR) {
+          if (g) clearTimeout(g)
+          g = setTimeout(() => this.pagesChanged(), 300)
           return
         }
         if (/node_modules|[\\/]\.git|\.vite|\.conduit-studio|\.(log|jsonl|tmp)$/.test(name) || name.startsWith(DATA_DIR)) return
@@ -3517,6 +3682,7 @@ export class Production extends EventEmitter {
             : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id.`
         } Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
         `When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with need (slot, prompt, kind, shape, seconds): they make it elsewhere and drop it on that slot in Studio, and you're told with your notes. Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats, when ${this.person} wants to plan first. Say what you are doing with status.`,
+        `The film's Plan is pages anyone joining reads: start_here (in this answer) and the others with page. Keep them true as you work (decisions on Decisions as they're made, the script on Script), so the next agent knows the film without asking ${this.person}.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
@@ -3532,6 +3698,7 @@ export class Production extends EventEmitter {
           : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id.`
       } Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
       `Put finished assets on the shelf with studio_publish. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with studio_need (slot, prompt, kind, shape, seconds): they make it elsewhere and drop it on that slot, and you're told. Find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats, when ${this.person} wants to plan first.`,
+      `The film's Plan is pages anyone joining reads: start_here (in this answer) and the others with studio_page. Keep them true as you work (decisions on Decisions as they're made, the script on Script), so the next agent knows the film without asking ${this.person}.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)
@@ -3770,6 +3937,8 @@ export class Production extends EventEmitter {
       sources: this.sources(),
       board: this.board(),
       idea: this.idea(),
+      pages: this.pages.view(),
+      facts: this.facts(),
       agents: Object.values(this.s.agents).map(full => {
         // reachability needs the inbox key; the view never carries it
         const c = this.deps.reach.capabilities(full)

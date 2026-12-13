@@ -1,0 +1,174 @@
+// The Plan's pages (Eric, 2026-12-13): the film written down in Markdown files a new agent reads to know what's going
+// on. Start here is handed to every agent that joins, with where the film stands kept on top by Studio; each page
+// keeps its earlier versions, and an edit made against an older page is refused rather than lost.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Production, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { FACTS_CLOSE, FACTS_OPEN, PAGE_CHANGED, PLAN_DIR, Pages, pageNameProblem, withFacts, withoutFacts } from '../src/main/studio/pages'
+import { StudioServer, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+
+let dirs: string[] = []
+let alive: Production[] = []
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'studio-plan-'))
+  dirs.push(d)
+  return d
+}
+
+afterEach(async () => {
+  for (const p of alive) p.close()
+  await Promise.all(alive.map(p => p.settled()))
+  alive = []
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  dirs = []
+})
+
+function production(folder = tmp()) {
+  const renderer: SceneRenderer = { render: async () => ({ frames: 1 }), frames: async (_u, times) => times.map(() => Buffer.alloc(0)) }
+  const reach: AgentReach = { capabilities: () => ({ live: true, why: '' }), poke: async () => ({ ok: true }) }
+  let t = 1_000_000
+  const p = new Production({ folder, tools: () => null, renderer, reach, watch: false, now: () => (t += 1000), person: 'Eric' })
+  alive.push(p)
+  return p
+}
+
+describe('Plan pages on disk', () => {
+  it('writes a page as a Markdown file in the Plan folder and keeps each new text as a version, newest first', () => {
+    let t = 0
+    const folder = tmp()
+    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => (t += 10))
+    expect(pages.write('Script', '# Script\n\nShot 1: “Wait!”', 'Nahida')).toEqual({ name: 'Script', created: true })
+    expect(readFileSync(join(folder, PLAN_DIR, 'Script.md'), 'utf8')).toBe('# Script\n\nShot 1: “Wait!”')
+    pages.write('script', '# Script\n\nShot 1: “Wait for me!”', 'you')
+    // the same text again is no new version
+    pages.write('Script', '# Script\n\nShot 1: “Wait for me!”', 'you')
+    expect(pages.versions('Script').map(v => v.by)).toEqual(['you', 'Nahida'])
+    expect(pages.names()).toEqual(['Script'])
+  })
+
+  it('lists Start here first, then the other starters, then the rest by name', () => {
+    const folder = tmp()
+    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    for (const n of ['Song timing', 'Decisions', 'Start here', 'Ark', 'Script']) pages.write(n, `# ${n}`, 'you')
+    expect(pages.names()).toEqual(['Start here', 'Script', 'Decisions', 'Ark', 'Song timing'])
+  })
+
+  it('refuses a save made against a page that changed since, and keeps an outside edit as a version', () => {
+    let t = 0
+    const folder = tmp()
+    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => (t += 10))
+    pages.write('Decisions', 'one', 'Nahida')
+    // an agent on this computer writes the file itself
+    writeFileSync(join(folder, PLAN_DIR, 'Decisions.md'), 'two')
+    expect(() => pages.write('Decisions', 'mine', 'you', { base: 'one' })).toThrow(PAGE_CHANGED)
+    expect(pages.notice()).toEqual(['Decisions'])
+    expect(pages.versions('Decisions').map(v => [v.by, v.text])).toEqual([
+      ['edited in the folder', 'two'],
+      ['Nahida', 'one']
+    ])
+    pages.write('Decisions', 'three', 'you', { base: 'two' })
+    expect(pages.read('Decisions')).toBe('three')
+  })
+
+  it('keeps the part Studio writes in Start here between its markers, and never counts it as an edit', () => {
+    const folder = tmp()
+    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    pages.write('Start here', '# Beyond the Afterglow\n\nA girl chases the last train.', 'Nahida', { facts: ['57 shots'] })
+    const disk = readFileSync(join(folder, PLAN_DIR, 'Start here.md'), 'utf8')
+    expect(disk.startsWith(FACTS_OPEN)).toBe(true)
+    expect(disk).toContain('- 57 shots\n' + FACTS_CLOSE)
+    expect(pages.read('Start here')).toBe('# Beyond the Afterglow\n\nA girl chases the last train.')
+    expect(pages.refreshFacts(['57 shots'])).toBe(false)
+    expect(pages.refreshFacts(['58 shots'])).toBe(true)
+    expect(pages.notice()).toEqual([])
+    expect(withoutFacts(withFacts('body', ['a', 'b']))).toBe('body')
+    // an agent that wrote the markers into its text gets them replaced, not doubled
+    expect(withFacts(withFacts('body', ['a']), ['b']).split(FACTS_OPEN)).toHaveLength(2)
+  })
+
+  it('adds to the end of a page with append', () => {
+    const folder = tmp()
+    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    pages.append('Decisions', '- Dusk palette until the bridge.', 'Nahida')
+    pages.append('Decisions', '- Hana keeps her navy uniform.', 'Nahida')
+    expect(pages.read('Decisions')).toBe('- Dusk palette until the bridge.\n\n- Hana keeps her navy uniform.\n')
+  })
+
+  it('refuses names that can’t be file names', () => {
+    for (const bad of ['', 'a/b', 'a\\b', 'CON', 'x'.repeat(61), '.hidden', 'What?']) expect(pageNameProblem(bad)).not.toBeNull()
+    expect(pageNameProblem('Characters and look')).toBeNull()
+  })
+})
+
+describe('the Plan in a production', () => {
+  it('says where the film stands from what Studio holds', () => {
+    const p = production()
+    expect(p.facts()).toContain('Nothing is made yet: the plan has no scenes.')
+    p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'http://h' })
+    const a = Object.keys(p.view('', null).agents.reduce((m, x) => ({ ...m, [x.id]: 1 }), {}))[0]!
+    p.need(a, { slot: 'Carriage still', prompt: 'an empty carriage at dusk', kind: 'image' })
+    p.writePage('Nahida', 'Script', '# Script', {})
+    const facts = p.facts()
+    expect(facts).toContain('Waiting for Eric to make: Carriage still.')
+    expect(facts).toContain('Agents on this film: Nahida.')
+    expect(facts).toContain('Other pages in the Plan: Script.')
+  })
+
+  it('hands over Start here on join, or asks for one when there is none', () => {
+    const p = production()
+    expect(p.handover()).toMatchObject({ no_start_here: expect.stringContaining('studio_page'), plan_pages: [] })
+    expect(p.handover(true).no_start_here).toContain('write one with page')
+    p.writePage('Nahida', 'Start here', '# Anime\n\nRules: cuts land on the beat.')
+    p.writePage('Nahida', 'Decisions', '- Prop sheet is canon.')
+    const h = p.handover()
+    expect(h.start_here).toBe('# Anime\n\nRules: cuts land on the beat.')
+    expect(h.plan_pages).toEqual(['Decisions'])
+    expect(h.where_it_stands.length).toBeGreaterThan(0)
+  })
+
+  it('brings an earlier version back as a new one, and names the person, not “you”, to agents', () => {
+    const p = production()
+    p.writePage('Nahida', 'Script', 'first')
+    p.writePage('you', 'Script', 'second')
+    const first = p.view('', null).pages[0]!.versions[1]!
+    expect(p.pageVersion('Script', first.at)).toBe('first')
+    p.restorePage('Script', first.at)
+    expect(p.pages.read('Script')).toBe('first')
+    const read = p.pageFor('Script') as { versions: { by: string }[] }
+    expect(read.versions.map(v => v.by)).toEqual(['Eric', 'Eric', 'Nahida'])
+    expect(p.view('', null).pages[0]!.by).toBe('you')
+  })
+})
+
+describe('studio_page', () => {
+  it('writes and reads pages, and studio_join hands Start here to the next agent', async () => {
+    const folder = tmp()
+    const p = production(folder)
+    const hub = { byId: () => p, forAgent: () => p, start: () => p, byTitle: () => p, startRemote: () => p } as unknown as StudioHub
+    const server = new StudioServer(hub)
+    await server.start()
+    try {
+      const info = (name: string): AgentInfo => ({ kind: 'mcp', name, pid: 1, cwd: folder })
+      const call = async (tool: string, args: Record<string, unknown>, who: AgentInfo) => {
+        const r = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }, who)) as { result: { isError?: boolean; content: { text?: string }[] } }
+        return { error: r.result.isError, text: r.result.content[0]!.text!, json: r.result.isError ? null : JSON.parse(r.result.content[0]!.text!) }
+      }
+      const nahida = info('Nahida')
+      const first = await call('studio_join', {}, nahida)
+      expect(first.json.no_start_here).toContain('studio_page')
+      expect((await call('studio_page', { page: 'Start here', text: '# Anime\n\nNext: shots 13 to 18.' }, nahida)).json).toMatchObject({ ok: true, page: 'Start here', created: true })
+      expect(existsSync(join(folder, PLAN_DIR, 'Start here.md'))).toBe(true)
+      expect((await call('studio_page', { text: 'no page' }, nahida)).error).toBe(true)
+      expect((await call('studio_page', { page: 'Nope' }, nahida)).text).toContain('no page called')
+      const next = await call('studio_join', {}, info('Claude'))
+      expect(next.json.start_here).toBe('# Anime\n\nNext: shots 13 to 18.')
+      expect(next.json.where_it_stands).toEqual(expect.arrayContaining(['Agents on this film: Nahida, Claude.']))
+      const list = await call('studio_page', {}, nahida)
+      expect(list.json.pages.map((x: { name: string }) => x.name)).toEqual(['Start here'])
+    } finally {
+      server.stop()
+    }
+  })
+})

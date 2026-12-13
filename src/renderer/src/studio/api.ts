@@ -45,6 +45,10 @@ export type Act =
   | { op: 'claude-start'; text?: string }
   | { op: 'chat-open'; agent: string }
   | { op: 'chat-say'; agent: string; text: string }
+  | { op: 'page-save'; name: string; text: string; base?: string }
+  | { op: 'page-restore'; name: string; at: number }
+  | { op: 'page-version'; name: string; at: number }
+  | { op: 'page-folder' }
 
 export interface StudioHost {
   list(): Promise<ProductionCard[]>
