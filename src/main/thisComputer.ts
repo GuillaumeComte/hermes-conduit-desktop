@@ -516,8 +516,11 @@ const ASK_SUMMARY_MAX = 2_000
 export function devicePage(ask: DeviceAsk): string {
   const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
   const shown = ask.detail.length > ASK_DETAIL_MAX ? `${ask.detail.slice(0, ASK_DETAIL_MAX)}\n… ${t('{count} more characters not shown', { count: ask.detail.length - ASK_DETAIL_MAX })}` : ask.detail
-  const detail = shown && shown !== ask.summary ? `<pre>${esc(shown)}</pre>` : ''
-  const summary = ask.summary.length > ASK_SUMMARY_MAX ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
+  // A long summary shows its head on the line; the rest is in the box below (the detail, or the summary whole).
+  const cut = ask.summary.length > ASK_SUMMARY_MAX
+  const summary = cut ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
+  const boxed = shown || (cut ? ask.summary.slice(0, ASK_DETAIL_MAX) : '')
+  const detail = boxed && (cut || boxed !== ask.summary) ? `<pre>${esc(boxed)}</pre>` : ''
   return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}

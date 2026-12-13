@@ -258,6 +258,15 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(page).not.toContain('<x>')
     expect(page.indexOf('href="conduit-device://deny" autofocus')).toBeGreaterThan(0)
   })
+
+  it('keeps a long summary readable: its head on the line, all of it in the box', () => {
+    const long = 'echo ' + 'x'.repeat(3000)
+    for (const detail of ['', long]) {
+      const page = devicePage({ bot: 'atlas', hermes: 'h', summary: long, detail })
+      expect(page).toContain(`<pre>${long}</pre>`)
+      expect(page).toContain(`<p class="what">${long.slice(0, 2000)}…</p>`)
+    }
+  })
 })
 
 describe.skipIf(process.platform === 'win32')('Run on this computer: running a script', () => {
