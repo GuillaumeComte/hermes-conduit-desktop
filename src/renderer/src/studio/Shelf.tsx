@@ -5,14 +5,14 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView } from '@shared/studio'
+import { MARK_TOOLS, MAX_MARKS, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
-import { markPng, Shape } from './Held'
+import { markPng, marksPng, pinOf, Shape } from './Held'
 import { Thread } from './Side'
 import { addOwnFiles, dropTarget } from './own'
-import { FrameBar, stepKey } from './FrameBar'
+import { FrameBar, goToFrame, stepKey } from './FrameBar'
 
 const PICTURE = /^(png|jpe?g|webp|gif)$/
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -265,12 +265,17 @@ function UseIt({ v, e, audio }: { v: StudioView; e: ShelfItem; audio: boolean })
   )
 }
 
+/** A mark drawn for a note on the shelf: its number, and on a clip the moment (and frame) it was drawn at. */
+type Drawn = { n: number; mark: FrameMark; t?: number; f?: number }
+
 /** One version large, the others beside it, and what the person does about it. */
 function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; all: ShelfItem[]; onPick: (id: string) => void; onStage: (scene: string) => void }) {
   const [compare, setCompare] = useState<string | null>(null)
   const [asking, setAsking] = useState<'changes' | 'decline' | null>(null)
   const [text, setText] = useState('')
-  const [mark, setMark] = useState<FrameMark | null>(null)
+  // a note takes several marks, each on the moment of the clip it was drawn at, numbered in the order drawn
+  const [marks, setMarks] = useState<Drawn[]>([])
+  const markSeq = useRef(0)
   const [drawing, setDrawing] = useState<FrameMark | null>(null)
   const [tool, setTool] = useState<MarkTool>('circle')
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
@@ -287,7 +292,25 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
   const notes = v.notes.filter(n => n.asset && all.some(x => x.id === n.asset!.id))
   const picture = PICTURE.test(e.kind)
   const video = VIDEO.test(e.kind)
-  const canMark = (picture || (video && at !== null)) && !!size
+  const canMark = (picture || (video && at !== null)) && !!size && marks.length < MAX_MARKS
+  const frameAt = (s: number) => (e.fps ? clipFrame(s, e.fps, vid.current?.duration) : undefined)
+  const atFrame = at !== null ? frameAt(at) : undefined
+  // the marks on the moment shown: every one on a picture, those of this frame on a clip
+  const here = (d: Drawn) => picture || (at !== null && d.t !== undefined && (d.f !== undefined ? d.f === atFrame : Math.abs(d.t - at) < 0.001))
+  const shown = marks.filter(here)
+  const addMark = (m: FrameMark) => {
+    if (marks.length >= MAX_MARKS) return
+    const t0 = video && at !== null ? at : undefined
+    setMarks(ms => [...ms, { n: ++markSeq.current, mark: m, ...(t0 !== undefined ? { t: t0, f: frameAt(t0) } : {}) }])
+  }
+  const clearMarks = () => (setMarks([]), (markSeq.current = 0))
+  // back to where a mark was drawn: its frame on a clip
+  const showMark = (d: Drawn) => {
+    const el = vid.current
+    if (!el || d.t === undefined) return
+    if (e.fps && d.f !== undefined) goToFrame(el, d.f, e.fps)
+    else (el.pause(), (el.currentTime = d.t))
+  }
 
   const point = (ev: { clientX: number; clientY: number }): [number, number] => {
     const r = box.current!.getBoundingClientRect()
@@ -308,14 +331,27 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
             text,
             now: true,
             to: maker?.id,
-            ...(mark ? { mark, overlay: markPng(mark) } : {}),
-            ...(video && at !== null ? { t: at } : {})
+            ...(marks.length > 1
+              ? {
+                  // each moment's marks drawn together and numbered, sent with the first mark of that moment
+                  marks: marks.map((d, i) => {
+                    const moment = (x: Drawn) => String(x.f ?? x.t ?? 'still')
+                    const same = marks.filter(x => moment(x) === moment(d))
+                    const first = marks.findIndex(x => moment(x) === moment(d)) === i
+                    return { n: d.n, mark: d.mark, t: d.t, ...(first ? { overlay: marksPng(same.map(x => ({ m: x.mark, n: x.n }))) } : {}) }
+                  })
+                }
+              : marks.length === 1
+                ? { mark: marks[0].mark, overlay: markPng(marks[0].mark), ...(marks[0].t !== undefined ? { t: marks[0].t } : {}) }
+                : video && at !== null
+                  ? { t: at }
+                  : {})
           })
     setBusy(false)
     if (r.error) return setError(r.error)
     setAsking(null)
     setText('')
-    setMark(null)
+    clearMarks()
     setError('')
   }
 
@@ -365,9 +401,9 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                 controls
                 onLoadedMetadata={x => setSize({ w: x.currentTarget.videoWidth, h: x.currentTarget.videoHeight })}
                 onPause={x => setAt(x.currentTarget.currentTime)}
-                // a seek while paused moves the moment, and a mark drawn on the frame it left goes
-                onSeeked={x => x.currentTarget.paused && (setAt(x.currentTarget.currentTime), setMark(null))}
-                onPlay={() => (setAt(null), setMark(null))}
+                // a seek while paused moves the moment; marks stay on the frames they were drawn on
+                onSeeked={x => x.currentTarget.paused && setAt(x.currentTarget.currentTime)}
+                onPlay={() => setAt(null)}
                 onKeyDown={x => stepKey(x.key, x.currentTarget, e.fps) && x.preventDefault()}
               />
             ) : (
@@ -376,13 +412,13 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                 <audio src={url} controls />
               </div>
             )}
-            {size && (mark || drawing || (canMark && asking === 'changes')) ? (
+            {size && (shown.length || drawing || (canMark && asking === 'changes')) ? (
               <div
                 className={`marks t-${tool}` + (video ? ' on-video' : '')}
                 onPointerDown={x => {
                   if (!canMark || asking !== 'changes' || x.button !== 0) return
                   const p = point(x)
-                  if (tool === 'point') return setMark({ tool, pts: [p], w: size.w, h: size.h })
+                  if (tool === 'point') return addMark({ tool, pts: [p], w: size.w, h: size.h })
                   x.currentTarget.setPointerCapture(x.pointerId)
                   setDrawing({ tool, pts: [p, p], w: size.w, h: size.h })
                 }}
@@ -395,17 +431,33 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                   if (!drawing) return
                   const [, , w, h] = markBox(drawing)
                   setDrawing(null)
-                  if (Math.max(w, h) > 4) setMark(drawing)
+                  if (Math.max(w, h) > 4) addMark(drawing)
                 }}
               >
                 <svg viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden="true">
-                  {mark ? <Shape m={mark} /> : null}
+                  {shown.map(d => (
+                    <Shape key={d.n} m={d.mark} />
+                  ))}
+                  {marks.length > 1
+                    ? shown.map(d => {
+                        const [px, py] = pinOf(d.mark)
+                        const r = Math.max(11, size.w / 90)
+                        return (
+                          <g key={'n' + d.n} className="mark-n">
+                            <circle cx={px} cy={py} r={r} />
+                            <text x={px} y={py} fontSize={r * 1.25} textAnchor="middle" dominantBaseline="central">
+                              {d.n}
+                            </text>
+                          </g>
+                        )
+                      })
+                    : null}
                   {drawing ? <Shape m={drawing} /> : null}
                 </svg>
               </div>
             ) : null}
           </div>
-          {video ? <FrameBar video={vid} fps={e.fps} src={url} /> : null}
+          {video ? <FrameBar video={vid} fps={e.fps} src={url} marks={marks.flatMap(d => (d.f !== undefined ? [{ n: d.n, f: d.f }] : []))} /> : null}
           <figcaption className={`chip st-${shelfState(e)}`}>{`v${e.version} · ${stateWord(e)}`}</figcaption>
         </figure>
         {other ? (
@@ -451,7 +503,9 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
           <div className="where">
             {asking === 'decline'
               ? t('Turn down v{v}', { v: e.version })
-              : mark
+              : marks.length > 1
+                ? t('Change v{v}, at {n} marks', { v: e.version, n: marks.length })
+                : marks.length
                 ? t('Change v{v}, at what you marked', { v: e.version })
                 : video && at !== null
                   ? e.fps
@@ -459,7 +513,25 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
                     : t('Change v{v} at {s} s', { v: e.version, s: at.toFixed(1) })
                   : t('Change v{v}', { v: e.version })}
           </div>
-          {asking === 'changes' && canMark && !mark ? <div className="dim small">{t('Mark the picture to point at something (optional).')}</div> : null}
+          {asking === 'changes' && canMark && !marks.length ? <div className="dim small">{t('Mark the picture to point at something (optional).')}</div> : null}
+          {asking === 'changes' && marks.length ? (
+            // every mark, so one drawn on a frame the clip has moved away from is found again
+            <ol className="mark-list" aria-label={t('Marks')}>
+              {marks.map(d => (
+                <li key={d.n}>
+                  <button className="anchor" disabled={d.t === undefined} onClick={() => showMark(d)} title={d.t !== undefined ? t('Show this frame') : undefined}>
+                    <span className="mark-num">{d.n}</span>
+                    {toolWord(d.mark.tool)}
+                    {d.f !== undefined ? <span className="dim">{t('frame {f}', { f: d.f })}</span> : d.t !== undefined ? <span className="dim">{`${d.t.toFixed(2)} s`}</span> : null}
+                  </button>
+                  <button className="ghost icon" title={t('Remove this mark')} aria-label={t('Remove this mark')} onClick={() => setMarks(ms => ms.filter(x => x !== d))}>
+                    <Ic n="x" s={12} />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+          {asking === 'changes' && video && marks.length && marks.length < MAX_MARKS ? <div className="dim small">{t('Pause anywhere in the clip to mark another moment.')}</div> : null}
           {asking === 'changes' && video && at === null ? <div className="dim small">{t('Pause the clip to point at a moment (optional).')}</div> : null}
           <textarea
             autoFocus
@@ -469,13 +541,13 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
             onChange={x => (setText(x.target.value), setError(''))}
             onKeyDown={x => {
               if (x.key === 'Enter' && !x.shiftKey) (x.preventDefault(), void send())
-              if (x.key === 'Escape') (setAsking(null), setMark(null))
+              if (x.key === 'Escape') (setAsking(null), clearMarks())
             }}
           />
           {error ? <div className="stale">{error}</div> : null}
           {!maker ? <div className="dim small">{t('{name} isn’t in this production now; it gets this when it joins again.', { name: e.by })}</div> : maker.live ? null : <div className="dim small">{t('{name} only sees this when it next checks Studio.', { name: maker.name })}</div>}
           <div className="row">
-            <button className="ghost" onClick={() => (setAsking(null), setMark(null))}>
+            <button className="ghost" onClick={() => (setAsking(null), clearMarks())}>
               {t('Cancel')}
             </button>
             <span className="grow" />
@@ -505,7 +577,15 @@ function Review({ v, e, all, onPick, onStage }: { v: StudioView; e: ShelfItem; a
       {notes.length ? (
         <div className="feed review-talk">
           {notes.map(n => (
-            <Thread key={n.id} v={v} n={n} live={v.agents.filter(a => a.state !== 'gone')} nameOf={id => v.agents.find(a => a.id === id)?.name ?? t('An agent')} />
+            <Thread
+              key={n.id}
+              v={v}
+              n={n}
+              live={v.agents.filter(a => a.state !== 'gone')}
+              nameOf={id => v.agents.find(a => a.id === id)?.name ?? t('An agent')}
+              // a mark on the version shown goes to its frame; one on another version shows that version first
+              onMark={m => (n.asset?.id === e.id ? showMark({ n: m.n, mark: m.mark, t: m.t, f: m.t !== undefined ? frameAt(m.t) : undefined }) : onPick(n.asset!.id))}
+            />
           ))}
         </div>
       ) : null}

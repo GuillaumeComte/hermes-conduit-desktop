@@ -212,6 +212,87 @@ describe('the Shelf, drawn', () => {
     expect(input.value).toBe('95')
   })
 
+  it('takes several numbered marks across a clip in one note, lists them, ticks them on the frame bar and goes back to each', async () => {
+    draw(view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4', fps: 24 })]))
+    act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
+    const video = element.querySelector<HTMLVideoElement>('.review video')!
+    let time = 12.5 / 24
+    Object.defineProperties(video, {
+      duration: { get: () => 4 },
+      videoWidth: { get: () => 320 },
+      videoHeight: { get: () => 180 },
+      paused: { get: () => true },
+      pause: { value: () => undefined },
+      currentTime: { get: () => time, set: (x: number) => ((time = x), video.dispatchEvent(new Event('seeked'))) }
+    })
+    act(() => void video.dispatchEvent(new Event('loadedmetadata')))
+    act(() => void video.dispatchEvent(new Event('pause')))
+    act(() => button('Ask for changes').click())
+    act(() => button('Point').click())
+    const box = element.querySelector<HTMLElement>('.review .media-box')!
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 320, height: 180, right: 320, bottom: 180, x: 0, y: 0, toJSON: () => ({}) })
+    const press = (x: number, y: number) => act(() => void element.querySelector('.review .marks')!.dispatchEvent(new MouseEvent('pointerdown', { clientX: x, clientY: y, button: 0, bubbles: true })))
+    press(40, 40)
+    press(80, 60)
+    // to frame 48 and a third mark there: the first two stay on frame 12, out of sight
+    act(() => void (video.currentTime = 48.5 / 24))
+    expect(element.querySelectorAll('.review .marks .shape')).toHaveLength(0)
+    press(200, 100)
+    expect(element.querySelector('.review .ask .where')?.textContent).toBe('Change v1, at 3 marks')
+    const list = () => [...element.querySelectorAll('.review .ask .mark-list li')].map(li => li.textContent)
+    expect(list()).toEqual(['1Pointframe 12', '2Pointframe 12', '3Pointframe 48'])
+    expect([...element.querySelectorAll('.frame-ticks .tick')].map(b => b.textContent)).toEqual(['1', '2', '3'])
+    // back to a mark from the list: the clip goes to its frame and shows the marks there, numbered
+    act(() => (element.querySelector('.review .ask .mark-list li button') as HTMLButtonElement).click())
+    expect(time).toBeCloseTo(12.5 / 24)
+    expect([...element.querySelectorAll('.review .marks .mark-n text')].map(x => x.textContent)).toEqual(['1', '2'])
+    // removed: its number isn't reused
+    act(() => (element.querySelectorAll<HTMLButtonElement>('.review .ask .mark-list [aria-label="Remove this mark"]')[1]).click())
+    expect(list()).toEqual(['1Pointframe 12', '3Pointframe 48'])
+    act(() => {
+      const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, '1 brighter, 3 take it out')
+      ta.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => button('Send to').click())
+    const sent = act$.mock.calls.at(-1)![1] as { marks: { n: number; t: number; mark: { pts: number[][] } }[] }
+    expect(sent.marks.map(m => [m.n, Math.round(m.t * 24 - 0.5), m.mark.pts[0]])).toEqual([
+      [1, 12, [40, 40]],
+      [3, 48, [200, 100]]
+    ])
+  })
+
+  it('parks a clip paused while playing on the frame on screen, so the number and the picture agree', () => {
+    let presented: ((now: number, meta: { mediaTime: number }) => void) | null = null
+    const proto = HTMLVideoElement.prototype as unknown as { requestVideoFrameCallback?: unknown; cancelVideoFrameCallback?: unknown }
+    proto.requestVideoFrameCallback = (cb: typeof presented) => ((presented = cb), 1)
+    proto.cancelVideoFrameCallback = () => undefined
+    try {
+      draw(view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4', fps: 24 })]))
+      act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
+      const video = element.querySelector<HTMLVideoElement>('.review video')!
+      let time = 0
+      let playing = true
+      Object.defineProperties(video, {
+        duration: { get: () => 4 },
+        paused: { get: () => !playing },
+        pause: { value: () => (playing = false) },
+        currentTime: { get: () => time, set: (x: number) => ((time = x), video.dispatchEvent(new Event('seeked'))) }
+      })
+      act(() => void video.dispatchEvent(new Event('play')))
+      // frame 21 is on screen, but the player's time stops short of it
+      act(() => presented!(0, { mediaTime: 0.875 }))
+      time = 20.59 / 24
+      playing = false
+      act(() => void video.dispatchEvent(new Event('pause')))
+      expect(time).toBeCloseTo(21.5 / 24)
+      expect(element.querySelector<HTMLInputElement>('.frame-bar input')!.value).toBe('21')
+    } finally {
+      delete proto.requestVideoFrameCallback
+      delete proto.cancelVideoFrameCallback
+    }
+  })
+
   it('says a clip’s frame numbers wait for its frame rate', () => {
     draw(view([item({ id: 'sea', slot: 'Sea', version: 1, kind: 'mp4', file: '/films/opening/.conduit-studio/shelf/sea.mp4' })]))
     act(() => (element.querySelector('.shelf-card') as HTMLButtonElement).click())
