@@ -180,7 +180,7 @@ describe('a typed /queue or /steer (desktop issue 1694)', () => {
     const emptySteer = composerSlash('steer', '')
     expect(emptySteer?.type === 'note' ? emptySteer.text : '').toContain('Usage: /steer <message>')
     const add = composerSlash('queue', 'add ')
-    expect(add?.type === 'queue' && add.plan.kind === 'usage' ? add.plan.text : '').toContain('Usage: /queue <message>')
+    expect(add?.type === 'queue' && add.plan.kind === 'usage' ? add.plan.text : '').toContain('Usage: /queue [add] <message>')
     // A bare `/queue` lists the queue, as Hermes' own clients do.
     expect(composerSlash('queue', '  ')).toEqual({ type: 'queue', plan: { kind: 'list' } })
     expect(composerSlash('q', 'list')).toEqual({ type: 'queue', plan: { kind: 'list' } })

@@ -37214,20 +37214,20 @@
     "zh-Hans": "用量",
     "zh-Hant": "用量"
   },
-  "Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.": {
-    "de": "Verwendung: /queue <Nachricht>. Sendet die Nachricht als nächsten Zug, sobald die laufende Antwort fertig ist.",
-    "es": "Uso: /queue <mensaje>. Envía el mensaje como el siguiente turno cuando termine la respuesta en curso.",
-    "fr": "Utilisation : /queue <message>. Envoie le message comme tour suivant une fois la réponse en cours terminée.",
-    "id": "Penggunaan: /queue <pesan>. Mengirim pesan sebagai giliran berikutnya setelah balasan yang berjalan selesai.",
-    "it": "Uso: /queue <messaggio>. Invia il messaggio come turno successivo al termine della risposta in corso.",
-    "ja": "使い方：/queue <メッセージ>。実行中の返信が終わったら、次のターンとしてメッセージを送ります。",
-    "ko": "사용법: /queue <메시지>. 진행 중인 응답이 끝나면 다음 차례로 메시지를 보냅니다.",
-    "pl": "Użycie: /queue <wiadomość>. Wysyła wiadomość jako następną turę po zakończeniu trwającej odpowiedzi.",
-    "pt-BR": "Uso: /queue <mensagem>. Envia a mensagem como o próximo turno quando a resposta em andamento terminar.",
-    "ru": "Использование: /queue <сообщение>. Отправляет сообщение следующим ходом, когда текущий ответ завершится.",
-    "tr": "Kullanım: /queue <mesaj>. Süren yanıt bitince mesajı sonraki tur olarak gönderir.",
-    "zh-Hans": "用法：/queue <消息>。在当前回复结束后，将消息作为下一轮发送。",
-    "zh-Hant": "用法：/queue <訊息>。在目前回覆結束後，將訊息作為下一輪傳送。"
+  "Usage: /queue [add] <message>. Sends the message as the next turn once the running reply finishes.": {
+    "de": "Verwendung: /queue [add] <Nachricht>. Sendet die Nachricht als nächsten Zug, sobald die laufende Antwort fertig ist.",
+    "es": "Uso: /queue [add] <mensaje>. Envía el mensaje como el siguiente turno cuando termine la respuesta en curso.",
+    "fr": "Utilisation : /queue [add] <message>. Envoie le message comme tour suivant une fois la réponse en cours terminée.",
+    "id": "Penggunaan: /queue [add] <pesan>. Mengirim pesan sebagai giliran berikutnya setelah balasan yang berjalan selesai.",
+    "it": "Uso: /queue [add] <messaggio>. Invia il messaggio come turno successivo al termine della risposta in corso.",
+    "ja": "使い方：/queue [add] <メッセージ>。実行中の返信が終わったら、次のターンとしてメッセージを送ります。",
+    "ko": "사용법: /queue [add] <메시지>. 진행 중인 응답이 끝나면 다음 차례로 메시지를 보냅니다.",
+    "pl": "Użycie: /queue [add] <wiadomość>. Wysyła wiadomość jako następną turę po zakończeniu trwającej odpowiedzi.",
+    "pt-BR": "Uso: /queue [add] <mensagem>. Envia a mensagem como o próximo turno quando a resposta em andamento terminar.",
+    "ru": "Использование: /queue [add] <сообщение>. Отправляет сообщение следующим ходом, когда текущий ответ завершится.",
+    "tr": "Kullanım: /queue [add] <mesaj>. Süren yanıt bitince mesajı sonraki tur olarak gönderir.",
+    "zh-Hans": "用法：/queue [add] <消息>。在当前回复结束后，将消息作为下一轮发送。",
+    "zh-Hant": "用法：/queue [add] <訊息>。在目前回覆結束後，將訊息作為下一輪傳送。"
   },
   "Usage: /steer <message>. Sends the message into the running reply without stopping it.": {
     "de": "Verwendung: /steer <Nachricht>. Sendet die Nachricht in die laufende Antwort, ohne sie zu stoppen.",

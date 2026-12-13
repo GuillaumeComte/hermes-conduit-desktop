@@ -2024,15 +2024,14 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     // the contract's refusals all come before the verb acts, so the resend can't act twice.
     let result: T
     try {
-      // On the chat's own dashboard: a switch mid-batch is refused, never sent to another Hermes.
-      result = await sendRpc<T>(method, profile ? { ...params, profile } : params)
+      result = await gateway.rpc<T>(method, profile ? { ...params, profile } : params)
     } catch (e) {
       if (!profile || !(e instanceof GatewayError) || (e.reason ?? e.message) !== 'invalid_params') throw e
-      result = await sendRpc<T>(method, params)
+      result = await gateway.rpc<T>(method, params)
     }
     if (liveId.current === sid) setQueue(rows => rows.filter(r => r.admissionId !== row.admissionId))
     return result
-  }, [profile, sendRpc])
+  }, [profile])
 
   /** Remove from queue: it never runs. */
   const cancelQueued = useCallback(
@@ -2049,10 +2048,7 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       const words = text.trim()
       // Emptied is no edit: Remove from queue withdraws it.
       if (!words || words === row.text.trim()) return
-      const sid = liveId.current
       const receipt = await queueVerb<{ admission_id?: unknown }>('prompt.replace_queued', row, { submission_id: uuid(), text: words })
-      // Another chat opened meanwhile: its transcript never holds this one's edited words.
-      if (liveId.current !== sid) return
       if (typeof receipt?.admission_id === 'string' && receipt.admission_id) {
         dispatch({ type: 'edited', admission: row.admissionId, edited: receipt.admission_id, text: words })
       } else dispatch({ type: 'dropped', admission: row.admissionId })

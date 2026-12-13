@@ -44,7 +44,7 @@ export function planQueueSlash(arg: string): QueuePlan {
   const words = rest ? rest.split(/\s+/) : []
   const enqueue: QueuePlan = { kind: 'enqueue', text: payload }
   if (verb === 'add') {
-    return rest ? { kind: 'enqueue', text: rest } : { kind: 'usage', text: t('Usage: /queue <message>. Sends the message as the next turn once the running reply finishes.') }
+    return rest ? { kind: 'enqueue', text: rest } : { kind: 'usage', text: t('Usage: /queue [add] <message>. Sends the message as the next turn once the running reply finishes.') }
   }
   if (LIST_VERBS.has(verb)) return rest ? enqueue : { kind: 'list' }
   if (verb === 'clear') return rest ? enqueue : { kind: 'clear' }
