@@ -153,6 +153,44 @@ export function Side({
   ]
     .sort((x, y) => x.t - y.t)
     .slice(-60)
+  const feedItem = (x: (typeof feed)[number]) =>
+    x.kind === 'shelf' ? (
+      <div className={'said' + (x.e.mine ? ' mine' : '')} key={x.key}>
+        {x.e.mine ? (
+          <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
+        ) : (
+          <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
+            {Array.from(x.e.by)[0]?.toUpperCase()}
+          </span>
+        )}
+        <div className="grow">
+          <div className="who">
+            <b>{x.e.mine ? t('You') : x.e.by}</b> <span className="dim">{ago(x.e.created)}</span>
+          </div>
+          {x.e.note ? <div className="text">{x.e.note}</div> : null}
+          <div className="card shelf row">
+            {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : x.e.kind === 'mp4' ? <video src={studioFileUrl(v, x.e.file) ?? ''} muted /> : <span className="chip">{x.e.kind}</span>}
+            <div className="grow">
+              <button className="link" title={t('Review it on the shelf')} onClick={() => onShelf(x.e.id)}>
+                <b>{x.e.title}</b>
+              </button>{' '}
+              <span className="dim">v{x.e.version}</span>
+              <div className="dim">{t('Shelf · {state}', { state: shelfWord(x.e) })}</div>
+            </div>
+            <div className="col">
+              {x.e.approved ? null : <button onClick={() => act({ op: 'approve-asset', id: x.e.id })}>{t('Approve')}</button>}
+              <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: x.e.id, text: AUDIO.test(x.e.kind) ? t('Use this as the music instead') : t('Use this') })}>
+                {t('Use it…')}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ) : (
+      <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
+    )
+  // beside a bot's film chat: what the shelf got, and other agents' whole-film threads (the bot's own are in its chat)
+  const beside = chatWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== chatWith.id).slice(-20) : []
   // the Room follows the conversation: a new line scrolls it into view, unless the person scrolled up to read
   const room = useRef<HTMLDivElement>(null)
   const latest = feed.length ? `${feed.length}:${feed[feed.length - 1].key}:${feed[feed.length - 1].t}` : ''
@@ -320,6 +358,12 @@ export function Side({
         <div className="side-room" role="tabpanel">
           <div className="room-agents">{live.map(agentCard)}</div>
           <FilmChat key={chatWith.id} v={v} agent={chatWith} />
+          {beside.length ? (
+            <details className="room-also">
+              <summary>{t('Also in this film · {n}', { n: beside.length })}</summary>
+              <div className="feed">{beside.map(feedItem)}</div>
+            </details>
+          ) : null}
         </div>
       ) : (
         <div className="side-scroll" role="tabpanel" ref={room} onScroll={e => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
@@ -367,43 +411,7 @@ export function Side({
 
           <div className="feed" aria-label={t('What was said')}>
             {feed.length ? null : <div className="dim empty">{t('Nothing sent yet.')}</div>}
-            {feed.map(x =>
-              x.kind === 'shelf' ? (
-                <div className={'said' + (x.e.mine ? ' mine' : '')} key={x.key}>
-                  {x.e.mine ? (
-                    <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
-                  ) : (
-                    <span className="face" style={{ ['--face' as string]: faceColor(x.e.by) }}>
-                      {Array.from(x.e.by)[0]?.toUpperCase()}
-                    </span>
-                  )}
-                  <div className="grow">
-                    <div className="who">
-                      <b>{x.e.mine ? t('You') : x.e.by}</b> <span className="dim">{ago(x.e.created)}</span>
-                    </div>
-                    {x.e.note ? <div className="text">{x.e.note}</div> : null}
-                    <div className="card shelf row">
-                      {PICTURE.test(x.e.kind) ? <img src={studioFileUrl(v, x.e.file) ?? ''} alt="" /> : x.e.kind === 'mp4' ? <video src={studioFileUrl(v, x.e.file) ?? ''} muted /> : <span className="chip">{x.e.kind}</span>}
-                      <div className="grow">
-                        <button className="link" title={t('Review it on the shelf')} onClick={() => onShelf(x.e.id)}>
-                          <b>{x.e.title}</b>
-                        </button>{' '}
-                        <span className="dim">v{x.e.version}</span>
-                        <div className="dim">{t('Shelf · {state}', { state: shelfWord(x.e) })}</div>
-                      </div>
-                      <div className="col">
-                        {x.e.approved ? null : <button onClick={() => act({ op: 'approve-asset', id: x.e.id })}>{t('Approve')}</button>}
-                        <button title={t('Add a change that uses this')} onClick={() => act({ op: 'change', where: 'shelf', asset: x.e.id, text: AUDIO.test(x.e.kind) ? t('Use this as the music instead') : t('Use this') })}>
-                          {t('Use it…')}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
-              )
-            )}
+            {feed.map(feedItem)}
           </div>
         </div>
       )}
@@ -740,7 +748,21 @@ function FilmChat({ v, agent }: { v: StudioView; agent: AgentView }) {
       gone = true
     }
   }, [v.id, agent.id, agent.chat, agent.live, tries])
-  if (url) return <webview className="film-chat" src={url} />
+  // a page that can't load (Conduit left that dashboard meanwhile) says so, with Try again
+  const view = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const el = view.current
+    if (!el || !url) return
+    const failed = (e: Event) => {
+      const f = e as Event & { errorCode?: number; isMainFrame?: boolean }
+      if (f.isMainFrame === false || f.errorCode === -3) return
+      setUrl(null)
+      setError(t('{name}’s chat didn’t open.', { name: agent.name }))
+    }
+    el.addEventListener('did-fail-load', failed)
+    return () => el.removeEventListener('did-fail-load', failed)
+  }, [url, agent.name])
+  if (url) return <webview ref={view} className="film-chat" src={url} />
   return (
     <div className="film-chat waiting">
       {error ? (

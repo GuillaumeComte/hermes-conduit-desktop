@@ -157,6 +157,35 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
+  it('keeps the shelf and other agents’ whole-film threads under a bot’s film chat, and says when the chat can’t load', async () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    ;(window as unknown as { studio: unknown }).studio = { act: async () => ({ ok: { url: 'file:///app/index.html#chat=x' } }) }
+    const now = Date.now()
+    const v = {
+      ...view([]),
+      agents: [
+        { id: 'n1', name: 'Nahida', kind: 'hermes', state: 'idle', live: true, why: '', chat: 'film-1' },
+        { id: 'c1', name: 'Codex', kind: 'codex', state: 'idle', live: true, why: '' }
+      ],
+      notes: [{ id: 'N-1', where: 'film', film: true, text: 'Tighter pacing', created: now - 30_000, status: 'open', to: 'c1' }],
+      shelf: [{ id: 'e1', slot: 'Glow', title: 'Glow', kind: 'txt', file: 'glow.txt', version: 1, by: 'Codex', created: now - 20_000, approved: false }]
+    } as unknown as StudioView
+    act(() => root.render(createElement(Side, { v, to: 'n1', onTo: noop, onJump: noop, onAgents: noop })))
+    await act(async () => settle())
+    const also = element.querySelector('details.room-also')!
+    expect(also.querySelector('summary')?.textContent).toBe('Also in this film · 2')
+    expect(also.textContent).toContain('Glow')
+    expect(also.textContent).toContain('Tighter pacing')
+    // the page failing to load (Conduit left that dashboard) shows why, with Try again
+    act(() => {
+      element.querySelector('webview.film-chat')!.dispatchEvent(Object.assign(new Event('did-fail-load'), { errorCode: -102, isMainFrame: true }))
+    })
+    expect(element.querySelector('webview.film-chat')).toBeNull()
+    expect(element.textContent).toContain('Nahida’s chat didn’t open.')
+    expect(element.querySelector('.film-chat.waiting button')?.textContent).toBe('Try again')
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
   it('lets the side panel take 300 px up to 60% of the window, at most 960 px', async () => {
     const { sideWidth } = (await import(/* @vite-ignore */ SIDE)) as { sideWidth: (w: number, win: number) => number }
     expect(sideWidth(200, 1440)).toBe(300)

@@ -557,8 +557,11 @@ async function act(id: string, a: Act): Promise<unknown> {
       const agent = p.agentById(String(a.agent))
       if (!agent) throw new Error('That agent left this production.')
       if (!filmChats) throw new Error('Conduit Studio is off')
+      // a dashboard Conduit has left can't show the chat: say so (with Try again) instead of a blank page
+      if (agent.kind === 'hermes' && agent.host && !hermesHosts.hosts().includes(agent.host))
+        throw new Error(`${agent.name}’s Hermes isn’t connected in Conduit right now. Open its dashboard, then try again.`)
       const { chat } = await filmChats.ensure(p, agent)
-      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: filmChatTitle(p.title), author: agent.name })
+      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: agent.chatName ?? filmChatTitle(p.title), author: agent.name })
       if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
       return { url }
     }
