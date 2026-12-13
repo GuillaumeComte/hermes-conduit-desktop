@@ -3489,12 +3489,13 @@ export class Production extends EventEmitter {
     const a = this.s.agents[agentId]
     if (a) {
       // back after a long quiet: what it last said it was doing belongs to work before, not to what comes now
-      if ((a.status || a.steps?.length) && a.lastCall && this.now() - a.lastCall > STATUS_STALE_MS) {
+      const seen = a.seen ?? a.lastCall
+      if ((a.status || a.steps?.length) && seen && this.now() - seen > STATUS_STALE_MS) {
         a.status = null
         delete a.steps
         delete a.since
       }
-      a.lastCall = this.now()
+      a.lastCall = a.seen = this.now()
       this.settleLater()
     }
     return a

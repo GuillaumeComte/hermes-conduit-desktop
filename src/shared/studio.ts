@@ -608,6 +608,8 @@ export interface Agent {
   profile?: string
   joined: number
   lastCall: number
+  /** When it last called at all: lastCall is cleared when it closes a note (it reads idle then), this never is. */
+  seen?: number
   /** when it last read the person's decisions on what it put on the shelf. */
   decisionsRead?: number
   status?: string | null
