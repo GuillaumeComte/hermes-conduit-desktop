@@ -18,7 +18,8 @@ export const didLine = (d: AgentDid): string => {
     : d.kind === 'need' ? t('Asked you for {what}', { what })
     : d.kind === 'plan' ? t('Changed the plan')
     : d.kind === 'board' ? t('Laid out the shot list')
-    : d.kind === 'page' ? t('Wrote the {what} page', { what })
-    : t('Wrote the transcript of {what}', { what })
+    : d.kind === 'page' ? (what ? t('Wrote the {what} page', { what }) : t('Wrote a Plan page'))
+    : what ? t('Wrote the transcript of {what}', { what })
+    : t('Wrote a transcript')
   return `${words} · ${ago(d.at)}`
 }
