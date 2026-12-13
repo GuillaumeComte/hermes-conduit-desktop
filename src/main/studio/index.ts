@@ -447,6 +447,8 @@ type Act =
   | { op: 'rhythm'; cut?: string }
   | { op: 'reveal' }
   | { op: 'save-cut'; file: string; name: string }
+  | { op: 'export-cut'; cut: 'working' | 'approved' }
+  | { op: 'export-stop' }
   | { op: 'add-clips' }
   | { op: 'add-own'; paths?: string[]; need?: string }
   | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
@@ -570,6 +572,22 @@ async function act(id: string, a: Act): Promise<unknown> {
       return p.rhythmFrames(a.cut)
     case 'reveal':
       return shell.openPath(p.folder)
+    case 'export-cut': {
+      // the Cut made again at full quality, saved where the person picks; the view shows how far it is
+      const kind = a.cut === 'approved' ? 'approved' : 'working'
+      const refused = p.exportRefusal(kind)
+      if (refused) throw new Error(refused)
+      if (!studioWindow) return null
+      const r = await dialog.showSaveDialog(studioWindow, {
+        defaultPath: join(app.getPath('videos'), cutCopyName(p.title, kind === 'approved' ? t('Approved Cut') : t('Working Cut'), new Date())),
+        filters: [{ name: t('Video'), extensions: ['mp4'] }]
+      })
+      if (r.canceled || !r.filePath) return null
+      void p.exportCut(kind, r.filePath).catch(e => p.log(`Export failed: ${(e as Error).message}`))
+      return { started: r.filePath }
+    }
+    case 'export-stop':
+      return p.cancelExport()
     case 'save-cut': {
       // a copy of the Cut the person is watching, as Studio plays it, wherever they pick
       const from = p.cutFileFor(String(a.file))

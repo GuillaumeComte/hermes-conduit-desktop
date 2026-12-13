@@ -669,6 +669,17 @@ export interface AgentView extends Omit<Agent, 'token'> {
 }
 
 /** What the Studio window draws. Files are addresses on Studio's local server. */
+/** A Cut exported at full quality: under way, done (where it went; shots whose version can't be made again come from their preview, scaled), or failed. */
+export interface ExportState {
+  cut: 'working' | 'approved'
+  progress: number
+  file?: string
+  done?: boolean
+  error?: string
+  /** shots exported from their preview, scaled up: their files changed since the Cut was made. */
+  fromPreview?: string[]
+}
+
 export interface StudioView {
   id: string
   title: string
@@ -697,6 +708,8 @@ export interface StudioView {
   log: { t: number; m: string }[]
   queue: string[]
   rendering: { id: string; progress: number } | null
+  /** A full-quality export under way (which Cut, how far, 0 to 1), or the last one's outcome for a while. */
+  exporting?: ExportState | null
   /** Base address of the production's files on Studio's server, with its key. */
   files: string
   /** FFmpeg missing, or what else stops renders. */

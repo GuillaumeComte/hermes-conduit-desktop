@@ -74,6 +74,11 @@ export function Cut({
   const [hint, setHint] = useState('')
   // where a saved copy went (or why it wasn't saved), shown in the hint line for a while
   const [savedNote, setSavedNote] = useState<{ text: string; failed?: boolean } | null>(null)
+  // a full-quality export: how far it is while it runs, then where it went (until the person closes it)
+  const ex = v.exporting
+  const exportBusy = !!ex && !ex.done && !ex.error
+  const exportKey = ex ? `${ex.cut} ${ex.file ?? ''} ${ex.error ?? ''} ${ex.done ? 1 : 0}` : ''
+  const [exportSeen, setExportSeen] = useState('')
   useEffect(() => {
     if (!savedNote) return
     const id = setTimeout(() => setSavedNote(null), 10_000)
@@ -335,6 +340,18 @@ export function Cut({
         >
           {t('Save a copy…')}
         </button>
+        {pick === 'working' || pick === 'approved' ? (
+          <button
+            title={t('Make this Cut again at the film’s full size from the original clips, and save it as a video file')}
+            disabled={!c?.file || exportBusy}
+            onClick={async () => {
+              const r = await host().act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
+              if (r.error) setSavedNote({ text: r.error, failed: true })
+            }}
+          >
+            {t('Export full quality…')}
+          </button>
+        ) : null}
         <div className="seg minor" role="group" aria-label={t('How much to show')}>
           <button className={detail ? '' : 'on'} title={t('The film')} onClick={() => onDetail(false)}>
             {t('Overview')}
@@ -443,7 +460,25 @@ export function Cut({
         </button>
         </div>
       </div>
-      {savedNote ? (
+      {ex && exportBusy ? (
+        <div className="hint export-note dim" role="status">
+          {t('Exporting the {cut} at full quality… {n}%', { cut: ex.cut === 'approved' ? t('Approved Cut') : t('Working Cut'), n: Math.round(ex.progress * 100) })}
+          <button className="ghost" onClick={() => void host().act(v.id, { op: 'export-stop' })}>
+            {t('Stop')}
+          </button>
+        </div>
+      ) : ex && exportSeen !== exportKey && ex.error !== 'Stopped' ? (
+        <div className={'hint export-note' + (ex.error ? ' stale' : ' dim')} role="status">
+          {ex.error
+            ? t('The export didn’t finish: {why}', { why: ex.error })
+            : ex.fromPreview?.length
+              ? t('Exported to {file}. {shots} came from the preview: their files changed since this Cut was made.', { file: ex.file ?? '', shots: ex.fromPreview.join(', ') })
+              : t('Exported to {file}', { file: ex.file ?? '' })}
+          <button className="ghost" onClick={() => setExportSeen(exportKey)}>
+            {t('Close')}
+          </button>
+        </div>
+      ) : savedNote ? (
         <div className={'hint saved-note' + (savedNote.failed ? ' stale' : ' dim')} role="status">
           {savedNote.text}
         </div>
