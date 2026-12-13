@@ -67,8 +67,8 @@ interface Grant {
 /** The socket a `cua-driver … --socket <path>` command names (Hermes' computer_use on this computer), if any. */
 export function driverSocket(command: string): string | null {
   if (!/\bcua-driver\b/.test(command)) return null
-  const found = /--socket\s+(?:'([^']+)'|([^\s;&|'"]+))/.exec(command)
-  return found ? (found[1] ?? found[2] ?? null) : null
+  const found = /--socket\s+(?:'([^']+)'|"([^"]+)"|([^\s;&|'"]+))/.exec(command)
+  return found ? (found[1] ?? found[2] ?? found[3] ?? null) : null
 }
 
 const shellQuote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
@@ -133,7 +133,7 @@ export class DeviceAuthority {
    * between calls (nohup, with a watchdog that ends it only after 10 idle minutes), so Stop, turning it off
    * or unticking the bot ends it here rather than leave a driver nobody may use.
    */
-  private drivers = new Map<string, string>()
+  private drivers = new Map<string, Set<string>>()
   private finished = new Map<string, { agent: string; sessionId: string; result: ExecResult; at: number }>()
   /** One ask per bot and chat at a time; another action waits for its answer. */
   private asking = new Map<string, Promise<unknown>>()
@@ -314,7 +314,7 @@ export class DeviceAuthority {
     const entry = { agent: who.key, sessionId, exec: running, stopped: false }
     this.running.set(execId, entry)
     const socket = driverSocket(str(params.command))
-    if (socket) this.drivers.set(socket, who.key)
+    if (socket) this.drivers.set(socket, (this.drivers.get(socket) ?? new Set()).add(who.key))
     // The bar is a notice, never a reason not to answer: one that can't be drawn (the app quitting) leaves the command be.
     // On Linux this path doesn't hide the bar from the bot's screenshots (Control from Hermes wraps its own
     // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
@@ -382,8 +382,9 @@ export class DeviceAuthority {
       entry.stopped = true
       entry.exec.cancel()
     }
-    for (const [socket, agent] of this.drivers) {
-      if (keep(agent)) continue
+    // A driver stays while any bot that used it is still let in.
+    for (const [socket, agents] of this.drivers) {
+      if ([...agents].some(keep)) continue
       this.drivers.delete(socket)
       this.stopDriver(socket)
     }
