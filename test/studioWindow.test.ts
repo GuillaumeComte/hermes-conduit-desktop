@@ -73,6 +73,27 @@ const noop = () => {}
 const drawSide = (v: StudioView) => act(() => root.render(createElement(Side, { v, to: undefined, onTo: noop, onJump: noop, onAgents: noop })))
 
 describe('the Studio window, drawn', () => {
+  it('gives a shelf version in the Room the face of the agent that put it there, by id, when two share a name', async () => {
+    const LOOKS = '../src/renderer/src/studio/looks'
+    const { LooksContext } = (await import(/* @vite-ignore */ LOOKS)) as { LooksContext: import('react').Context<Record<string, unknown>> }
+    const now = Date.now()
+    const agent = (id: string) => ({ id, name: 'Hermes', kind: 'hermes', state: 'idle', live: true, why: '' })
+    const v = { ...view([]), agents: [agent('hermes-a'), agent('hermes-b')], shelf: [{ id: 'e1', slot: 'Sky', title: 'Sky', kind: 'png', file: 'sky.png', version: 1, by: 'Hermes', agent: 'hermes-b', created: now - 5_000, approved: false }] } as unknown as StudioView
+    const looks = { 'hermes-a': { color: '#111111', avatar: null, face: 1 }, 'hermes-b': { color: '#222222', avatar: null, face: 2 } }
+    act(() => root.render(createElement(LooksContext.Provider, { value: looks }, createElement(Side, { v, to: undefined, onTo: noop, onJump: noop, onAgents: noop }))))
+    const face = element.querySelector('.feed .said .face') as HTMLElement
+    expect(face.style.getPropertyValue('--face')).toBe('#222222')
+    // a publisher no longer in the production goes by its name, as the shelf review does
+    const gone = { ...v, agents: [agent('hermes-a')], shelf: [{ ...(v.shelf[0] as object), agent: 'hermes-gone' }] } as unknown as StudioView
+    act(() => root.render(createElement(LooksContext.Provider, { value: looks }, createElement(Side, { v: gone, to: undefined, onTo: noop, onJump: noop, onAgents: noop }))))
+    expect((element.querySelector('.feed .said .face') as HTMLElement).style.getPropertyValue('--face')).toBe('#111111')
+    // a publisher still here with no look (a Claude Code agent) keeps its letter face, not a same-named bot’s picture
+    const { letterColor } = (await import(/* @vite-ignore */ LOOKS)) as { letterColor: (n: string) => string }
+    const lookless = { ...v, agents: [agent('hermes-a'), { ...agent('claude-x'), kind: 'claude-code' }], shelf: [{ ...(v.shelf[0] as object), agent: 'claude-x' }] } as unknown as StudioView
+    act(() => root.render(createElement(LooksContext.Provider, { value: looks }, createElement(Side, { v: lookless, to: undefined, onTo: noop, onJump: noop, onAgents: noop }))))
+    expect((element.querySelector('.feed .said .face') as HTMLElement).style.getPropertyValue('--face')).toBe(letterColor('Hermes'))
+  })
+
   it('keeps Activity out of the side panel: it opens from More, and says when it has nothing yet', () => {
     drawSide(view([{ t: Date.now(), m: 'Approved the Cut' }]))
     expect(element.textContent).not.toContain('Approved the Cut')
@@ -139,6 +160,20 @@ describe('the Studio window, drawn', () => {
     // and folds again
     act(() => (element.querySelector('.thread .fold') as HTMLButtonElement).click())
     expect(element.querySelector('.feed .thread.folded')).not.toBeNull()
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
+  it('shows an idle agent’s last action with its time in the Room, never the line it set while it worked', () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    const now = Date.now()
+    const v = {
+      ...view([]),
+      agents: [{ id: 'n1', name: 'Nahida', kind: 'mcp', state: 'idle', live: true, why: '', status: 'Plaza rebuild looks good; next up is the shrine fight.', since: now - 3_600_000, did: { kind: 'publish', what: 'Shrine fight v3', at: now - 120_000 } }]
+    } as unknown as StudioView
+    act(() => root.render(createElement(Side, { v, to: 'n1', onTo: noop, onJump: noop, onAgents: noop })))
+    const card = element.querySelector('.agent')!
+    expect(card.textContent).not.toContain('Plaza rebuild')
+    expect(card.querySelector('.status')?.textContent).toBe('Put Shrine fight v3 on the shelf · 2 min ago')
     localStorage.removeItem('conduit.studio.sideTab')
   })
 

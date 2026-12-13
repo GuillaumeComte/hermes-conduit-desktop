@@ -7,8 +7,8 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DATA_DIR, POSTER, Production, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
-import { StudioServer, STUDIO_TOOLS, argsFromText, type AgentInfo, type StudioHub } from '../src/main/studio/server'
+import { DATA_DIR, POSTER, Production, STATUS_STALE_MS, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
+import { StudioServer, STUDIO_TOOLS, argsFromText, didOf, type AgentInfo, type StudioHub } from '../src/main/studio/server'
 import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
@@ -2115,6 +2115,52 @@ describe('the MCP server', () => {
     await call('studio_status', { text: 'Idle', steps: [] })
     expect(p.agentById(you)!.steps).toBeUndefined()
     expect(p.agentById(you)!.since).toBeUndefined()
+  })
+
+  it('keeps what an agent last did for the Room, and clears its line when it comes back after a long quiet', async () => {
+    const you = (await call('studio_join')).json.you as string
+    // a read does nothing the person would see
+    await call('studio_notes')
+    expect(p.agentById(you)!.did).toBeUndefined()
+    await call('studio_need', { slot: 'Lantern sky', prompt: 'Paper lanterns at night' })
+    expect(p.agentById(you)!.did).toMatchObject({ kind: 'need', what: 'Lantern sky' })
+    await call('studio_board', { beats: [{ id: 'open', title: 'Open' }] })
+    expect(p.agentById(you)!.did).toMatchObject({ kind: 'board' })
+    await call('studio_board')
+    expect(p.agentById(you)!.did?.kind).toBe('board')
+    expect(didOf('studio_publish', {}, { unchanged: true })).toBeNull()
+    expect(didOf('studio_publish', {}, { title: 'Sky', version: 2 })).toEqual({ kind: 'publish', what: 'Sky v2' })
+    expect(didOf('studio_plan', {}, {})).toBeNull()
+    // closing a closed note again changes nothing, and keeping one open answers it rather than closing it
+    expect(didOf('studio_ack', { done: true }, { already: true })).toBeNull()
+    expect(didOf('studio_ack', { done: false }, {})).toEqual({ kind: 'reply' })
+    expect(didOf('studio_ack', {}, {})).toEqual({ kind: 'ack' })
+    expect(didOf('studio_reply', { id: 'N-1', text: 'done' }, {})).toEqual({ kind: 'reply' })
+    expect(didOf('studio_reply', { text: 'rough cut is up' }, {})).toEqual({ kind: 'film' })
+    // a status line set before a long quiet is gone at the next call: it was about work before
+    await call('studio_status', { text: 'Rebuilding the plaza', steps: [{ text: 'Plaza', state: 'now' }] })
+    await call('studio_notes')
+    expect(p.agentById(you)!.status).toBe('Rebuilding the plaza')
+    // even when closing a note cleared lastCall (it reads idle then), the quiet counts from its last call
+    const ag = p.agentById(you)!
+    ag.lastCall = 0
+    ag.seen! -= STATUS_STALE_MS + 1
+    await call('studio_notes')
+    expect(p.agentById(you)!).toMatchObject({ status: null })
+    expect(p.agentById(you)!.steps).toBeUndefined()
+    expect(p.agentById(you)!.since).toBeUndefined()
+    // a state saved before seen was kept, closed (lastCall 0): its quiet counts from its join
+    await call('studio_status', { text: 'Old line' })
+    delete ag.seen
+    ag.lastCall = 0
+    ag.joined -= STATUS_STALE_MS + 1
+    await call('studio_notes')
+    expect(p.agentById(you)!.status).toBeNull()
+    // joining again after a long quiet is coming back too
+    await call('studio_status', { text: 'Shrine fight next' })
+    p.agentById(you)!.seen! -= STATUS_STALE_MS + 1
+    await call('studio_join')
+    expect(p.agentById(you)!.status).toBeNull()
   })
 
   it('joins a production by its name, wherever the agent works, and keeps its later calls there', async () => {

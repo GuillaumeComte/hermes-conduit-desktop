@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import { scoped } from '../state/capabilities'
 import { isDirty, parseFields, planSave, type PluginSettingField } from '../state/pluginSettings'
@@ -11,6 +11,10 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
  * its manifest declares, saved together, for the bot on screen (each keeps its
  * own). A secret is asked for, written to that profile's `.env`, and never
  * shown or kept here.
+ *
+ * The plugin's own buttons (Update, Remove) come in as `actions` and share
+ * the form's footer row, grouped at its start with Save, the primary action,
+ * at its end, so the page ends in one row rather than two stacked ones.
  */
 export function PluginSettingsForm({
   pluginKey,
@@ -18,7 +22,9 @@ export function PluginSettingsForm({
   profile,
   rpc,
   http,
-  onSaved
+  onSaved,
+  actions,
+  locked = false
 }: {
   pluginKey: string
   row: unknown
@@ -27,6 +33,10 @@ export function PluginSettingsForm({
   rpc: (method: string, params: Record<string, unknown>) => Promise<unknown>
   http: (method: 'PUT', path: string, body: unknown) => Promise<unknown>
   onSaved: () => void
+  /** The plugin's Update and Remove, drawn in the footer row beside Save, told whether a save is running. */
+  actions?: (saving: boolean) => ReactNode
+  /** An Update or Remove of this plugin is running: Save waits for it, as they wait for a save. */
+  locked?: boolean
 }) {
   const [fields, setFields] = useState<PluginSettingField[]>(() => parseFields(row))
   const [draft, setDraft] = useState<Record<string, string>>({})
@@ -34,7 +44,7 @@ export function PluginSettingsForm({
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
 
   useEffect(() => setFields(parseFields(row)), [row])
-  if (!fields.length) return null
+  if (!fields.length) return actions ? <PluginActionsRow>{actions(false)}</PluginActionsRow> : null
 
   const value = (f: PluginSettingField) => draft[f.key] ?? f.initial
   const set = (f: PluginSettingField, raw: string) => {
@@ -120,13 +130,20 @@ export function PluginSettingsForm({
         </div>
       ))}
       {note ? <p className={note.ok ? 'meta' : 'error-text'}>{note.text}</p> : null}
-      <div className="pset-actions">
-        <button className="secondary" disabled={saving || !isDirty(fields, draft)} onClick={() => void save()}>
+      <PluginActionsRow>
+        {/* Update and Remove wait for a save in flight: a removal landing first would leave the save writing to a plugin that's gone. */}
+        {actions?.(saving)}
+        <button className="primary plugin-save" disabled={saving || locked || !isDirty(fields, draft)} onClick={() => void save()}>
           {saving ? t('Saving…') : t('Save Settings')}
         </button>
-      </div>
+      </PluginActionsRow>
     </div>
   )
+}
+
+/** A plugin page's one footer row: the plugin's own buttons grouped at the start, Save (when it has settings) at the end. */
+export function PluginActionsRow({ children }: { children: ReactNode }) {
+  return <div className="plugin-actions">{children}</div>
 }
 
 function FieldTitle({ field }: { field: PluginSettingField }) {

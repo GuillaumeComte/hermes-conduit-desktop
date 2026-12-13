@@ -50,6 +50,7 @@ export type Act =
   | { op: 'page-restore'; name: string; at: number }
   | { op: 'page-version'; name: string; at: number }
   | { op: 'page-folder' }
+  | { op: 'agent-looks'; fresh?: boolean }
 
 export interface StudioHost {
   list(): Promise<ProductionCard[]>

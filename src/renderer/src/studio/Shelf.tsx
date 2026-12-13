@@ -5,7 +5,7 @@
  * clip) or turns it down, and the agent that made it hears at once.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MARK_TOOLS, MAX_MARKS, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
+import { MARK_TOOLS, MAX_MARKS, SEEN_ON_SHELF, clipFrame, markBox, shelfState, studioFileUrl, type FrameMark, type MarkTool, type Need, type ShelfItem, type StudioView, type Anchor } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic, type StudioIcon } from './icons'
@@ -23,12 +23,13 @@ type Filter = 'all' | 'waiting' | 'approved' | 'declined'
 export type ShelfFocus = { seq: number; id: string; t?: number; note?: string }
 /** Where "Go there" on a note or change made on the shelf goes: its version, at its moment, with its marks drawn. */
 export function shelfJump(ch: Anchor & { id?: string }): Omit<ShelfFocus, 'seq'> | null {
-  if (!ch.asset || ch.seenIn !== 'the shelf') return null
+  if (!ch.asset || ch.seenIn !== SEEN_ON_SHELF) return null
   const t0 = ch.t ?? ch.marks?.find(m => m.t !== undefined)?.t
   return { id: ch.asset.id, ...(t0 !== undefined ? { t: t0 } : {}), ...(ch.id ? { note: ch.id } : {}) }
 }
 
-/** What the person was writing on a version and hadn't sent, kept while they look at others. */
+/** What the person was writing on a version and hadn't sent, kept while they look at other versions and places. */
+export type ShelfDraft = Draft
 type Draft = { asking: 'changes' | 'decline' | null; text: string; marks: Drawn[]; seq: number }
 const toolIcon: Record<MarkTool, StudioIcon> = { point: 'pin', circle: 'circle', draw: 'pen', region: 'region' }
 const toolWord = (k: MarkTool) => (k === 'point' ? t('Point') : k === 'circle' ? t('Circle') : k === 'draw' ? t('Draw') : t('Region'))
@@ -49,7 +50,7 @@ function shotsUsing(v: StudioView, all: ShelfItem[]): { n: number; scene: string
   return scenes.map(s => ({ n: items.findIndex(x => x.id === s.id) + 1, scene: s.id })).filter(x => x.n > 0)
 }
 
-export function Shelf({ v, focus, onStage }: { v: StudioView; focus: ShelfFocus | null; onStage: (scene: string) => void }) {
+export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: ShelfFocus | null; drafts: { current: Map<string, ShelfDraft> }; onStage: (scene: string) => void }) {
   // one card per slot, its newest version first; slots newest first
   const slots = useMemo(() => {
     const by = new Map<string, ShelfItem[]>()
@@ -61,7 +62,6 @@ export function Shelf({ v, focus, onStage }: { v: StudioView; focus: ShelfFocus 
   const [error, setError] = useState('')
   // the version shown and where: from the Room (focus), or a mark of a note on another version of this slot
   const [look, setLook] = useState<ShelfFocus | null>(null)
-  const drafts = useRef(new Map<string, Draft>())
   useEffect(() => {
     if (focus) (setPick(focus.id), setFilter('all'), setLook(focus))
   }, [focus])
@@ -359,6 +359,9 @@ function Review({
     if (busy) return
     if (asking === 'changes' && !text.trim()) return setError(t('Write what should change'))
     setBusy(true)
+    // the draft goes as it is sent: a version picked meanwhile (this one closes) never brings back a note already sent
+    const kept = { asking, text, marks, seq: markSeq.current }
+    onDraft(null)
     const r =
       asking === 'decline'
         ? await host().act(v.id, { op: 'decline-asset', id: e.id, why: text })
@@ -388,7 +391,8 @@ function Review({
                   : {})
           })
     setBusy(false)
-    if (r.error) return setError(r.error)
+    // not sent: it stays a draft (whether or not this version is still open)
+    if (r.error) return (onDraft(kept), setError(r.error))
     setAsking(null)
     setText('')
     clearMarks()

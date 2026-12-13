@@ -67,4 +67,17 @@ describe('Studio beside a bot’s chat, drawn', () => {
     await draw(view([], 'p2', cut))
     expect(element.querySelector('textarea')!.value).toBe('')
   })
+  it('shows an idle agent’s last action with its age, not the line it set before going quiet', async () => {
+    const v = view([])
+    const nahida = { id: 'hermes-nahida', name: 'Nahida', kind: 'hermes', state: 'idle', status: 'Plaza rebuild looks good; next up is the shrine fight', did: { kind: 'publish', what: 'Plaza v3', at: Date.now() - 5 * 60_000 } }
+    await draw({ ...v, agents: [nahida] } as unknown as ReturnType<typeof view>)
+    expect(element.querySelector('.studio-beside-agent .state')!.textContent).toBe('Put Plaza v3 on the shelf · 5 min ago')
+    // a kind a newer Studio saved (or one that names a property every object has) says only when
+    for (const kind of ['future', '__proto__', 'toString']) {
+      await draw({ ...v, agents: [{ ...nahida, did: { kind, at: Date.now() - 2 * 60_000 } }] } as unknown as ReturnType<typeof view>)
+      expect(element.querySelector('.studio-beside-agent .state')!.textContent).toBe('2 min ago')
+    }
+    await draw({ ...v, agents: [{ ...nahida, state: 'working' }] } as unknown as ReturnType<typeof view>)
+    expect(element.querySelector('.studio-beside-agent .state')!.textContent).toContain('shrine fight')
+  })
 })
