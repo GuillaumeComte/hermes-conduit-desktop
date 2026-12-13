@@ -2841,8 +2841,14 @@ button.link-inline {
   max-width: 150px;
 }
 .cut-bar > button,
-.cut-bar > .seg {
+.cut-bar > .seg,
+.cut-bar > .menu-anchor {
   flex: none;
+}
+.cut-bar > .menu-anchor > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 /* a narrow bar drops the legend first (the badges say it), then Compare's word */
 .cut-bar {

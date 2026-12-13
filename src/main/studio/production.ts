@@ -685,6 +685,8 @@ export class Production extends EventEmitter {
     // asked while a pass runs (a clip just published to the Shelf): that pass read the list before it, so one more
     if (this.probing) return ((this.probeAgain = true), this.probing)
     this.probing = (async () => {
+      // cleared first, so a pass that can't run (no FFmpeg) doesn't ask for another one forever
+      this.probeAgain = false
       const tools = this.deps.tools()
       if (!tools) return
       let found = false
@@ -705,7 +707,11 @@ export class Production extends EventEmitter {
         again = this.probeAgain
       }
       if (found) this.push()
-    })().finally(() => (this.probing = null))
+    })().finally(() => {
+      this.probing = null
+      // asked after the pass's last look at the list: one more
+      if (this.probeAgain && !this.closed) void this.probeSources()
+    })
     return this.probing
   }
 

@@ -65,10 +65,12 @@ export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElemen
   if (!fps) return <div className="frame-bar dim small">{t('Frame numbers show once Studio has read the clip’s frame rate.')}</div>
   const last = seconds ? lastFrame(seconds, fps) : null
   const go = (f: number) => video.current && goToFrame(video.current, f, fps)
+  // from where the player is now, not the frame drawn last: a quick second click steps again before it repaints
+  const step = (by: number) => video.current && go(clipFrame(video.current.currentTime, fps, video.current.duration) + by)
   const rate = Math.round(fps * 1000) / 1000
   return (
     <div className="frame-bar" role="group" aria-label={t('Frames')}>
-      <button className="ghost icon" title={t('Back one frame (,)')} aria-label={t('Back one frame')} onClick={() => go(frame - 1)}>
+      <button className="ghost icon" title={t('Back one frame (,)')} aria-label={t('Back one frame')} onClick={() => step(-1)}>
         <Ic n="chevl" s={14} />
       </button>
       <label className="frame-at">
@@ -91,7 +93,7 @@ export function FrameBar({ video, fps, src }: { video: RefObject<HTMLVideoElemen
           }}
         />
       </label>
-      <button className="ghost icon" title={t('Forward one frame (.)')} aria-label={t('Forward one frame')} onClick={() => go(frame + 1)}>
+      <button className="ghost icon" title={t('Forward one frame (.)')} aria-label={t('Forward one frame')} onClick={() => step(1)}>
         <Ic n="chevr" s={14} />
       </button>
       <span className="dim small tn">

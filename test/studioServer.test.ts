@@ -1536,6 +1536,27 @@ describe('the shelf', () => {
     expect(px(marked.frame!, 10, 10)[2]).toBeGreaterThan(150)
   }, 30_000)
 
+  it('settles probes asked for together with no FFmpeg, never asking again forever', async () => {
+    const { p } = production(tmp())
+    await Promise.all([p.probeSources(), p.probeSources()])
+    // a timer still runs: no endless chain of probes holds the event loop
+    await new Promise(r => setTimeout(r, 20))
+    expect(await p.probeSources()).toBeUndefined()
+  })
+
+  it.skipIf(!hasFfmpeg)('reads the rate of a clip published while a probe runs', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    const src = tmp()
+    for (const [name, r] of [['one', 24], ['two', 25]] as const)
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=blue:s=160x90:r=${r}`, '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(src, `${name}.mp4`)])
+    const a = p.publish('Nahida', join(src, 'one.mp4'), { title: 'One', slot: 'One' })
+    const b = p.publish('Nahida', join(src, 'two.mp4'), { title: 'Two', slot: 'Two' })
+    const fps = (id: string) => p.view('', null).shelf.find(e => e.id === id)?.fps
+    for (let i = 0; i < 100 && !(fps(a.id) && fps(b.id)); i++) await new Promise(r => setTimeout(r, 50))
+    expect([fps(a.id), fps(b.id)]).toEqual([24, 25])
+  }, 30_000)
+
   it.skipIf(!hasFfmpeg)('counts a shelf clip’s frames at its own rate, from 0, in the view, the note and what the agent hears', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })

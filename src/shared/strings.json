@@ -68233,5 +68233,35 @@
     "tr": "{count} karakter daha gösterilmiyor",
     "zh-Hans": "还有 {count} 个字符未显示",
     "zh-Hant": "還有 {count} 個字元未顯示"
+  },
+  "Save video": {
+    "de": "Video speichern",
+    "es": "Guardar vídeo",
+    "fr": "Enregistrer la vidéo",
+    "id": "Simpan video",
+    "it": "Salva video",
+    "ja": "動画を保存",
+    "ko": "동영상 저장",
+    "pl": "Zapisz wideo",
+    "pt-BR": "Salvar vídeo",
+    "ru": "Сохранить видео",
+    "tr": "Videoyu kaydet",
+    "zh-Hans": "保存视频",
+    "zh-Hant": "儲存影片"
+  },
+  "Save this Cut as a video file on your computer": {
+    "de": "Diesen Schnitt als Videodatei auf deinem Computer speichern",
+    "es": "Guardar este montaje como archivo de vídeo en tu ordenador",
+    "fr": "Enregistrer ce montage comme fichier vidéo sur votre ordinateur",
+    "id": "Simpan Cut ini sebagai file video di komputer Anda",
+    "it": "Salva questo montaggio come file video sul tuo computer",
+    "ja": "このカットを動画ファイルとしてコンピューターに保存",
+    "ko": "이 컷을 컴퓨터에 동영상 파일로 저장",
+    "pl": "Zapisz ten montaż jako plik wideo na komputerze",
+    "pt-BR": "Salvar este corte como arquivo de vídeo no seu computador",
+    "ru": "Сохранить этот монтаж как видеофайл на компьютере",
+    "tr": "Bu kurguyu bilgisayarına video dosyası olarak kaydet",
+    "zh-Hans": "将这个剪辑保存为电脑上的视频文件",
+    "zh-Hant": "將這個剪輯儲存為電腦上的影片檔"
   }
 }

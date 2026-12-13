@@ -771,7 +771,9 @@ export interface ProductionCard extends ProductionEntry {
  * counts): the Shelf's frame readout, a shelf note's frame and what the agent is told all use it.
  */
 export const clipFrame = (t: number, fps: number, seconds?: number): number => {
-  const f = Math.max(0, Math.floor(t * fps + 1e-6))
+  // a player's time comes rounded (requestVideoFrameCallback's mediaTime to a microsecond: frame 49 at 30 fps reads
+  // 1.633333 s, 48.99999 frames), so a thousandth of a frame short of a frame's start is that frame
+  const f = Math.max(0, Math.floor(t * fps + 1e-3))
   // paused at the very end, a player sits past the last frame: that's still the last frame the person saw
   return seconds && Number.isFinite(seconds) && seconds > 0 ? Math.min(f, lastFrame(seconds, fps)) : f
 }
@@ -894,7 +896,7 @@ export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file
   return `${base}/${rel.split('/').map(encodeURIComponent).join('/')}?${q}`
 }
 
-/** The name a saved Cut gets: the film, which Cut, and the day ("Anime - Working Cut 2026-12-13.mp4"), safe on every system. */
+/** The name a saved Cut gets: the film, which Cut, and the day ("Anime - Working Cut - 2026-12-13.mp4"), safe on every system. */
 export function cutCopyName(film: string, cut: string, day: Date): string {
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
   const name = [film.trim() || 'Film', cut.trim(), date].filter(Boolean).join(' - ')

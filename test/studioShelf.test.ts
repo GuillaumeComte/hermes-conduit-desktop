@@ -6,7 +6,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Need, ShelfItem, StudioView } from '../src/shared/studio'
+import { clipFrame, frameTime, type Need, type ShelfItem, type StudioView } from '../src/shared/studio'
 
 let root: Root
 let element: HTMLElement
@@ -71,6 +71,19 @@ const button = (name: string, scope: ParentNode = element): HTMLButtonElement =>
   return b
 }
 const cards = () => [...element.querySelectorAll('.shelf-card')].map(c => [c.querySelector('b')?.textContent, c.querySelector('.chip')?.textContent])
+
+describe('clip frames', () => {
+  it('reads a frame start rounded to a microsecond as that frame, at every rate', () => {
+    expect(clipFrame(1.633333, 30)).toBe(49)
+    for (const fps of [23.976, 24, 25, 29.97, 30, 50, 60]) {
+      for (let f = 0; f < 200; f++) {
+        const start = Math.round((f / fps) * 1e6) / 1e6 // a frame's start as the player gives it
+        expect(clipFrame(start, fps)).toBe(f)
+        expect(clipFrame(frameTime(f, fps), fps)).toBe(f) // where Go to frame seeks
+      }
+    }
+  })
+})
 
 describe('the Shelf, drawn', () => {
   it('shows each slot by the version that stands, and confirms what was said approved in chat', async () => {
@@ -166,6 +179,15 @@ describe('the Shelf, drawn', () => {
     expect(bar.textContent).toContain('of 0–95 · 24 fps')
     act(() => (bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click())
     expect(time).toBeCloseTo(1.5 / 24)
+    expect(input.value).toBe('1')
+    // two quick clicks, before the bar repaints, step two frames
+    act(() => {
+      ;(bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click()
+      ;(bar.querySelector('[aria-label="Forward one frame"]') as HTMLButtonElement).click()
+    })
+    expect(input.value).toBe('3')
+    act(() => (bar.querySelector('[aria-label="Back one frame"]') as HTMLButtonElement).click())
+    act(() => (bar.querySelector('[aria-label="Back one frame"]') as HTMLButtonElement).click())
     expect(input.value).toBe('1')
     // typed: frame 48 is the middle of 2.0–2.04 s; past the end stays on the last frame
     const type = (x: string) =>
