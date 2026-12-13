@@ -150,7 +150,7 @@ export interface ConnectionDeps {
   /** A `device.*` request's answer, for the dashboard it came over; null for any other request. */
   deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string) => Promise<UserDeviceAnswer<object>> | null
   /** Hermes withdrew a request (answered, timed out, its turn stopped): a `device.authorize` card goes. */
-  deviceCancel?: (id: string) => void
+  deviceCancel?: (url: string, id: string) => void
   /** This dashboard's socket closed: its `device.authorize` cards go with their requests. */
   deviceClosed?: (url: string) => void
   store: ConnectionStore
@@ -1131,7 +1131,7 @@ export class Connection {
         const id = (event.payload as { id?: unknown } | undefined)?.id
         if (typeof id === 'string') {
           this.dropRequest(id)
-          this.deps.deviceCancel?.(id)
+          if (this.saved) this.deps.deviceCancel?.(this.saved.url, id)
         }
       }
       // The session authority's approvals and questions: events to every viewer of the chat, no server request.

@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
-const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S } = await import('../src/main/thisComputer')
+const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, OFF_REASON } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
-const { onUserComputer } = await import('../src/renderer/src/state/transcript')
+const { applyEvent, attachBoards, emptyTranscript, refusedOnUser, fromHistory, onUserComputer } = await import('../src/renderer/src/state/transcript')
 
 import type { AskAnswer, AuthorityDeps } from '../src/main/thisComputer'
 import type { DescriptorHost, DeviceExecSpec, RunningDeviceExec } from '../src/main/thisComputerExec'
@@ -48,9 +48,9 @@ const authorize = (profile: string | undefined, session = 's1') => ({ device_id:
 describe('Run on this computer: the authority (Eric 2026-12-13, off by default, ask once per chat)', () => {
   it('says off for a bot that isn’t ticked, and when the setting is off, without asking', async () => {
     const h = harness(on('atlas'), ['chat'])
-    expect(await h.authority.authorize(HOST, 'hermes', 'r1', authorize('nova'))).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(await h.authority.authorize(HOST, 'hermes', 'r1', authorize('nova'))).toEqual({ ok: true, result: { denied: true, reason: OFF_REASON } })
     const off = harness({ on: false, bots: [`${HOST}\natlas`] }, ['chat'])
-    expect(await off.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(await off.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))).toEqual({ ok: true, result: { denied: true, reason: OFF_REASON } })
     expect(h.asked).toEqual([])
     expect(off.asked).toEqual([])
   })
@@ -58,7 +58,7 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
   it('counts a tick on its own dashboard only', async () => {
     const h = harness(on('atlas'), ['chat'])
     const answer = await h.authority.authorize('https://other.example.com', 'other', 'r1', authorize('atlas'))
-    expect(answer).toEqual({ ok: true, result: { denied: true, reason: 'off' } })
+    expect(answer).toEqual({ ok: true, result: { denied: true, reason: OFF_REASON } })
   })
 
   it('refuses another install’s requests and a Hermes that names no bot', async () => {
@@ -67,6 +67,8 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     expect(foreign.ok).toBe(false)
     const nameless = await h.authority.authorize(HOST, 'hermes', 'r1', authorize(undefined))
     expect(nameless.ok).toBe(false)
+    // Hermes quotes it to the bot, which tells the user what to update: the server, not this app.
+    expect(!nameless.ok && nameless.message).toMatch(/Update Hermes on the server to 1\.0\.3/)
     expect(h.asked).toEqual([])
   })
 
@@ -110,14 +112,32 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     const withdrawn = h.authority.authorize(HOST, 'hermes', 'r3', authorize('atlas', 's2'))
     const behind = h.authority.authorize(HOST, 'hermes', 'r4', authorize('atlas', 's2'))
     await Promise.resolve()
-    h.authority.cancelRequest('r4')
-    h.authority.cancelRequest('r3')
+    h.authority.cancelRequest(HOST, 'r4')
+    h.authority.cancelRequest(HOST, 'r3')
     expect(await withdrawn).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     expect(await behind).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     h.authority.closeAsksOf(HOST)
     expect(await first).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     expect(await waiter).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     expect(opened).toBe(2)
+  })
+
+  it('knows a request by its dashboard: another Hermes withdrawing the same id leaves this card up', async () => {
+    const h = harness({ on: true, bots: [`${HOST}\natlas`, 'https://two.example.com\natlas'] })
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    const signals: AbortSignal[] = []
+    deps.ask = (_ask, signal) => {
+      signals.push(signal)
+      return new Promise<AskAnswer>(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    }
+    const one = h.authority.authorize(HOST, 'hermes', 'c1', authorize('atlas'))
+    const two = h.authority.authorize('https://two.example.com', 'two', 'c1', authorize('atlas'))
+    await Promise.resolve()
+    h.authority.cancelRequest('https://two.example.com', 'c1')
+    expect(await two).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    expect(signals[0].aborted).toBe(false)
+    h.authority.closeAsksOf(HOST)
+    expect(await one).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
   })
 
   it('asks once for a burst of actions in one chat', async () => {
@@ -190,7 +210,7 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     const pending = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
     await Promise.resolve()
     expect(h.authority.askingCount).toBe(1)
-    h.authority.cancelRequest('r1')
+    h.authority.cancelRequest(HOST, 'r1')
     const answer = await pending
     expect(answer.ok && answer.result).toMatchObject({ denied: true })
   })
@@ -258,6 +278,15 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(page).not.toContain('<x>')
     expect(page.indexOf('href="conduit-device://deny" autofocus')).toBeGreaterThan(0)
   })
+
+  it('keeps a long summary readable: its head on the line, all of it in the box', () => {
+    const long = 'echo ' + 'x'.repeat(3000)
+    for (const detail of ['', long]) {
+      const page = devicePage({ bot: 'atlas', hermes: 'h', summary: long, detail })
+      expect(page).toContain(`<pre>${long}</pre>`)
+      expect(page).toContain(`<p class="what">${long.slice(0, 2000)}…</p>`)
+    }
+  })
 })
 
 describe.skipIf(process.platform === 'win32')('Run on this computer: running a script', () => {
@@ -295,5 +324,30 @@ describe('Run on this computer: the step row’s mark', () => {
     expect(onUserComputer({ command: 'ls', device: 'agent' })).toBe(false)
     expect(onUserComputer({ command: 'ls' })).toBe(false)
     expect(onUserComputer('not json')).toBe(false)
+  })
+
+  it('marks a step this computer refused as not run, never as one that ran', () => {
+    const refused = '{"success": false, "error": "The user declined to let you run a command on their computer."}'
+    expect(refusedOnUser(refused)).toBe(true)
+    expect(refusedOnUser('{"output": "ok", "exit_code": 0}')).toBe(false)
+    expect(refusedOnUser('plain text')).toBe(false)
+    // Ran here and failed: still on this computer.
+    expect(refusedOnUser('{"success": false, "error": "File not found: a.txt"}')).toBe(false)
+    expect(refusedOnUser('{"success": false, "error": "The user\'s computer did not allow this action (off)."}')).toBe(true)
+    let state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't1', name: 'terminal', args: { command: 'ls', device: 'user' } } })
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 't1', name: 'terminal', result: refused } })
+    expect(state.items.at(-1)).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
+    let ran = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't2', name: 'terminal', args: { command: 'ls', device: 'user' } } })
+    ran = applyEvent(ran, { type: 'tool.complete', payload: { tool_id: 't2', name: 'terminal', result: '{"output": "x", "exit_code": 0}' } })
+    expect(ran.items.at(-1)).not.toHaveProperty('notRun')
+  })
+
+  it('marks a refused step not run in saved history, and when a resume left its details out', () => {
+    const refused = '{"success": false, "error": "The user declined to let you run a command on their computer."}'
+    const saved = fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c1', args: { command: 'ls', device: 'user' }, content: refused, row_id: 1 } as never])
+    expect(saved[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
+    const bare = { ...emptyTranscript, items: fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c2', row_id: 2 } as never]) }
+    const filled = attachBoards(bare, new Map([['c2', refused]]), new Map([['c2', '{"command":"ls","device":"user"}']]))
+    expect(filled.items[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
   })
 })

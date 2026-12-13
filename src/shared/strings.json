@@ -68353,5 +68353,20 @@
     "tr": "{f}. karedeki {n}. işaret",
     "zh-Hans": "第 {f} 帧的标记 {n}",
     "zh-Hant": "第 {f} 格的標記 {n}"
+  },
+  "Not run on this computer": {
+    "de": "Nicht auf diesem Computer ausgeführt",
+    "es": "No se ejecutó en este ordenador",
+    "fr": "Non exécuté sur cet ordinateur",
+    "id": "Tidak dijalankan di komputer ini",
+    "it": "Non eseguito su questo computer",
+    "ja": "このコンピュータでは実行されていません",
+    "ko": "이 컴퓨터에서 실행되지 않음",
+    "pl": "Nie uruchomiono na tym komputerze",
+    "pt-BR": "Não executado neste computador",
+    "ru": "Не выполнено на этом компьютере",
+    "tr": "Bu bilgisayarda çalıştırılmadı",
+    "zh-Hans": "未在这台电脑上运行",
+    "zh-Hant": "未在這台電腦上執行"
   }
 }
