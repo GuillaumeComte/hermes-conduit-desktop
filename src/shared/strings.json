@@ -67439,20 +67439,20 @@
     "zh-Hans": "未发送。",
     "zh-Hant": "未傳送。"
   },
-  "Usage: /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear": {
-    "de": "Verwendung: /queue <Nachricht> | /queue list | /queue edit N <Nachricht> | /queue rm N | /queue clear",
-    "es": "Uso: /queue <mensaje> | /queue list | /queue edit N <mensaje> | /queue rm N | /queue clear",
-    "fr": "Utilisation : /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear",
-    "id": "Penggunaan: /queue <pesan> | /queue list | /queue edit N <pesan> | /queue rm N | /queue clear",
-    "it": "Uso: /queue <messaggio> | /queue list | /queue edit N <messaggio> | /queue rm N | /queue clear",
-    "ja": "使い方：/queue <メッセージ> | /queue list | /queue edit N <メッセージ> | /queue rm N | /queue clear",
-    "ko": "사용법: /queue <메시지> | /queue list | /queue edit N <메시지> | /queue rm N | /queue clear",
-    "pl": "Użycie: /queue <wiadomość> | /queue list | /queue edit N <wiadomość> | /queue rm N | /queue clear",
-    "pt-BR": "Uso: /queue <mensagem> | /queue list | /queue edit N <mensagem> | /queue rm N | /queue clear",
-    "ru": "Использование: /queue <сообщение> | /queue list | /queue edit N <сообщение> | /queue rm N | /queue clear",
-    "tr": "Kullanım: /queue <mesaj> | /queue list | /queue edit N <mesaj> | /queue rm N | /queue clear",
-    "zh-Hans": "用法：/queue <消息> | /queue list | /queue edit N <消息> | /queue rm N | /queue clear",
-    "zh-Hant": "用法：/queue <訊息> | /queue list | /queue edit N <訊息> | /queue rm N | /queue clear"
+  "Usage: /queue [add] <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear": {
+    "de": "Verwendung: /queue [add] <Nachricht> | /queue list | /queue edit N <Nachricht> | /queue rm N | /queue clear",
+    "es": "Uso: /queue [add] <mensaje> | /queue list | /queue edit N <mensaje> | /queue rm N | /queue clear",
+    "fr": "Utilisation : /queue [add] <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear",
+    "id": "Penggunaan: /queue [add] <pesan> | /queue list | /queue edit N <pesan> | /queue rm N | /queue clear",
+    "it": "Uso: /queue [add] <messaggio> | /queue list | /queue edit N <messaggio> | /queue rm N | /queue clear",
+    "ja": "使い方：/queue [add] <メッセージ> | /queue list | /queue edit N <メッセージ> | /queue rm N | /queue clear",
+    "ko": "사용법: /queue [add] <메시지> | /queue list | /queue edit N <메시지> | /queue rm N | /queue clear",
+    "pl": "Użycie: /queue [add] <wiadomość> | /queue list | /queue edit N <wiadomość> | /queue rm N | /queue clear",
+    "pt-BR": "Uso: /queue [add] <mensagem> | /queue list | /queue edit N <mensagem> | /queue rm N | /queue clear",
+    "ru": "Использование: /queue [add] <сообщение> | /queue list | /queue edit N <сообщение> | /queue rm N | /queue clear",
+    "tr": "Kullanım: /queue [add] <mesaj> | /queue list | /queue edit N <mesaj> | /queue rm N | /queue clear",
+    "zh-Hans": "用法：/queue [add] <消息> | /queue list | /queue edit N <消息> | /queue rm N | /queue clear",
+    "zh-Hant": "用法：/queue [add] <訊息> | /queue list | /queue edit N <訊息> | /queue rm N | /queue clear"
   },
   "Usage: /queue edit <number> <new message>": {
     "de": "Verwendung: /queue edit <Nummer> <neue Nachricht>",

@@ -32,7 +32,7 @@ const indexOf = (token: string | undefined): number | null => {
   return Number.isSafeInteger(value) ? value : null
 }
 
-export const queueUsage = () => t('Usage: /queue <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear')
+export const queueUsage = () => t('Usage: /queue [add] <message> | /queue list | /queue edit N <message> | /queue rm N | /queue clear')
 
 /** What a typed `/queue` (or `/q`) argument asks for, read as Hermes reads it. */
 export function planQueueSlash(arg: string): QueuePlan {
@@ -76,6 +76,8 @@ export interface QueueSurface {
   rows: QueuedPrompt[]
   cancel: (row: QueuedPrompt) => Promise<void>
   edit: (row: QueuedPrompt, text: string) => Promise<void>
+  /** The words `edit` sends for typed ones (the bot-mention note added), so "already says that" is judged as the dock's Edit judges it. */
+  sends?: (text: string) => string
 }
 
 /** A row's words as the dock shows them: without the bot-mention note, flattened, clipped. */
@@ -132,7 +134,10 @@ export async function applyQueuePlan(plan: Exclude<QueuePlan, { kind: 'enqueue' 
       if (readOnly) return changes()
       if (!row.canEdit) return t('Hermes can’t edit queue item {index}. Remove it and queue the new words instead.', { index: String(plan.index) })
       // The same words again change nothing; the dock's Edit sends nothing for them either.
-      if (plan.text.trim() === withoutMentionNote(row.text).trim()) return t('Queue item {index} already says that.', { index: String(plan.index) })
+      const unchanged = surface.sends
+        ? surface.sends(plan.text).trim() === row.text.trim()
+        : plan.text.trim() === withoutMentionNote(row.text).trim()
+      if (unchanged) return t('Queue item {index} already says that.', { index: String(plan.index) })
       try {
         await surface.edit(row, plan.text)
       } catch (e) {

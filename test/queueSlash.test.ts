@@ -25,3 +25,17 @@ describe('/queue words on rows that carry a bot-mention note', () => {
     expect(edit).not.toHaveBeenCalled()
   })
 })
+
+describe('/queue edit judges the same words as the dock’s Edit does', () => {
+  const roster = [{ name: 'Scout', tag: 'scout', profile: 'scout' }] as unknown as Parameters<typeof withMentionNote>[1]
+  it('sends the edit when the note it would add differs from the row’s', async () => {
+    // Queued before the roster loaded: no note. The same words now gain one, so the dock's Edit sends them.
+    const rows = queueFrom([{ admission_id: 'a', input_id: 'i', text: '@scout look', status: 'queued', sequence: 1, controls: ['steer', 'replace'] }])!
+    const edit = vi.fn(async () => {})
+    const sends = (text: string) => withMentionNote(text, roster, 'default')
+    const plan = planQueueSlash('edit 1 @scout look')
+    if (plan.kind === 'enqueue') throw new Error('not a queue word')
+    expect(await applyQueuePlan(plan, { rows, cancel: vi.fn(async () => {}), edit, sends })).toContain('Updated queue item 1')
+    expect(edit).toHaveBeenCalledOnce()
+  })
+})

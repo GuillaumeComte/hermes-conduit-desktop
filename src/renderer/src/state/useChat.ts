@@ -1660,7 +1660,8 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       if (composer?.type === 'queue') {
         const verbs = queueVerbsRef.current
         const pinned = liveId.current
-        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: (row, text) => verbs.edit(row, options.mentionNote?.(text) ?? text) }))
+        const sends = (text: string) => options.mentionNote?.(text) ?? text
+        output(await applyQueuePlan(composer.plan, { rows: queueRef.current, cancel: row => verbs.cancel(row, pinned), edit: (row, text) => verbs.edit(row, sends(text)), sends }))
         return { kind: 'done', created: null }
       }
       let sid = liveId.current
@@ -2023,14 +2024,15 @@ export function useChat(storedId: string | null, profile: string | undefined, se
     // the contract's refusals all come before the verb acts, so the resend can't act twice.
     let result: T
     try {
-      result = await gateway.rpc<T>(method, profile ? { ...params, profile } : params)
+      // On the chat's own dashboard: a switch mid-batch is refused, never sent to another Hermes.
+      result = await sendRpc<T>(method, profile ? { ...params, profile } : params)
     } catch (e) {
       if (!profile || !(e instanceof GatewayError) || (e.reason ?? e.message) !== 'invalid_params') throw e
-      result = await gateway.rpc<T>(method, params)
+      result = await sendRpc<T>(method, params)
     }
     if (liveId.current === sid) setQueue(rows => rows.filter(r => r.admissionId !== row.admissionId))
     return result
-  }, [profile])
+  }, [profile, sendRpc])
 
   /** Remove from queue: it never runs. */
   const cancelQueued = useCallback(
