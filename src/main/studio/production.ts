@@ -3110,6 +3110,16 @@ export class Production extends EventEmitter {
       }
       // what it already read of the person's decisions isn't told again
       if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
+      // the Bot Chat notes it was left aren't left again, and the ones it's owed still go
+      if (o.noted?.length) {
+        const kept = [...new Set([...(o.noted ?? []), ...(a.noted ?? [])])]
+        const others = kept.filter(k => k !== 'moved').slice(-50)
+        a.noted = kept.includes('moved') ? ['moved', ...others] : others
+      }
+      if (o.owed) {
+        const owed = Object.entries({ ...o.owed, ...a.owed }).filter(([k]) => !a.noted?.includes(k)).slice(-20)
+        a.owed = owed.length ? Object.fromEntries(owed) : undefined
+      }
       delete this.s.agents[oid]
     }
     if (!prev) this.log(`${name} joined (${b.kind}${b.version ? ' ' + b.version : ''}; ${this.deps.reach.capabilities(a).live ? 'changes reach it at once' : 'changes wait until it checks'})`)
