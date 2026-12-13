@@ -22,4 +22,8 @@ const WORDS: Record<AgentDid['kind'], (what: string) => string> = {
 }
 
 /** The last thing an agent did, as Studio saw it, and how long ago: shown while it is idle, so it never goes stale. */
-export const didLine = (d: AgentDid): string => `${WORDS[d.kind](d.what ?? '')} · ${ago(d.at)}`
+export const didLine = (d: AgentDid): string => {
+  // a kind a newer Studio saved, read by this one, says only when
+  const words = Object.hasOwn(WORDS, d.kind) ? WORDS[d.kind](d.what ?? '') : undefined
+  return words ? `${words} · ${ago(d.at)}` : ago(d.at)
+}
