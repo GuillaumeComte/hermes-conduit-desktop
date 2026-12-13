@@ -364,6 +364,14 @@ describe('the Shelf, drawn', () => {
       act(() => void video.dispatchEvent(new Event('pause')))
       expect(time).toBeCloseTo(21.5 / 24)
       expect(element.querySelector<HTMLInputElement>('.frame-bar input')!.value).toBe('21')
+      // a move to a frame while it plays (here a step) goes where it was sent, never back to the frame that showed
+      playing = true
+      act(() => void video.dispatchEvent(new Event('play')))
+      act(() => presented!(0, { mediaTime: 30 / 24 }))
+      time = 30.6 / 24
+      act(() => element.querySelector<HTMLButtonElement>('.frame-bar [aria-label="Forward one frame"]')!.click())
+      act(() => void video.dispatchEvent(new Event('pause')))
+      expect(time).toBeCloseTo(31.5 / 24)
     } finally {
       delete proto.requestVideoFrameCallback
       delete proto.cancelVideoFrameCallback

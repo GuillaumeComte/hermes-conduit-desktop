@@ -601,7 +601,7 @@ export function Thread({
                 const f = typeof m.t === 'number' && n.fps ? clipFrame(m.t, n.fps) : undefined
                 return (
                   <li key={m.n}>
-                    <button className="anchor" disabled={!onMark || m.t === undefined} title={onMark && m.t !== undefined ? t('Show this frame') : undefined} onClick={() => onMark?.(m)}>
+                    <button className="anchor" disabled={!onMark} title={!onMark ? undefined : m.t !== undefined ? t('Show this frame') : t('Review it on the shelf')} onClick={() => onMark?.(m)}>
                       <span className="mark-num">{m.n}</span>
                       {toolWord(m.mark.tool)}
                       {f !== undefined ? <span className="dim">{t('frame {f}', { f })}</span> : typeof m.t === 'number' ? <span className="dim">{`${m.t.toFixed(2)} s`}</span> : null}

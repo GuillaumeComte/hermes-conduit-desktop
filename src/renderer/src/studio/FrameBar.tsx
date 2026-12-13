@@ -15,9 +15,13 @@ type FrameVideo = HTMLVideoElement & {
 
 export { lastFrame }
 
+/** Clips paused by a move to a frame: their pause is the move's, never parked back on the frame that was showing. */
+const moving = new WeakSet<HTMLVideoElement>()
+
 /** Moves a clip to frame `f` (kept within it) and pauses it there. */
 export function goToFrame(video: HTMLVideoElement, f: number, fps: number): void {
   const last = Number.isFinite(video.duration) ? lastFrame(video.duration, fps) : Infinity
+  if (!video.paused) moving.add(video)
   video.pause()
   video.currentTime = frameTime(Math.min(Math.max(0, f), last), fps)
 }
@@ -60,7 +64,9 @@ export function FrameBar({ video, fps, src, marks }: { video: RefObject<HTMLVide
     }
     const now = () => read()
     // paused while playing: parked on the frame on screen, so the number, the picture and a note all say the same frame
+    // a move to a frame (a tick, a mark, a step, the box) while it played goes where it was sent
     const paused = () => {
+      if (moving.delete(v)) shown = null
       if (shown === null) return read()
       const f = clipFrame(shown, fps, v.duration)
       shown = null

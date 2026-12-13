@@ -303,7 +303,10 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
   const addMark = (m: FrameMark) => {
     if (marks.length >= MAX_MARKS) return
     const t0 = video && at !== null ? at : undefined
-    setMarks(ms => [...ms, { n: ++markSeq.current, mark: m, ...(t0 !== undefined ? { t: t0 } : {}) }])
+    // numbers stay within 1–99 as the production keeps them: past 99, the lowest one free (at most 20 are taken)
+    const n = markSeq.current < 99 ? markSeq.current + 1 : [...Array(99).keys()].map(i => i + 1).find(i => !marks.some(x => x.n === i))!
+    markSeq.current = n
+    setMarks(ms => [...ms, { n, mark: m, ...(t0 !== undefined ? { t: t0 } : {}) }])
   }
   const clearMarks = () => (setMarks([]), (markSeq.current = 0))
   // numbering goes on from the highest mark left, so removing the newest gives its number to the next one drawn
@@ -354,7 +357,7 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
                   // each moment's marks drawn together and numbered, sent with the first mark of that moment
                   marks: marks.map((d, i) => {
                     // by frame where the clip's rate is known now, as the production groups them, even for marks drawn before it was
-                    const moment = (x: Drawn) => String((x.t !== undefined ? frameAt(x.t) : undefined) ?? x.t ?? 'still')
+                    const moment = (x: Drawn) => (x.t === undefined ? 'still' : e.fps ? String(frameAt(x.t)) : x.t.toFixed(3))
                     const same = marks.filter(x => moment(x) === moment(d))
                     const first = marks.findIndex(x => moment(x) === moment(d)) === i
                     return { n: d.n, mark: d.mark, t: d.t, ...(first ? { overlay: marksPng(same.map(x => ({ m: x.mark, n: x.n }))) } : {}) }
