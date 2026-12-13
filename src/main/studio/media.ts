@@ -136,9 +136,9 @@ export function encoder(tools: Tools, out: string, size: { w: number; h: number 
 /** Preview renders are at most this wide; the Cut may differ from export in size, never in timing. */
 export const PREVIEW_W = 960
 
-/** The size a preview render of a `size` frame is encoded at. */
-export function previewSize(size: { w: number; h: number }): { w: number; h: number } {
-  const w = Math.min(PREVIEW_W, size.w) & ~1
+/** The size a preview render of a `size` frame is encoded at; `full` keeps the frame's own size (an export). */
+export function previewSize(size: { w: number; h: number }, full = false): { w: number; h: number } {
+  const w = Math.min(full ? size.w : PREVIEW_W, size.w) & ~1
   return { w, h: Math.round((size.h * w) / size.w) & ~1 }
 }
 
@@ -151,8 +151,8 @@ const fit = (w: number, h: number) => `scale=${w}:${h}:force_original_aspect_rat
  * long in a 30 fps Cut), so a second on the Stage is a second on the Cut; at
  * the clip's own rate every frame is kept as it is.
  */
-export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number): Promise<number> {
-  const p = previewSize(size)
+export async function conform(tools: Tools, src: string, out: string, size: { w: number; h: number }, fps: number, full = false): Promise<number> {
+  const p = previewSize(size, full)
   const tmp = out + '.part.mp4'
   try {
     await ff(tools, ['-i', src, '-map', '0:v:0', '-vf', `${fit(p.w, p.h)},fps=${rateArg(fps)}`, ...encodeArgs(fps), '-an', '-movflags', '+faststart', tmp])
