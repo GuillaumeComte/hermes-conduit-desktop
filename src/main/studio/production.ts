@@ -3119,7 +3119,10 @@ export class Production extends EventEmitter {
   noteLeft(agentId: string, key: string): void {
     const a = this.s.agents[agentId]
     if (!a || a.noted?.includes(key)) return
-    a.noted = [...(a.noted ?? []), key].slice(-50)
+    // the last 50 notes, and the moved note always: Studio checks that one on every reach
+    const kept = [...(a.noted ?? []), key]
+    const others = kept.filter((k) => k !== 'moved').slice(-50)
+    a.noted = kept.includes('moved') ? ['moved', ...others] : others
     this.push()
   }
 

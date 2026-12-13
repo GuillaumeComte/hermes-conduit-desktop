@@ -2212,6 +2212,18 @@ describe('Hermes bots through their plugin', () => {
     expect(String((await hp.call('join', { production: 'Opening night' }, { session: 'film-3', chat: 'Opening · Studio #3' })).data?.brief)).toContain('"Opening · Studio"')
   })
 
+  it('remembers the last 50 Bot Chat notes for a bot, and the moved note always', async () => {
+    await hp.call('join')
+    const id = Object.values(p.view('', null).agents)[0].id
+    p.noteLeft(id, 'moved')
+    for (let i = 0; i < 60; i++) p.noteLeft(id, `cut:${i}`)
+    const noted = p.agentById(id)?.noted ?? []
+    expect(noted[0]).toBe('moved')
+    expect(noted).toHaveLength(51)
+    expect(noted.at(-1)).toBe('cut:59')
+    expect(noted).not.toContain('cut:9')
+  })
+
   it('publishes a file the plugin carries, fetches one back, and refuses code scenes', async () => {
     const published = await hp.call('publish', { title: 'Shot 4', slot: 'Shot 4', note: 'the bridge' }, { blob: Buffer.from('clip one') })
     expect(published).toMatchObject({ ok: true, data: { slot: 'Shot 4', version: 1 } })
