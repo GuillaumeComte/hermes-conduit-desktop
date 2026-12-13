@@ -31,7 +31,7 @@ function production(a: Agent): ChatProduction & { logs: string[] } {
     title: 'Lantern Night',
     logs,
     agentById: id => agents[id],
-    pinChat: (id, chat, home) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}) }),
+    pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name ? { chatName: name } : {}) }),
     log: line => logs.push(line)
   }
 }
@@ -76,7 +76,7 @@ describe('a bot’s chat for a film', () => {
     expect(seed[0].content).toContain('never counts toward your workstream limit')
     expect(seed[0].content).toContain('Eric talks to you here')
     expect(calls.find(c => c.method === 'session.history')!.params.session_id).toBe('bot-chat')
-    expect(a).toMatchObject({ chat: 'film-9', home: 'bot-chat', sessionId: 'film-9' })
+    expect(a).toMatchObject({ chat: 'film-9', home: 'bot-chat', sessionId: 'film-9', chatName: 'Lantern Night · Studio' })
     expect(calls.find(c => c.method === 'prompt.submit')!.params).toMatchObject({ session_id: 'live-9', display_kind: 'hidden', text: 'Conduit Studio: 2 changes' })
     expect(p.logs).toEqual(['Nahida has a chat for this film now'])
     // from then on Studio's pokes go through the relay, to the chat the bot is pinned to
@@ -85,12 +85,13 @@ describe('a bot’s chat for a film', () => {
     expect(calls.filter(c => c.method === 'session.create')).toHaveLength(1)
   })
 
-  it('makes the chat with no title when another chat already has it, and only for a Hermes bot', async () => {
+  it('puts the bot’s name on the title another chat already has, untitled only past that, and only for a Hermes bot', async () => {
     const { link, calls } = hermes({ titleTaken: true })
     const chats = new FilmChats({ link: () => link })
     const a = nahida()
     expect((await chats.ensure(production(a), a)).chat).toBe('film-9')
-    expect(calls.filter(c => c.method === 'session.create').map(c => c.params.title)).toEqual(['Lantern Night · Studio', undefined])
+    expect(calls.filter(c => c.method === 'session.create').map(c => c.params.title)).toEqual(['Lantern Night · Studio', 'Lantern Night · Studio · Nahida', undefined])
+    expect(a.chatName).toBeUndefined()
     // made with no turn: the person starts it from the Room
     expect(calls.some(c => c.method === 'prompt.submit')).toBe(false)
     const claude: Agent = { id: 'cc-1', name: 'Claude', kind: 'claude-code', joined: 1, lastCall: 1 }

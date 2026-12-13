@@ -622,7 +622,7 @@ export class StudioServer {
     // a bot calling from another chat than before: its pokes go to that chat from now on, unless it has a chat for
     // this film (it stays there; join moves it to that chat's compacted continuation)
     const was = id ? p.agentById(id) : undefined
-    if (force || !id || !p.touch(id) || (info.kind === 'hermes' && info.sessionId && was?.sessionId !== info.sessionId && (!was?.chat || info.chatTitle?.startsWith(filmChatTitle(p.title))))) {
+    if (force || !id || !p.touch(id) || (info.kind === 'hermes' && info.sessionId && was?.sessionId !== info.sessionId && (!was?.chat || (!!was.chatName && !!info.chatTitle?.startsWith(was.chatName))))) {
       const kind: AgentKind = info.kind ?? (info.socket || info.sessionId ? 'claude-code' : 'mcp')
       id = p.join({ ...info, kind, name: info.name || (kind === 'claude-code' ? 'Claude' : 'Agent') }).id
       this.joined.set(k, id)
@@ -699,7 +699,8 @@ export class StudioServer {
       case 'studio_reply': {
         const id = str('id')?.trim() || undefined
         // a bot with a chat for this film says what's about the whole film there, in its own words
-        if (!id && p.agentById(agent)?.chat) throw new Error(`id is the note you answer. Say anything about the whole film in your chat for this film ("${filmChatTitle(p.title)}"): the person reads it in Studio's Room.`)
+        const pinned = !id ? p.agentById(agent) : undefined
+        if (pinned?.chat) throw new Error(`id is the note you answer. Say anything about the whole film in your chat for this film ("${pinned.chatName ?? filmChatTitle(p.title)}"): the person reads it in Studio's Room.`)
         const n = p.say(agent, id, str('text') ?? '')
         if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
         return { ok: true, note: n.id }

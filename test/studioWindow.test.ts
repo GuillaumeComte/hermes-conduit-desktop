@@ -157,6 +157,16 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
+  it('lets the side panel take 300 px up to 60% of the window, at most 960 px', async () => {
+    const { sideWidth } = (await import(/* @vite-ignore */ SIDE)) as { sideWidth: (w: number, win: number) => number }
+    expect(sideWidth(200, 1440)).toBe(300)
+    expect(sideWidth(500, 1440)).toBe(500)
+    expect(sideWidth(1200, 1440)).toBe(864)
+    expect(sideWidth(1500, 2560)).toBe(960)
+    // a window too narrow for 60% to reach 300 still leaves the panel 300
+    expect(sideWidth(400, 400)).toBe(300)
+  })
+
   it('asks to answer the agent, not to open it again, under a suggestion still being decided', () => {
     // a suggestion is a thread under Your changes, with the notes pinned to a place
     localStorage.setItem('conduit.studio.sideTab', 'changes')

@@ -588,6 +588,8 @@ export interface Agent {
   chat?: string
   /** The chat it worked on the film from before it had one (its Bot Chat, say), where the handoff came from. */
   home?: string
+  /** The title Studio gave that chat: Hermes keeps it when it compacts the chat into a new one, so a call from a chat of that title is the same chat. */
+  chatName?: string
 }
 
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */

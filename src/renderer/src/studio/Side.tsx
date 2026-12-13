@@ -677,6 +677,9 @@ export function Thread({
 
 /** The edge of the side panel: dragged, the panel takes that width (a full chat needs more room); a double click puts it back. */
 function SideGrip({ onWidth }: { onWidth: (w: number | null) => void }) {
+  // a drag under way ends with the panel too (the production closed, the panel hidden): no cursor or lock left behind
+  const ending = useRef<(() => void) | null>(null)
+  useEffect(() => () => ending.current?.(), [])
   const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return
     e.preventDefault()
@@ -685,11 +688,13 @@ function SideGrip({ onWidth }: { onWidth: (w: number | null) => void }) {
     document.body.classList.add('sizing-side')
     const move = (m: PointerEvent) => onWidth(sideWidth(window.innerWidth - m.clientX, window.innerWidth))
     const up = () => {
+      ending.current = null
       document.body.classList.remove('sizing-side')
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', up)
     }
+    ending.current = up
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
