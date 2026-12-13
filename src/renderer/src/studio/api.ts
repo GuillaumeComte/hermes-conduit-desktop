@@ -35,6 +35,7 @@ export type Act =
   | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
   | { op: 'inbox' }
   | { op: 'drop-need'; id: string }
+  | { op: 'need-edit'; id: string; prompt: string }
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }

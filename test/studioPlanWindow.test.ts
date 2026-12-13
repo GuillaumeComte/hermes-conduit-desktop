@@ -121,3 +121,73 @@ describe('the Plan tab', () => {
     expect(el.querySelector('.pg-head h1')?.textContent).toBe('Song timing')
   })
 })
+
+describe('the shot list', () => {
+  const board = [
+    { id: 'platform', title: 'Platform, dusk', what: 'She reaches the stairs as the doors start to close.', camera: 'Low, tracking left', seconds: 1.6 },
+    { id: 'carriage', title: 'Inside the carriage', what: 'Empty seats, the city sliding past.', camera: 'Wide, slow push in', seconds: 2.4 }
+  ]
+  const needs = [
+    { id: 'W-1', slot: 'Carriage still', prompt: 'Empty train carriage at dusk', kind: 'image', by: 'hermes-nahida', created: 1, beat: 'carriage', tool: 'Midjourney', earlier: [{ prompt: 'An empty train', by: 'hermes-nahida', at: 5 }] },
+    { id: 'W-2', slot: 'Station sound', prompt: 'Station announcement, muffled', kind: 'audio', by: 'hermes-nahida', created: 2 }
+  ]
+
+  it('lists each shot with its camera, length, prompts and where it stands', () => {
+    draw(view({ board, needs } as unknown as Partial<StudioView>))
+    act(() => button('Shot list2').click())
+    const rows = [...el.querySelectorAll('.sl-table tbody tr')].map(r => [...r.querySelectorAll('td')].map(td => td.textContent))
+    expect(rows[0]).toEqual(['1', '', 'Platform, duskShe reaches the stairs as the doors start to close.', 'Low, tracking left', '1.6 s', '', 'Planned'])
+    expect(rows[1].slice(3)).toEqual(['Wide, slow push in', '2.4 s', 'Still', 'Waiting on you'])
+    // the queue counts what waits on the person
+    expect(el.querySelector('.pl-count.due')?.textContent).toBe('2')
+  })
+
+  it('opens a shot with its prompt to copy, rewrite or drop a file on, and sends a rewrite with its earlier ones kept', async () => {
+    draw(view({ board, needs } as unknown as Partial<StudioView>))
+    act(() => button('Shot list2').click())
+    act(() => (el.querySelectorAll('.sl-table tbody tr')[1] as HTMLElement).click())
+    expect(el.querySelector('.shot-detail h2')?.textContent).toBe('Inside the carriage')
+    expect(el.querySelector('.sd-facts')?.textContent).toContain('Wide, slow push in')
+    expect(el.querySelector('.need .need-prompt')?.textContent).toBe('Empty train carriage at dusk')
+    act(() => button('Earlier prompts (1)').click())
+    expect(el.querySelector('.need-old')?.textContent).toContain('An empty train')
+    act(() => button('Edit').click())
+    const box = el.querySelector('textarea.need-edit') as HTMLTextAreaElement
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(box, 'Empty carriage, 35mm grain')
+      box.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    act(() => button('Save the prompt').click())
+    await flush()
+    expect(acts.at(-1)).toEqual({ op: 'need-edit', id: 'W-1', prompt: 'Empty carriage, 35mm grain' })
+    expect(el.querySelector('textarea.need-edit')).toBeNull()
+    // a note on the shot goes to the agent as a change on that beat
+    act(() => button('Previous shot').click())
+    expect(el.querySelector('.shot-detail h2')?.textContent).toBe('Platform, dusk')
+    act(() => button('Ask Nahida for prompts').click())
+    await flush()
+    expect(acts.at(-1)).toMatchObject({ op: 'change', where: 'board', beat: 'platform', now: true, to: 'hermes-nahida' })
+  })
+
+  it('gathers the prompts waiting on the person by shot, those tied to none last', () => {
+    draw(view({ board, needs } as unknown as Partial<StudioView>))
+    act(() => button('For you to generate2').click())
+    expect([...el.querySelectorAll('.fy-cap b')].map(b => b.textContent)).toEqual(['Shot 2 · Inside the carriage', 'Not tied to a shot'])
+    act(() => button('Open the shot').click())
+    expect(el.querySelector('.shot-detail h2')?.textContent).toBe('Inside the carriage')
+  })
+
+  it('without beats, lists the film’s own shots, one row each', () => {
+    const items = [
+      { id: 'a', hash: 'h1', in: 0, out: 48, version: 1 },
+      { id: 'b', hash: 'h2', in: 0, out: 24, version: 2 }
+    ]
+    draw(view({ cuts: { working: { items, fps: 24, starts: [0, 48], frames: 72 } }, scenes: { a: { approved: 'h1', hash: 'h1', renders: [], version: 1 }, b: { hash: 'h2', renders: [], version: 2 } } } as unknown as Partial<StudioView>))
+    act(() => button('Shot list2').click())
+    const rows = [...el.querySelectorAll('.sl-table tbody tr')].map(r => [...r.querySelectorAll('td')].map(td => td.textContent))
+    expect(rows.map(r => [r[0], r[2], r[4], r[6]])).toEqual([
+      ['1', 'Shot 1', '2 s', 'Approved'],
+      ['2', 'Shot 2', '1 s', 'Made']
+    ])
+  })
+})

@@ -2,7 +2,8 @@
  * The Plan: the film written down, beside its shot list. Pages (Start here, Script, Characters and look, Decisions,
  * and any the person or an agent adds) are Markdown files in the production's Plan folder; Start here is what every
  * agent that joins reads first, with where the film stands kept on top by Studio. Each page reads as a page, edits as
- * Markdown, and keeps its earlier versions, any of which can come back. The shot list is the Board, beat by beat.
+ * Markdown, and keeps its earlier versions, any of which can come back. Beside them, the shot list (the Board, shot by
+ * shot, Shots.tsx) and the prompts waiting on the person.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
@@ -11,7 +12,7 @@ import type { PlanPage, StudioView } from '@shared/studio'
 import { PAGE_STARTERS, START_HERE } from '@shared/studio'
 import { formatDate, t } from '@shared/i18n'
 import { host } from './api'
-import { Board } from './Board'
+import { ForYou, ShotDetail, ShotList } from './Shots'
 
 /** What each starter page is for, shown while it isn't written yet (page names stay as their files are named). */
 const starterWords = (name: string): string | undefined =>
@@ -40,15 +41,17 @@ const md: Components = {
 export const whoWord = (by?: string) => (!by ? '' : by === 'you' ? t('You') : by === 'edited in the folder' ? t('Edited in the folder') : by)
 const when = (at: number) => formatDate(at, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-type Place = { page: string } | 'shots'
+type Place = { page: string } | 'shots' | { shot: string } | 'generate'
 
 export function Plan({ v, to, onScene }: { v: StudioView; to?: string; onScene: (scene: string) => void }) {
   const has = (name: string) => v.pages.some(p => p.name.toLowerCase() === name.toLowerCase())
   const [place, setPlace] = useState<Place>(() => (has(START_HERE) || !v.board.length ? { page: START_HERE } : 'shots'))
   const [naming, setNaming] = useState<string | null>(null)
   const others = v.pages.filter(p => !PAGE_STARTERS.some(s => s.toLowerCase() === p.name.toLowerCase()))
-  const onPage = (name: string) => typeof place === 'object' && place.page.toLowerCase() === name.toLowerCase()
+  const onPage = (name: string) => typeof place === 'object' && 'page' in place && place.page.toLowerCase() === name.toLowerCase()
   const shots = v.board.length || v.cuts.working?.items.length || 0
+  const waiting = v.needs.filter(n => !n.filled && !n.dropped).length
+  const inShots = place === 'shots' || (typeof place === 'object' && 'shot' in place)
   const newProblem = naming !== null ? pageNameProblem(naming.trim()) : null
   const startNew = () => {
     const name = (naming ?? '').trim()
@@ -95,16 +98,28 @@ export function Plan({ v, to, onScene }: { v: StudioView; to?: string; onScene: 
           </div>
         )}
         <span className="pl-cap">{t('Shots')}</span>
-        <button className={'pl-item' + (place === 'shots' ? ' on' : '')} aria-current={place === 'shots' ? 'page' : undefined} onClick={() => setPlace('shots')}>
+        <button className={'pl-item' + (inShots ? ' on' : '')} aria-current={inShots ? 'page' : undefined} onClick={() => setPlace('shots')}>
           <span className="grow">{t('Shot list')}</span>
           <span className="pl-count">{shots}</span>
+        </button>
+        <button className={'pl-item' + (place === 'generate' ? ' on' : '')} aria-current={place === 'generate' ? 'page' : undefined} onClick={() => setPlace('generate')}>
+          <span className="grow">{t('For you to generate')}</span>
+          {waiting ? <span className="pl-count due">{waiting}</span> : null}
         </button>
         <span className="grow" />
         <button className="pl-item folder" title={v.folder} onClick={() => void host().act(v.id, { op: 'page-folder' })}>
           {t('Open the Plan folder')}
         </button>
       </nav>
-      {place === 'shots' ? <Board v={v} to={to} onScene={onScene} /> : <PageView key={place.page.toLowerCase()} v={v} name={place.page} to={to} />}
+      {place === 'shots' ? (
+        <ShotList v={v} onOpen={shot => setPlace({ shot })} />
+      ) : place === 'generate' ? (
+        <ForYou v={v} onShot={shot => setPlace({ shot })} />
+      ) : 'shot' in place ? (
+        <ShotDetail key={place.shot} v={v} shot={place.shot} to={to} onBack={() => setPlace('shots')} onShot={shot => setPlace({ shot })} onScene={onScene} />
+      ) : (
+        <PageView key={place.page.toLowerCase()} v={v} name={place.page} to={to} />
+      )}
       </div>
     </section>
   )

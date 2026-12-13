@@ -454,6 +454,7 @@ type Act =
   | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
   | { op: 'inbox' }
   | { op: 'drop-need'; id: string }
+  | { op: 'need-edit'; id: string; prompt: string }
   | { op: 'music' }
   | { op: 'no-music' }
   | { op: 'transcript'; source: string }
@@ -656,6 +657,9 @@ async function act(id: string, a: Act): Promise<unknown> {
       return shell.openPath(p.inbox())
     case 'drop-need':
       return p.dropNeed(String(a.id))
+    case 'need-edit':
+      // the person rewrites what an agent asked them to make, before making it
+      return p.editNeed(String(a.id), String(a.prompt ?? ''))
     case 'music': {
       if (!studioWindow) return null
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })

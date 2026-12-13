@@ -192,6 +192,10 @@ export interface Beat {
   refs?: string[]
   /** The plan's scene for this beat, once one is made. */
   scene?: string
+  /** How it is shot, in a few words: framing, lens, move (e.g. "close, slow push in"). */
+  camera?: string
+  /** How long it should run, in seconds, as planned. */
+  seconds?: number
   by?: string
 }
 
@@ -556,6 +560,10 @@ export interface ShelfItem {
   decided?: number
   /** the person added it themselves (made elsewhere, dropped in, pasted or put in the Inbox folder). */
   mine?: boolean
+  /** the prompt it was made from, as its maker gave it (for a file the person gave for a need, the need's prompt). */
+  prompt?: string
+  /** the generator that prompt was for, e.g. Midjourney or Kling. */
+  tool?: string
   /** a clip's own frame rate, once FFprobe has read it (the view's, never stored): its frames count in it, from 0. */
   fps?: number
 }
@@ -584,6 +592,14 @@ export interface Need {
   note?: string
   /** the agent that asked. */
   by: string
+  /** the shot it is for (a Board beat's id), so the shot list shows its prompts. */
+  beat?: string
+  /** the generator the prompt is written for, e.g. Midjourney or Kling. */
+  tool?: string
+  /** 'you' once the person changed the prompt themselves (else the asking agent wrote it). */
+  promptBy?: string
+  /** earlier prompts, newest first: the agent asked again with another, or the person changed it. by: an agent's id or 'you'. */
+  earlier?: { prompt: string; by: string; at: number }[]
   /** other agents that asked for the same slot while it was open; they hear when it's given too. */
   also?: string[]
   created: number

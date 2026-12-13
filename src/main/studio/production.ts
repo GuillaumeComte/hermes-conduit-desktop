@@ -3308,7 +3308,9 @@ export class Production extends EventEmitter {
   }
 
   /** Puts a file on the shelf; the same bytes again in a slot are no new version. */
-  publish(by: string, file: string, o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean; mine?: boolean }): ShelfItem & { unchanged?: boolean } {
+  publish(by: string, file: string, o: { title: string; slot?: string; note?: string; agent?: string; saidApproved?: boolean; mine?: boolean; prompt?: string; tool?: string }): ShelfItem & { unchanged?: boolean } {
+    if ((o.prompt?.length ?? 0) > MAX_PROMPT) throw new Error(`prompt is at most ${MAX_PROMPT} characters`)
+    if ((o.tool?.length ?? 0) > MAX_TOOL) throw new Error(`tool is at most ${MAX_TOOL} characters`)
     // the Activity sheet is the person's: their own files read as theirs, not as the name agents know them by
     const who = o.mine ? 'You' : by
     const buf = readFileSync(file)
@@ -3343,7 +3345,9 @@ export class Production extends EventEmitter {
       bytes: buf.length,
       ...(o.agent ? { agent: o.agent } : {}),
       ...(o.saidApproved ? { saidApproved: true } : {}),
-      ...(o.mine ? { mine: true } : {})
+      ...(o.mine ? { mine: true } : {}),
+      ...(o.prompt?.trim() ? { prompt: o.prompt.trim() } : {}),
+      ...(o.tool?.trim() ? { tool: o.tool.trim() } : {})
     }
     this.s.shelf.unshift(e)
     this.log(`${who} ${o.mine ? 'added' : 'published'} ${o.title} v${e.version}`)
@@ -3379,7 +3383,7 @@ export class Production extends EventEmitter {
     if (need && !NEED_FILE[need.kind].includes(extname(file).slice(1).toLowerCase())) throw new Error(`This needs ${need.kind === 'video' ? 'a clip' : need.kind === 'audio' ? 'a sound' : 'a still'} (${NEED_FILE[need.kind].join(', ')}).`)
     const title = basename(file, extname(file)).replace(/[_-]+/g, ' ').trim() || basename(file)
     const slot = need?.slot ?? o.slot ?? title
-    const e = this.publish(this.person, file, { title: need ? slot : title, slot, mine: true })
+    const e = this.publish(this.person, file, { title: need ? slot : title, slot, mine: true, ...(need ? { prompt: need.prompt, tool: need.tool } : {}) })
     const own = this.s.shelf.find(x => x.id === e.id)!
     own.mine = true
     this.approveAsset(own.id)
@@ -3387,8 +3391,10 @@ export class Production extends EventEmitter {
       Object.assign(need, { filled: own.id, decided: this.now() })
       this.log(`You gave ${slot}, which ${this.s.agents[need.by]?.name ?? 'an agent'} needed`)
       // every agent that asked hears now, on a thread of its own about that version
+      // made from the prompt as the person changed it: the agent hears which, so it doesn't expect its own
+      const text = need.promptBy === 'you' ? `Here is ${slot}, the one you needed, made from the prompt as ${this.person} changed it: “${need.prompt}”. Use it.` : `Here is ${slot}, the one you needed. Use it.`
       for (const to of [need.by, ...(need.also ?? [])])
-        await this.addChange({ where: 'shelf', asset: own.id, kind: 'change', text: `Here is ${slot}, the one you needed. Use it.`, now: true, to }).catch(err => this.log(`couldn't tell ${this.s.agents[to]?.name ?? 'an agent'} about ${slot}: ${(err as Error).message}`))
+        await this.addChange({ where: 'shelf', asset: own.id, kind: 'change', text, now: true, to }).catch(err => this.log(`couldn't tell ${this.s.agents[to]?.name ?? 'an agent'} about ${slot}: ${(err as Error).message}`))
     }
     this.push()
     return own
@@ -3476,12 +3482,14 @@ export class Production extends EventEmitter {
   }
 
   /** An agent asks for an asset the person makes elsewhere; asking again for the same slot updates the open ask. */
-  need(agentId: string, a: { slot?: unknown; prompt?: unknown; kind?: unknown; shape?: unknown; seconds?: unknown; note?: unknown }): Need {
+  need(agentId: string, a: { slot?: unknown; prompt?: unknown; kind?: unknown; shape?: unknown; seconds?: unknown; note?: unknown; beat?: unknown; tool?: unknown }): Need {
     const ag = this.s.agents[agentId]
     if (!ag) throw new Error('join the production first')
     const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
     const slot = str(a.slot, 120)
-    const prompt = str(a.prompt, 4000)
+    const prompt = str(a.prompt, MAX_PROMPT)
+    const beat = str(a.beat, 64)
+    if (beat && !this.board().some(b => b.id === beat)) throw new Error(`no shot called ${beat} on the Board: lay it out with studio_board first, or leave beat out`)
     if (!slot) throw new Error('slot is what it is for, e.g. "Lantern sky"; the file the person gives becomes that slot\'s version')
     if (!prompt) throw new Error('prompt is what to make, as you would prompt a generator, for the person to copy')
     const open = this.needs().find(n => n.slot === slot && !n.filled && !n.dropped)
@@ -3489,12 +3497,38 @@ export class Production extends EventEmitter {
     const kind = a.kind === 'video' || a.kind === 'audio' || a.kind === 'image' ? a.kind : a.kind === undefined ? (open?.kind ?? 'image') : null
     if (!kind) throw new Error('kind is image, video or audio')
     const seconds = typeof a.seconds === 'number' && Number.isFinite(a.seconds) && a.seconds > 0 ? +a.seconds.toFixed(2) : undefined
-    const fields = { prompt, kind, ...(str(a.shape, 40) ? { shape: str(a.shape, 40) } : {}), ...(seconds ? { seconds } : {}), ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}) } as const
-    const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
+    const fields = {
+      prompt,
+      kind,
+      ...(str(a.shape, 40) ? { shape: str(a.shape, 40) } : {}),
+      ...(seconds ? { seconds } : {}),
+      ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}),
+      ...(str(a.tool, MAX_TOOL) ? { tool: str(a.tool, MAX_TOOL) } : {}),
+      // asking again without a shot keeps the one it was for
+      ...(beat ? { beat } : open?.beat ? { beat: open.beat } : {})
+    } as const
+    // another prompt for the same ask keeps the one it replaces, for the person to look back on
+    if (open && open.prompt !== prompt) open.earlier = [{ prompt: open.prompt, by: open.promptBy ?? open.by, at: this.now() }, ...(open.earlier ?? [])].slice(0, MAX_EARLIER)
+    const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined, tool: undefined, beat: undefined, promptBy: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
     // another agent asking for the same slot shares the ask, and hears its answer too
     if (open && open.by !== agentId && !open.also?.includes(agentId)) open.also = [...(open.also ?? []), agentId]
     if (!open) this.needs().unshift(n)
     this.log(`${ag.name} needs ${slot}`)
+    this.push()
+    return n
+  }
+
+  /** The person rewrites the prompt of an open ask before making it; the one it replaces is kept. */
+  editNeed(id: string, prompt: string): Need {
+    const n = this.needs().find(x => x.id === id && !x.filled && !x.dropped)
+    if (!n) throw new Error('That is no longer needed.')
+    const next = prompt.trim()
+    if (!next) throw new Error('Write the prompt, or press Cancel.')
+    if (next.length > MAX_PROMPT) throw new Error(`A prompt is at most ${MAX_PROMPT} characters.`)
+    if (next === n.prompt) return n
+    n.earlier = [{ prompt: n.prompt, by: n.promptBy ?? n.by, at: this.now() }, ...(n.earlier ?? [])].slice(0, MAX_EARLIER)
+    Object.assign(n, { prompt: next, promptBy: 'you' })
+    this.log(`You changed the prompt for ${n.slot}`)
     this.push()
     return n
   }
@@ -4010,10 +4044,19 @@ function safeList(dir: string): string[] {
 }
 
 const MAX_BEATS = 200
+/** A generator prompt, an agent's or the person's. */
+const MAX_PROMPT = 4000
+/** A generator's name. */
+const MAX_TOOL = 60
+/** Earlier prompts kept with an ask. */
+const MAX_EARLIER = 10
 const BEAT_REFS = 12
 const BEAT_ID_CHARS = 64
 const BEAT_TITLE_CHARS = 120
 const BEAT_WHAT_CHARS = 2000
+const BEAT_CAMERA_CHARS = 120
+/** Longest a planned shot may run: an hour. */
+const BEAT_SECONDS = 3600
 
 /**
  * Beats as an agent or the file gives them: ids unique, text bounded, refs as slot names. An agent's
@@ -4021,7 +4064,7 @@ const BEAT_WHAT_CHARS = 2000
  * is still good, so one bad beat written by hand doesn't empty the Board.
  */
 export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; problem?: string } {
-  if (!Array.isArray(raw)) return { beats: [], problem: 'beats is a list of { id, title, what?, refs?, scene? }' }
+  if (!Array.isArray(raw)) return { beats: [], problem: 'beats is a list of { id, title, what?, camera?, seconds?, refs?, scene? }' }
   if (raw.length > MAX_BEATS && by !== null) return { beats: [], problem: `at most ${MAX_BEATS} beats` }
   const seen = new Set<string>()
   const beats: Beat[] = []
@@ -4032,6 +4075,8 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
     const title = typeof x?.title === 'string' ? x.title.trim() : ''
     const scene = typeof x?.scene === 'string' ? x.scene.trim() : ''
     const what = typeof x?.what === 'string' ? x.what.trim() : ''
+    const camera = typeof x?.camera === 'string' ? x.camera.trim() : ''
+    const secs = x?.seconds
     const named = Array.isArray(x?.refs) ? x.refs.filter((r): r is string => typeof r === 'string' && !!r.trim()).map(r => r.trim()) : []
     // too long is refused, never cut short behind the agent's back
     const problem =
@@ -4040,6 +4085,8 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
       : title.length > BEAT_TITLE_CHARS ? `${id}: a beat's title at most ${BEAT_TITLE_CHARS} characters`
       : scene.length > BEAT_ID_CHARS ? `${id}: a beat's scene at most ${BEAT_ID_CHARS} characters`
       : what.length > BEAT_WHAT_CHARS ? `${id}: a beat's what at most ${BEAT_WHAT_CHARS} characters`
+      : camera.length > BEAT_CAMERA_CHARS ? `${id}: a beat's camera at most ${BEAT_CAMERA_CHARS} characters`
+      : secs !== undefined && secs !== null && !(typeof secs === 'number' && Number.isFinite(secs) && secs > 0 && secs <= BEAT_SECONDS) ? `${id}: a beat's seconds is how long it runs, more than 0 and at most ${BEAT_SECONDS}`
       : named.length > BEAT_REFS || named.some(r => r.length > BEAT_TITLE_CHARS) ? `${id}: a beat follows at most ${BEAT_REFS} shelf slots, each named in at most ${BEAT_TITLE_CHARS} characters`
       : seen.has(id) ? `two beats are called ${id}`
       : ''
@@ -4055,6 +4102,8 @@ export function cleanBeats(raw: unknown, by: string | null): { beats: Beat[]; pr
       id,
       title,
       ...(what ? { what } : {}),
+      ...(camera ? { camera } : {}),
+      ...(typeof secs === 'number' ? { seconds: +secs.toFixed(2) } : {}),
       ...(refs?.length ? { refs } : {}),
       ...(scene ? { scene } : {}),
       ...(by ? { by } : prev ? { by: prev } : {})
