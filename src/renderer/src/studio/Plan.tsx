@@ -53,7 +53,7 @@ export function Plan({ v, to, focus, onFocused, onScene }: { v: StudioView; to?:
     if (!focus) return
     setPlace(v.board.some(b => b.id === focus.beat) ? { shot: focus.beat } : 'shots')
     onFocused?.()
-  }, [focus?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focus]) // eslint-disable-line react-hooks/exhaustive-deps
   const others = v.pages.filter(p => !PAGE_STARTERS.some(s => s.toLowerCase() === p.name.toLowerCase()))
   const onPage = (name: string) => typeof place === 'object' && 'page' in place && place.page.toLowerCase() === name.toLowerCase()
   // as many as the shot list has rows (a film's shots before the first beat are a row of their own)

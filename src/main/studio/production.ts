@@ -3322,10 +3322,15 @@ export class Production extends EventEmitter {
     const dup = same.find(x => x.sha === sha)
     if (dup) {
       // the same file again, now said approved in the agent's chat: marked so, for the person to confirm
-      if (o.saidApproved && !dup.approved && !dup.declined && !dup.saidApproved) {
-        dup.saidApproved = true
-        this.push()
+      let changed = false
+      if (o.saidApproved && !dup.approved && !dup.declined && !dup.saidApproved) changed = dup.saidApproved = true
+      // and a prompt it didn't have, given now (a retry that names what it was made from), is kept on it
+      if (o.prompt?.trim() && !dup.prompt) {
+        dup.prompt = o.prompt.trim()
+        if (o.tool?.trim() && !dup.tool) dup.tool = o.tool.trim()
+        changed = true
       }
+      if (changed) this.push()
       this.log(`${who} ${o.mine ? 'added' : 'published'} ${o.title} again: same file as v${dup.version}`)
       return { ...dup, unchanged: true }
     }
@@ -3779,7 +3784,7 @@ export class Production extends EventEmitter {
     const answered = this.needs().filter(n => (n.by === agentId || n.also?.includes(agentId)) && (n.decided ?? 0) > (a?.decisionsRead ?? 0))
     if (a) a.decisionsRead = this.now()
     return {
-      ...(answered.length ? { needs_answered: answered.map(n => ({ slot: n.slot, answer: n.filled ? `${this.person} gave it: shelf version ${this.s.shelf.find(e => e.id === n.filled)?.version ?? 1}, approved` : 'not needed' })) } : {}),
+      ...(answered.length ? { needs_answered: answered.map(n => ({ slot: n.slot, answer: n.filled ? `${this.person} gave it: shelf version ${this.s.shelf.find(e => e.id === n.filled)?.version ?? 1}, approved${n.promptBy === 'you' ? `, made from the prompt as ${this.person} changed it: “${n.prompt}”` : ''}` : 'not needed' })) } : {}),
       ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
       read_first: mine.some(n => n.batch)

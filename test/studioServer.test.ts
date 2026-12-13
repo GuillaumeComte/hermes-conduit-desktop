@@ -583,11 +583,16 @@ describe('the person adds what they made elsewhere', () => {
     const e = await p.addOwn(join(out, 'carriage.png'), { need: n.id })
     expect(e.prompt).toBe('Empty train carriage at dusk, warm light, 35mm grain')
     expect(p.view('', null).changes.find(c => c.asset?.id === e.id)?.text).toBe('Here is Carriage still, the one you needed, made from the prompt as Eric changed it: “Empty train carriage at dusk, warm light, 35mm grain”. Use it.')
+    expect(p.openNotes(nahida.id).needs_answered).toEqual([{ slot: 'Carriage still', answer: 'Eric gave it: shelf version 1, approved, made from the prompt as Eric changed it: “Empty train carriage at dusk, warm light, 35mm grain”' }])
     expect(() => p.editNeed(n.id, 'later')).toThrow(/no longer needed/)
     // an agent's own version keeps the prompt it was made from
     writeFileSync(join(out, 'sky.png'), 'sky')
     expect(p.publish('Nahida', join(out, 'sky.png'), { title: 'Sky', prompt: 'A dusk sky', tool: 'Flux' })).toMatchObject({ prompt: 'A dusk sky', tool: 'Flux' })
     expect(() => p.publish('Nahida', join(out, 'sky.png'), { title: 'Sky 2', prompt: 'p'.repeat(4001) })).toThrow(/prompt is at most 4000/)
+    // the same file again with a prompt it didn't have keeps the prompt on that version
+    writeFileSync(join(out, 'moon.png'), 'moon')
+    p.publish('Nahida', join(out, 'moon.png'), { title: 'Moon' })
+    expect(p.publish('Nahida', join(out, 'moon.png'), { title: 'Moon', prompt: 'A pale moon', tool: 'Flux' })).toMatchObject({ unchanged: true, prompt: 'A pale moon', tool: 'Flux' })
   })
 
   it('adds what lands in the Inbox folder once it stops changing, and moves it to Added', async () => {
