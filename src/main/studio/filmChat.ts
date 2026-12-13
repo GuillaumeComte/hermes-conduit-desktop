@@ -201,7 +201,10 @@ export class FilmChats {
       }
     }
     const link = this.deps.link(a.host)
-    if (!link?.isOpen()) return wait(), false
+    if (!link?.isOpen()) {
+      wait()
+      return false
+    }
     const now = this.now()
     const last = this.refused.get(k)
     if (this.noting.has(k) || (last !== undefined && now - last < NOTE_RETRY_MS)) return false

@@ -71,7 +71,8 @@ afterEach(async () => {
   await settle()
   for (const p of alive) p.close()
   alive = []
-  for (const d of dirs) rmSync(d, { recursive: true, force: true })
+  // a closed production's last FFmpeg run can still be writing a file as its folder goes: retry past ENOTEMPTY
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   dirs = []
 })
 
@@ -219,6 +220,16 @@ describe('changes are collected and sent together', () => {
     // the new Hermes' Bot Chat never got them: the moved note is left there too
     expect(p.agentById(next.id)?.noted).toBeUndefined()
     expect(p.agentById(next.id)?.owed).toEqual({ 'approved:c2': 'the second cut was approved' })
+  })
+
+  it('settles the notes a rejoining bot already holds as owed against the ones it was left', async () => {
+    const { p, gone } = production()
+    const mine = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://new', sessionId: 's2' })
+    Object.assign(p.agentById(mine.id)!, { noted: ['approved:c1'], owed: { 'approved:c1': 'left already', 'approved:c2': 'still owed' } })
+    const old = p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://old', sessionId: 's1' })
+    gone.add(old.id)
+    p.join({ kind: 'hermes', name: 'Nahida', profile: 'nahida', host: 'https://new', sessionId: 's2' })
+    expect(p.agentById(mine.id)?.owed).toEqual({ 'approved:c2': 'still owed' })
   })
 
   it('never re-sends to an agent no poke reaches, so Activity is not flooded', async () => {
@@ -1067,8 +1078,13 @@ describe('clip scenes', () => {
     expect(p.exportRefusal('working')).toBeNull()
     // never saved inside the export's own folder, which goes when it ends; the Cut bar says so
     const inside = join(folder, '.conduit-studio', 'export', 'mine.mp4')
-    expect(await p.exportCut('working', inside)).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
+    const first = await p.exportCut('working', inside)
+    expect(first).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
     expect(p.view('', null).exporting?.error).toBe('Pick a place outside Studio’s own folder.')
+    // the same refusal again is a new try, so the Cut bar shows it even after the first was closed
+    const second = await p.exportCut('working', inside)
+    expect(second.error).toBe(first.error)
+    expect(second.attempt).toBeGreaterThan(first.attempt ?? 0)
     expect(p.exportRefusal('working')).toBeNull()
     // a sound the Approved Cut was mixed with is gone: refused before the dialog, and in the Cut bar after it
     rmSync(join(folder, 'hit.wav'))
@@ -1083,6 +1099,8 @@ describe('clip scenes', () => {
     p.setPlanFrom({ scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
     for (let i = 0; i < 200 && p.view('', null).cuts.working?.frames !== 60; i++) await new Promise(r => setTimeout(r, 50))
     expect(p.view('', null).cuts.working).toMatchObject({ frames: 60 })
+    // a Cut keeps its mix even with nothing in it, so its export never takes a mix the plan gets later
+    expect(p.view('', null).cuts.working?.mix).toEqual({})
     // to the footage's 24 fps: every Cut on the way is two seconds long at its own rate, never 30 fps frames played at 24
     p.setPlanFrom({ rate: 24, scenes: [{ id: 'a', file: 'a.mp4' }] }, { files: true, by: 'Tester' })
     const seen: string[] = []
