@@ -8,7 +8,7 @@
  * (the log) is kept behind More > Activity, not here.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { STUDIO_FPS, lastSaid, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -129,6 +129,8 @@ export function Side({
   const target = live.find(a => a.id === to)
   // a Hermes bot is talked to in its chat for this film, shown whole in the Room
   const chatWith = target?.kind === 'hermes' ? target : undefined
+  // an agent Studio runs (Claude Code, Codex): its conversation, shown whole in the Room
+  const streamWith = target && roomTalk(target) === 'stream' ? target : undefined
   const [filmNote, setFilmNote] = useState<string | null>(null)
   const addFilmNote = async () => {
     if (!filmNote?.trim()) return setFilmNote(null)
@@ -139,7 +141,10 @@ export function Side({
   const nameOf = (id: string | null) => v.agents.find(a => a.id === id)?.name ?? t('An agent')
   // what's about the whole film is said in a bot's chat for the film; an agent with none (until it has one) keeps
   // those threads in the Room. Notes pinned to a place, and suggestions, are threads under Your changes.
-  const inRoom = (n: Note) => !!n.film && !n.suggest && !v.agents.find(a => a.id === (n.by ?? n.to))?.chat
+  const inRoom = (n: Note) => {
+    const a = v.agents.find(x => x.id === (n.by ?? n.to))
+    return !!n.film && !n.suggest && !(a && roomTalk(a))
+  }
   const threads = v.notes
     .filter(n => !inRoom(n))
     .sort((x, y) => lastSaid(y) - lastSaid(x))
@@ -190,7 +195,7 @@ export function Side({
       <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
     )
   // beside a bot's film chat: what the shelf got, and other agents' whole-film threads (the bot's own are in its chat)
-  const beside = chatWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== chatWith.id).slice(-60) : []
+  const beside = chatWith || streamWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== (chatWith ?? streamWith)!.id).slice(-60) : []
   // the Room follows the conversation: a new line scrolls it into view, unless the person scrolled up to read
   const room = useRef<HTMLDivElement>(null)
   const latest = feed.length ? `${feed.length}:${feed[feed.length - 1].key}:${feed[feed.length - 1].t}` : ''
@@ -354,10 +359,10 @@ export function Side({
             <Thread key={n.id} v={v} n={n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
           ))}
         </div>
-      ) : chatWith ? (
+      ) : chatWith || streamWith ? (
         <div className="side-room" role="tabpanel">
           <div className="room-agents">{live.map(agentCard)}</div>
-          <FilmChat key={chatWith.id} v={v} agent={chatWith} />
+          {chatWith ? <FilmChat key={chatWith.id} v={v} agent={chatWith} /> : <AgentChat key={streamWith!.id} v={v} agent={streamWith!} />}
           {beside.length ? (
             <details className="room-also">
               <summary>{t('Also in this film · {n}', { n: beside.length })}</summary>
@@ -415,7 +420,7 @@ export function Side({
           </div>
         </div>
       )}
-      {tab === 'room' && live.length && !chatWith ? (
+      {tab === 'room' && live.length && !chatWith && !streamWith ? (
         <div className="send talk">
           {!drafts.length && error ? <div className="stale">{error}</div> : null}
           <textarea
@@ -723,6 +728,77 @@ function SideGrip({ onWidth }: { onWidth: (w: number | null) => void }) {
 /** The side panel's width within what the window leaves the Stage: 300 px up to 60% of the window, at most 960. */
 export function sideWidth(w: number, windowWidth: number): number {
   return Math.round(Math.max(300, Math.min(w, Math.min(960, windowWidth * 0.6))))
+}
+
+/**
+ * The Room's conversation with an agent Studio runs (Claude Code, Codex): what the person said, what the agent said
+ * in its own words, and a line for what Studio sent it; the box sends the person's words as its next turn.
+ */
+function AgentChat({ v, agent }: { v: StudioView; agent: AgentView }) {
+  const lines = v.chats?.[agent.id] ?? []
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  const atEnd = useRef(true)
+  const last = lines[lines.length - 1]
+  useEffect(() => {
+    const el = box.current
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight
+  }, [lines.length, last?.t, agent.state])
+  const send = async () => {
+    const words = text.trim()
+    if (!words) return
+    setText('')
+    atEnd.current = true
+    const r = await host().act(v.id, { op: 'chat-say', agent: agent.id, text: words })
+    const failed = r.error ?? (r.ok && (r.ok as { ok?: boolean; why?: string }).ok === false ? ((r.ok as { why?: string }).why ?? t('It wasn’t sent.')) : '')
+    if (failed) (setError(failed), setText(current => current || words))
+    else setError('')
+  }
+  return (
+    <div className="agent-chat">
+      <div className="chat-lines feed" ref={box} aria-label={t('Your conversation with {name}', { name: agent.name })} onScroll={e => (atEnd.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}>
+        {lines.length ? null : <div className="dim empty">{t('Tell {name} what you want. It answers here.', { name: agent.name })}</div>}
+        {lines.map((l, i) =>
+          l.by === 'studio' ? (
+            <div key={i} className="chat-line studio dim small">
+              {l.text}
+            </div>
+          ) : (
+            <div key={i} className={'said' + (l.by === 'you' ? ' mine' : '')}>
+              {l.by === 'you' ? (
+                <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
+              ) : (
+                <span className="face" style={{ ['--face' as string]: faceColor(agent.name) }}>
+                  {Array.from(agent.name)[0]?.toUpperCase()}
+                </span>
+              )}
+              <div className="grow">
+                <div className="who">
+                  <b>{l.by === 'you' ? t('You') : agent.name}</b> <span className="dim">{ago(l.t)}</span>
+                </div>
+                <div className="text">{l.text}</div>
+              </div>
+            </div>
+          )
+        )}
+        {agent.state === 'working' ? <div className="chat-line working dim small">{agent.status || t('{name} is working…', { name: agent.name })}</div> : null}
+      </div>
+      <div className="send talk">
+        {error ? <div className="stale">{error}</div> : null}
+        <textarea
+          rows={2}
+          value={text}
+          aria-label={t('Message {name}', { name: agent.name })}
+          placeholder={t('Message {name}. Enter sends', { name: agent.name })}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void send())
+          }}
+        />
+      </div>
+    </div>
+  )
 }
 
 /**

@@ -1579,6 +1579,33 @@ body.sizing-side .film-chat {
   padding: 24px;
   text-align: center;
 }
+/* the Room's conversation with an agent Studio runs: its lines filling the panel, the box under them */
+.agent-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.agent-chat .chat-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agent-chat .said .text {
+  white-space: pre-wrap;
+}
+.agent-chat .chat-line {
+  text-align: center;
+  font-size: 12px;
+}
+.agent-chat .chat-line.working {
+  text-align: left;
+  padding-left: 34px;
+}
 /* beside the chat: what the shelf got and other agents' whole-film threads, folded until opened */
 .room-also {
   flex: none;
