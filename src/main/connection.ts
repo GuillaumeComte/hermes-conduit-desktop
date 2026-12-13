@@ -1250,6 +1250,7 @@ export class Connection {
     if (generation !== this.generation) return
     // A request belongs to the socket it came on; the next one replays what's still open.
     this.clearRequests()
+    if (this.client && this.saved) this.deps.deviceClosed?.(this.saved.url)
     this.client?.close()
     this.client = null
     const delay = reconnectBackoffDelayMs(this.attempt++, this.deps.backoff ?? { baseDelayMs: 1_000, capMs: 30_000 })
@@ -1482,6 +1483,9 @@ export class Connection {
     if (this.retryTimer) this.clearTimer(this.retryTimer)
     this.retryTimer = null
     const client = this.client
+    // Signing out, switching hosts or stopping a kept host ends the socket with no listener left
+    // to hear it close: its consent cards go now. (A handed-over socket is no longer this.client.)
+    if (client && this.saved) this.deps.deviceClosed?.(this.saved.url)
     this.client = null
     this.unbindClient()
     client?.close()

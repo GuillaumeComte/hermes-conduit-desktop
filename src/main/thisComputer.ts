@@ -73,7 +73,7 @@ interface Running {
 type ExecResult = { output: string; exit_code: number; truncated: boolean }
 
 /** Results kept for a re-delivered exec (Hermes replays unanswered requests after a reconnect). */
-const FINISHED_KEEP = 32
+const FINISHED_KEEP = 8
 const FINISHED_TTL_MS = 15 * 60_000
 
 export interface AuthorityDeps {
@@ -236,8 +236,9 @@ export class DeviceAuthority {
       if (live.agent !== who.key || live.sessionId !== sessionId) return refuse('A command with this exec id is already running.')
       return { ok: true, result: await live.exec.done }
     }
+    for (const [id, entry] of this.finished) if (entry.at + FINISHED_TTL_MS <= this.now()) this.finished.delete(id)
     const done = this.finished.get(execId)
-    if (done && done.at + FINISHED_TTL_MS > this.now() && done.agent === who.key && done.sessionId === sessionId) return { ok: true, result: done.result }
+    if (done && done.agent === who.key && done.sessionId === sessionId) return { ok: true, result: done.result }
     const shell = this.deps.shell()
     const host_ = this.deps.execHost()
     if (!shell) return { ok: false, code: DEVICE_CANNOT_RUN, message: host_.isWindows ? GIT_BASH_NEEDED : BASH_NEEDED }
@@ -491,12 +492,14 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 
 /** The card shows this much of an action's content, so its page stays well under Chromium's 2 MB URL cap. */
 export const ASK_DETAIL_MAX = 200_000
+const ASK_SUMMARY_MAX = 2_000
 
 /** The ask's page: who, which Hermes, the action and everything it runs or writes, in Conduit's colors. */
 export function devicePage(ask: DeviceAsk): string {
   const initial = esc((ask.bot.trim()[0] ?? '?').toUpperCase())
   const shown = ask.detail.length > ASK_DETAIL_MAX ? `${ask.detail.slice(0, ASK_DETAIL_MAX)}\n… ${t('{count} more characters not shown', { count: ask.detail.length - ASK_DETAIL_MAX })}` : ask.detail
   const detail = shown && shown !== ask.summary ? `<pre>${esc(shown)}</pre>` : ''
+  const summary = ask.summary.length > ASK_SUMMARY_MAX ? `${ask.summary.slice(0, ASK_SUMMARY_MAX)}…` : ask.summary
   return `<!doctype html><meta charset="utf-8"><title>Conduit</title><style>
 :root{color-scheme:dark;--card:#16181f;--line:rgba(255,255,255,.12);--text:#fff;--text-3:rgba(235,235,245,.6);--soft:rgba(255,255,255,.07);--accent:#e0ab47;--ink:#1a1408}
 @media (prefers-color-scheme: light){:root{color-scheme:light;--card:#fff;--line:rgba(0,0,0,.14);--text:#111318;--text-3:rgba(60,60,67,.65);--soft:rgba(0,0,0,.05)}}
@@ -515,7 +518,7 @@ a{text-decoration:none;padding:7px 14px;border-radius:10px;font-weight:600;-webk
 a.no,a.once{color:var(--text);background:var(--soft);border:1px solid var(--line)}
 a.yes{color:var(--ink);background:var(--accent)}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Run on this computer'))}</p><h1>${esc(t('Allow {bot} to work on this computer?', { bot: ask.bot }))}</h1></div></div><div class="body"><p>${esc(t('Hermes: {host}', { host: ask.hermes }))}</p><p class="what">${esc(ask.summary)}</p>${detail}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(t('Don’t Allow'))}</a><a class="once" href="${ASK_URL}once">${esc(t('Allow Once'))}</a><a class="yes" href="${ASK_URL}chat">${esc(t('Allow in This Chat'))}</a></div></div>`
+</style><div class="card"><div class="top"><div class="face">${initial}</div><div><p class="kicker">${esc(t('Run on this computer'))}</p><h1>${esc(t('Allow {bot} to work on this computer?', { bot: ask.bot }))}</h1></div></div><div class="body"><p>${esc(t('Hermes: {host}', { host: ask.hermes }))}</p><p class="what">${esc(summary)}</p>${detail}</div><div class="actions"><a class="no" href="${ASK_URL}deny" autofocus>${esc(t('Don’t Allow'))}</a><a class="once" href="${ASK_URL}once">${esc(t('Allow Once'))}</a><a class="yes" href="${ASK_URL}chat">${esc(t('Allow in This Chat'))}</a></div></div>`
 }
 
 /** Hermes asked this app something on a dashboard's socket: a `device.*` request's answer, or null for any other. */
