@@ -1,41 +1,12 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react'
 import type { Bot } from '../state/bots'
-import { GOLD, SAMPLE_SIDE, assignGlows, glowFor, paletteFrom, readPicks, rgbFromHex, subscribePicks, type RGB } from '../state/glowColors'
+import { GOLD, assignGlows, glowFor, paletteOf, readPicks, rgbFromHex, subscribePicks, type RGB } from '../state/glowColors'
 import { readAvatar } from '../state/useBots'
 
 /** A profile's glow color as CSS (no name: the main profile's). */
 export type GlowOf = (name?: string | null) => string
 
 export const GlowContext = createContext<GlowOf>(() => GOLD)
-
-const palettes = new Map<string, Promise<RGB[]>>()
-
-/** A picture's main colors, counted from a 32 px copy. */
-function paletteOf(url: string): Promise<RGB[]> {
-  let pending = palettes.get(url)
-  if (!pending) {
-    pending = new Promise<RGB[]>(resolve => {
-      const image = new Image()
-      image.onload = () => {
-        try {
-          const canvas = document.createElement('canvas')
-          canvas.width = SAMPLE_SIDE
-          canvas.height = SAMPLE_SIDE
-          const context = canvas.getContext('2d', { willReadFrequently: true })
-          if (!context) return resolve([])
-          context.drawImage(image, 0, 0, SAMPLE_SIDE, SAMPLE_SIDE)
-          resolve(paletteFrom(context.getImageData(0, 0, SAMPLE_SIDE, SAMPLE_SIDE).data))
-        } catch {
-          resolve([])
-        }
-      }
-      image.onerror = () => resolve([])
-      image.src = url
-    })
-    palettes.set(url, pending)
-  }
-  return pending
-}
 
 /** Every bot's glow color, from its pick on this computer, its picture, its Hermes color or its starter face. */
 export function useGlowColors(bots: Bot[], host: string): GlowOf {

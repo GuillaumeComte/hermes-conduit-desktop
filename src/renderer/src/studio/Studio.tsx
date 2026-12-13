@@ -12,7 +12,8 @@ import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
-import { didLine, faceColor, Side } from './Side'
+import { didLine, Side } from './Side'
+import { AgentFace, LooksContext, useLooks } from './looks'
 import { Stage, type StageFocus } from './Stage'
 import { Shelf, shelfJump, type ShelfDraft, type ShelfFocus } from './Shelf'
 import type { Here } from './Film'
@@ -301,6 +302,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
     if (!to || !live.some(a => a.id === to) || (!picked && reachable && reachable.id !== to && !live.find(a => a.id === to)?.live)) setTo(reachable?.id)
   }, [live, to, picked, reachable])
   const pickTo = (id: string) => (setPicked(true), setTo(id))
+  const looks = useLooks(v)
 
   if (missing)
     return (
@@ -342,7 +344,9 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   // shelf versions nobody has decided on yet, the newest of each slot
   const waiting = new Set(v.shelf.filter(e => !e.approved && !e.declined && !v.shelf.some(x => x.slot === e.slot && (x.approved || x.version > e.version))).map(e => e.slot)).size
 
+  const lookOf = (id: string) => looks[id]
   return (
+    <LooksContext.Provider value={looks}>
     <div className="studio">
       <header>
         <button className="x back" title={t('All productions')} aria-label={t('All productions')} onClick={onHome}>
@@ -364,9 +368,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <span key={a.id} className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status && onWork(a) ? ' · ' + a.status : a.did ? ' · ' + didLine(a.did) : ''}`}>
-                {Array.from(a.name)[0]?.toUpperCase()}
-              </span>
+              <AgentFace key={a.id} name={a.name} look={lookOf(a.id)} className={shownState(a)} title={`${a.name}${a.status && onWork(a) ? ' · ' + a.status : a.did ? ' · ' + didLine(a.did) : ''}`} />
             ))
           ) : (
             <span className="none">{t('Bring in an agent')}</span>
@@ -491,6 +493,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         </div>
       ) : null}
     </div>
+    </LooksContext.Provider>
   )
 }
 
