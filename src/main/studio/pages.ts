@@ -38,12 +38,11 @@ export function pageNameProblem(name: string): string | null {
   return null
 }
 
-/** The page's text without the part Studio keeps (and the blank line after it). */
+/** The page's text without the part Studio keeps (and the blank line after it); left whole unless both markers are there. */
 export function withoutFacts(text: string): string {
   const a = text.indexOf(FACTS_OPEN)
-  if (a < 0) return text
-  const z = text.indexOf(FACTS_CLOSE, a)
-  if (z < 0) return text.slice(0, a).trimEnd()
+  const z = a < 0 ? -1 : text.indexOf(FACTS_CLOSE, a)
+  if (z < 0) return text
   return (text.slice(0, a) + text.slice(z + FACTS_CLOSE.length).replace(/^\s*\n/, '')).replace(/^\s+/, '')
 }
 
@@ -53,6 +52,8 @@ export function withFacts(text: string, facts: string[]): string {
   if (!facts.length) return body
   return `${FACTS_OPEN}\n## Where it stands\n\n${facts.map(f => `- ${f}`).join('\n')}\n${FACTS_CLOSE}\n\n${body}`
 }
+
+const isStart = (name: string) => name.trim().toLowerCase() === START_HERE.toLowerCase()
 
 const slug = (name: string) => createHash('sha1').update(name.toLowerCase()).digest('hex').slice(0, 12)
 
@@ -102,7 +103,9 @@ export class Pages {
   /** A page's text as it is on disk (the part Studio keeps left out), or null when there's no such page. */
   read(name: string): string | null {
     try {
-      return withoutFacts(readFileSync(this.file(name), 'utf8'))
+      const text = readFileSync(this.file(name), 'utf8')
+      // only Start here has a part Studio keeps; another page holding the markers keeps every word
+      return isStart(name) ? withoutFacts(text) : text
     } catch {
       return null
     }
@@ -143,7 +146,7 @@ export class Pages {
     const name = this.find(rawName) ?? rawName.trim().replace(/\.md$/i, '')
     const problem = pageNameProblem(name)
     if (problem) throw new Error(problem)
-    const body = withoutFacts(text.replace(/\r\n/g, '\n'))
+    const body = isStart(name) ? withoutFacts(text.replace(/\r\n/g, '\n')) : text.replace(/\r\n/g, '\n')
     if (body.length > MAX_PAGE) throw new Error(`a page holds at most ${MAX_PAGE.toLocaleString('en')} characters; split it into pages`)
     const existed = existsSync(this.file(name))
     if (!existed && this.names().length >= MAX_PAGES) throw new Error(`the Plan holds at most ${MAX_PAGES} pages`)
@@ -153,7 +156,7 @@ export class Pages {
     if (before !== null && this.versions(name)[0]?.text !== before) this.keep(name, 'edited in the folder', before)
     mkdirSync(this.dir, { recursive: true })
     const f = this.file(name)
-    writeFileSync(f + '.tmp', name.toLowerCase() === START_HERE.toLowerCase() && o.facts ? withFacts(body, o.facts) : body)
+    writeFileSync(f + '.tmp', isStart(name) && o.facts ? withFacts(body, o.facts) : body)
     renameSync(f + '.tmp', f)
     this.keep(name, by, body)
     return { name, created: !existed }

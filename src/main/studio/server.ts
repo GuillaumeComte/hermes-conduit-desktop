@@ -705,6 +705,7 @@ export class StudioServer {
           : { production: p.title, folder: p.folder, you: agent, brief: p.brief(false, { agent }), ...p.handover(), plan_reference: planReference() }
       case 'studio_page': {
         const page = str('page')?.trim()
+        if (a.text !== undefined && typeof a.text !== 'string') throw new Error('text is the page in Markdown, as text')
         if (page && typeof a.text === 'string') {
           const by = p.touch(agent)?.name ?? 'an agent'
           const r = p.writePage(by, page, a.text, { append: a.append === true })
