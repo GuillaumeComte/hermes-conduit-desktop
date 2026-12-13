@@ -68264,6 +68264,21 @@
     "zh-Hans": "将这个剪辑保存为电脑上的视频文件",
     "zh-Hant": "將這個剪輯儲存為電腦上的影片檔"
   },
+  "Stopping the export…": {
+    "de": "Export wird angehalten…",
+    "es": "Deteniendo la exportación…",
+    "fr": "Arrêt de l’export…",
+    "id": "Menghentikan ekspor…",
+    "it": "Interruzione dell’esportazione…",
+    "ja": "書き出しを停止しています…",
+    "ko": "내보내기를 중지하는 중…",
+    "pl": "Zatrzymywanie eksportu…",
+    "pt-BR": "Parando a exportação…",
+    "ru": "Остановка экспорта…",
+    "tr": "Dışa aktarma durduruluyor…",
+    "zh-Hans": "正在停止导出…",
+    "zh-Hant": "正在停止匯出…"
+  },
   "Not run on this computer": {
     "de": "Nicht auf diesem Computer ausgeführt",
     "es": "No se ejecutó en este ordenador",
