@@ -464,6 +464,10 @@ type Act =
   | { op: 'claude-start'; text?: string }
   | { op: 'chat-open'; agent: string }
   | { op: 'chat-say'; agent: string; text: string }
+  | { op: 'page-save'; name: string; text: string; base?: string }
+  | { op: 'page-restore'; name: string; at: number }
+  | { op: 'page-version'; name: string; at: number }
+  | { op: 'page-folder' }
   | { op: 'agent-looks'; fresh?: boolean }
 
 async function act(id: string, a: Act): Promise<unknown> {
@@ -559,6 +563,17 @@ async function act(id: string, a: Act): Promise<unknown> {
     case 'chat-say':
       // the person's words to an agent Studio runs, in the Room's conversation with it
       return p.chatSay(String(a.agent), String(a.text ?? ''))
+    case 'page-save':
+      // the person's edit of a Plan page, refused when the page changed since they opened it (base)
+      return p.writePage('you', String(a.name ?? ''), String(a.text ?? ''), { base: typeof a.base === 'string' ? a.base : undefined })
+    case 'page-restore':
+      return p.restorePage(String(a.name ?? ''), Number(a.at))
+    case 'page-version':
+      return p.pageVersion(String(a.name ?? ''), Number(a.at))
+    case 'page-folder': {
+      mkdirSync(p.pages.folder, { recursive: true })
+      return shell.openPath(p.pages.folder)
+    }
     case 'agent-looks':
       return agentLooks(p, a.fresh === true)
     case 'codex-stop':

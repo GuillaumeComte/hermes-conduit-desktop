@@ -371,6 +371,20 @@ export const STUDIO_TOOLS = [
     }
   },
   {
+    name: 'studio_page',
+    description:
+      "Read or write the film's Plan: pages of Markdown in the production's Plan folder that hold the film written down, so anyone who joins knows what's going on. Start here (what the film is, where it stands, what's next, the rules a newcomer must keep) is handed whole to every agent that joins; others: Script (dialogue, narration, lyrics with their times, on-screen text, each under the shot it belongs to), Characters and look, Decisions (what was chosen, what was turned down and why), and any page you name. Studio keeps a where-it-stands part of Start here up to date itself; don't write it. No page: lists the pages and where the film stands. page alone: reads it (version: an earlier one, 1 the newest). page with text: replaces it whole; with append=true adds text at its end (a decision as it's made). The person reads and edits these pages in Studio, and every version is kept. Keep them true as the film changes: they are how the next agent learns the film.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        page: { type: 'string', description: 'the page, e.g. "Start here", "Script", "Decisions"' },
+        text: { type: 'string', description: 'the page in Markdown, at most 100,000 characters (or, with append, what to add)' },
+        append: { type: 'boolean', description: 'add text at the end of the page instead of replacing it' },
+        version: { type: 'number', description: 'read an earlier version: 1 is the newest' }
+      }
+    }
+  },
+  {
     name: 'studio_kit',
     description: `Write the Studio scene hook (${KIT_FILE}) into your project, so the Stage can play, seek and point at your scene and Studio can render it. Call attachStudio({ dur, seek, tl }) once the timeline exists; seek(t) must draw exactly the frame at t seconds.`,
     inputSchema: { type: 'object', properties: { dest: { type: 'string', description: `default: src/${KIT_FILE}` } } }
@@ -688,8 +702,19 @@ export class StudioServer {
     switch (name) {
       case 'studio_join':
         return remote
-          ? { production: p.title, you: agent, brief: p.brief(true, { agent, from: info.sessionId }), plan_reference: planReference() }
-          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(false, { agent }), plan_reference: planReference() }
+          ? { production: p.title, you: agent, brief: p.brief(true, { agent, from: info.sessionId }), ...p.handover(true), plan_reference: planReference() }
+          : { production: p.title, folder: p.folder, you: agent, brief: p.brief(false, { agent }), ...p.handover(), plan_reference: planReference() }
+      case 'studio_page': {
+        const page = str('page')?.trim()
+        if (a.text !== undefined && typeof a.text !== 'string') throw new Error('text is the page in Markdown, as text')
+        if (page && typeof a.text === 'string') {
+          const by = p.touch(agent)?.name ?? 'an agent'
+          const r = p.writePage(by, page, a.text, { append: a.append === true })
+          return { ok: true, ...r }
+        }
+        if (!page && typeof a.text === 'string') throw new Error('page is the page to write, e.g. "Start here"')
+        return p.pageFor(page || undefined, typeof a.version === 'number' ? Math.floor(a.version) : undefined) as Out
+      }
       case 'studio_notes':
         return p.openNotes(agent) as unknown as Out
       case 'studio_ack': {

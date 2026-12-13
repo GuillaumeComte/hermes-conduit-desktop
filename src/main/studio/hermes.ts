@@ -41,6 +41,7 @@ const TOOLS: Record<string, string> = {
   fetch: 'studio_fetch',
   plan: 'studio_plan',
   board: 'studio_board',
+  page: 'studio_page',
   sources: 'studio_sources',
   transcript: 'studio_transcript',
   frames: 'studio_frames',

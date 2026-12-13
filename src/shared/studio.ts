@@ -195,6 +195,22 @@ export interface Beat {
   by?: string
 }
 
+/** The Plan page every agent reads first when it joins: what the film is, where it stands, what's next. */
+export const START_HERE = 'Start here'
+/** The pages a film's Plan starts with, in the order they show. */
+export const PAGE_STARTERS = [START_HERE, 'Script', 'Characters and look', 'Decisions'] as const
+
+/** A page of the Plan, as the window shows it: its Markdown (without the part Studio keeps), and its versions, newest first. */
+export interface PlanPage {
+  name: string
+  text: string
+  /** When the file last changed. */
+  edited: number
+  /** Who wrote the newest version: an agent's name, 'you', or 'edited in the folder'. */
+  by?: string
+  versions: { at: number; by: string }[]
+}
+
 /** A stretch of a source file, in the source's own seconds. */
 export interface SourceUse {
   /** The scene that uses it, 'music' for the Cut's music, or a sound under the Cut by its id (and its scene). */
@@ -753,6 +769,10 @@ export interface StudioView {
   board: Beat[]
   /** The film in a sentence or two, as an agent put it on the Board ('' when none). */
   idea: string
+  /** The Plan's pages, Start here first. */
+  pages: PlanPage[]
+  /** Where the film stands, as Studio keeps it at the top of Start here and hands it to every agent that joins. */
+  facts: string[]
   agents: AgentView[]
   /** The Room's conversation with each agent Studio runs, by agent id, oldest first. */
   chats?: Record<string, ChatLine[]>
