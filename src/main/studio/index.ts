@@ -534,7 +534,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       return r
     }
     case 'chat-open': {
-      // the Room opens on a bot: its chat for this film (made the first time, with no turn), as Conduit's own chat page
+      // the Room opens on a bot: its chat for this film (made the first time; on a gateway that owns its sessions the handoff goes in as a hidden first turn), as Conduit's own chat page
       const agent = p.agentById(String(a.agent))
       if (!agent) throw new Error('That agent left this production.')
       if (!filmChats) throw new Error('Conduit Studio is off')
