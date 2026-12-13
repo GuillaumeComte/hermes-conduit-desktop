@@ -972,6 +972,22 @@ describe('Needs you requests', () => {
     expect(taken.botTitlesHost).toBe('https://b')
   })
 
+  it('reads the bots’ names on the socket it took up when none came over with it', async () => {
+    type Titled = { botTitles: Map<string, string>; botTitlesHost: string }
+    const one = harness()
+    await one.connection.signIn({ url: 'https://b', method: 'token', token: 'tok' })
+    await tick()
+    const socket = one.sockets[0]!
+    const two = harness({ hosts: true })
+    two.hostList.save({ url: 'https://b', method: 'token', token: 'tok' })
+    two.hostList.save({ url: 'https://a', method: 'token', token: 'tok' })
+    expect(two.connection.switchHost('https://b', () => one.connection.handOver())).toBe(true)
+    await replyTo(socket, 'profiles.list', { profiles: [{ name: 'default', display_name: 'Furina' }] })
+    await until(() => (two.connection as unknown as Titled).botTitles.size > 0)
+    expect([...(two.connection as unknown as Titled).botTitles]).toEqual([['default', 'Furina']])
+    expect((two.connection as unknown as Titled).botTitlesHost).toBe('https://b')
+  })
+
   it('adds no submission_id for a gateway without session authority', async () => {
     const h = harness({ ready: { session_authority: false } })
     await h.connection.signIn({ url: 'https://h', method: 'token', token: 'tok' })
