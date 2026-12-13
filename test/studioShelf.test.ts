@@ -298,6 +298,9 @@ describe('the Shelf, drawn', () => {
     press(80, 60)
     // the rate lands before the note goes
     draw(view([item({ ...sea, fps: 24 })]))
+    // both now read as frame 12, ticked on the frame bar
+    expect([...element.querySelectorAll('.review .ask .mark-list li')].map(li => li.textContent)).toEqual(['1Pointframe 12', '2Pointframe 12'])
+    expect(element.querySelectorAll('.frame-ticks .tick')).toHaveLength(2)
     act(() => {
       const ta = element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, 'both of these')

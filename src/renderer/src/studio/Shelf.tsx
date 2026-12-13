@@ -295,13 +295,15 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
   const canMark = (picture || (video && at !== null)) && !!size && marks.length < MAX_MARKS
   const frameAt = (s: number) => (e.fps ? clipFrame(s, e.fps, vid.current?.duration) : undefined)
   const atFrame = at !== null ? frameAt(at) : undefined
+  // each mark's frame from its time and the clip's rate as known now, so a mark drawn before the rate was probed gets one
+  const framed: Drawn[] = marks.map(d => ({ ...d, f: d.t !== undefined ? frameAt(d.t) : undefined }))
   // the marks on the moment shown: every one on a picture, those of this frame on a clip
   const here = (d: Drawn) => picture || (at !== null && d.t !== undefined && (d.f !== undefined ? d.f === atFrame : Math.abs(d.t - at) < 0.001))
-  const shown = marks.filter(here)
+  const shown = framed.filter(here)
   const addMark = (m: FrameMark) => {
     if (marks.length >= MAX_MARKS) return
     const t0 = video && at !== null ? at : undefined
-    setMarks(ms => [...ms, { n: ++markSeq.current, mark: m, ...(t0 !== undefined ? { t: t0, f: frameAt(t0) } : {}) }])
+    setMarks(ms => [...ms, { n: ++markSeq.current, mark: m, ...(t0 !== undefined ? { t: t0 } : {}) }])
   }
   const clearMarks = () => (setMarks([]), (markSeq.current = 0))
   // numbering goes on from the highest mark left, so removing the newest gives its number to the next one drawn
@@ -474,7 +476,7 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
               </div>
             ) : null}
           </div>
-          {video ? <FrameBar video={vid} fps={e.fps} src={url} marks={marks.flatMap(d => (d.f !== undefined ? [{ n: d.n, f: d.f }] : []))} /> : null}
+          {video ? <FrameBar video={vid} fps={e.fps} src={url} marks={framed.flatMap(d => (d.f !== undefined ? [{ n: d.n, f: d.f }] : []))} /> : null}
           <figcaption className={`chip st-${shelfState(e)}`}>{`v${e.version} · ${stateWord(e)}`}</figcaption>
         </figure>
         {other ? (
@@ -534,7 +536,7 @@ function Review({ v, e, all, start, onPick, onStage }: { v: StudioView; e: Shelf
           {asking === 'changes' && marks.length ? (
             // every mark, so one drawn on a frame the clip has moved away from is found again
             <ol className="mark-list" aria-label={t('Marks')}>
-              {marks.map(d => (
+              {framed.map(d => (
                 <li key={d.n}>
                   <button className="anchor" disabled={d.t === undefined} onClick={() => showMark(d)} title={d.t !== undefined ? t('Show this frame') : undefined}>
                     <span className="mark-num">{d.n}</span>
