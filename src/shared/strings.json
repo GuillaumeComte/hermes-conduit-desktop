@@ -68219,20 +68219,20 @@
     "zh-Hans": "页面名称最多 60 个字符",
     "zh-Hant": "頁面名稱最多 60 個字元"
   },
-  "A page name can’t hold < > : \" / \\ | ? * or start or end with a dot": {
-    "de": "Ein Seitenname darf kein < > : \" / \\ | ? * enthalten und nicht mit einem Punkt beginnen oder enden",
-    "es": "El nombre de una página no puede tener < > : \" / \\ | ? * ni empezar o terminar con un punto",
-    "fr": "Un nom de page ne peut pas contenir < > : \" / \\ | ? * ni commencer ou finir par un point",
-    "id": "Nama halaman tidak boleh memuat < > : \" / \\ | ? * atau diawali atau diakhiri titik",
-    "it": "Il nome di una pagina non può contenere < > : \" / \\ | ? * né iniziare o finire con un punto",
-    "ja": "ページ名には < > : \" / \\ | ? * を使えず、ドットで始めたり終えたりもできません",
-    "ko": "페이지 이름에는 < > : \" / \\ | ? * 를 쓸 수 없고 점으로 시작하거나 끝날 수 없습니다",
-    "pl": "Nazwa strony nie może zawierać < > : \" / \\ | ? * ani zaczynać się lub kończyć kropką",
-    "pt-BR": "O nome de uma página não pode ter < > : \" / \\ | ? * nem começar ou terminar com ponto",
-    "ru": "Название страницы не может содержать < > : \" / \\ | ? * или начинаться и заканчиваться точкой",
-    "tr": "Sayfa adı < > : \" / \\ | ? * içeremez, nokta ile başlayamaz veya bitemez",
-    "zh-Hans": "页面名称不能包含 < > : \" / \\ | ? *，也不能以点开头或结尾",
-    "zh-Hant": "頁面名稱不能包含 < > : \" / \\ | ? *，也不能以點開頭或結尾"
+  "A page name can’t hold < > : \" / \\ | ? * or start or end with a dot or a space": {
+    "de": "Ein Seitenname darf kein < > : \" / \\ | ? * enthalten und nicht mit einem Punkt oder Leerzeichen beginnen oder enden",
+    "es": "El nombre de una página no puede tener < > : \" / \\ | ? * ni empezar o terminar con un punto o un espacio",
+    "fr": "Un nom de page ne peut contenir < > : \" / \\ | ? * ni commencer ou finir par un point ou une espace",
+    "id": "Nama halaman tidak boleh berisi < > : \" / \\ | ? * atau diawali atau diakhiri titik atau spasi",
+    "it": "Il nome di una pagina non può contenere < > : \" / \\ | ? * né iniziare o finire con un punto o uno spazio",
+    "ja": "ページ名に < > : \" / \\ | ? * は使えず、ピリオドや空白で始めたり終えたりできません",
+    "ko": "페이지 이름에는 < > : \" / \\ | ? * 를 쓸 수 없고 마침표나 공백으로 시작하거나 끝날 수 없습니다",
+    "pl": "Nazwa strony nie może zawierać < > : \" / \\ | ? * ani zaczynać się lub kończyć kropką lub spacją",
+    "pt-BR": "O nome da página não pode ter < > : \" / \\ | ? * nem começar ou terminar com ponto ou espaço",
+    "ru": "Имя страницы не может содержать < > : \" / \\ | ? * или начинаться и заканчиваться точкой или пробелом",
+    "tr": "Sayfa adı < > : \" / \\ | ? * içeremez, nokta veya boşlukla başlayıp bitemez",
+    "zh-Hans": "页面名称不能包含 < > : \" / \\ | ? *，也不能以句点或空格开头或结尾",
+    "zh-Hant": "頁面名稱不能包含 < > : \" / \\ | ? *，也不能以句點或空格開頭或結尾"
   },
   "That name can’t be a file name on Windows": {
     "de": "Dieser Name kann unter Windows kein Dateiname sein",

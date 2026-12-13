@@ -263,6 +263,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
     setDetail(on)
   }
   const [stageFocus, setStageFocus] = useState<StageFocus | null>(null)
+  // a beat a note points at: the Plan opens on the shot list there
+  const [planFocus, setPlanFocus] = useState<{ seq: number; beat: string } | null>(null)
   const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
   /** Why an answer to a render command's ask didn't take (its answers file couldn't be written), for the person. */
   const [askFailed, setAskFailed] = useState<string | null>(null)
@@ -314,7 +316,11 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const shown = tab ?? ((v.board.length || v.pages.length) && !v.plan.scenes.length ? 'plan' : 'stage')
 
   const jump = (ch: Anchor & { id?: string }) => {
-    if (ch.beat) return setTab('plan')
+    if (ch.beat) {
+      setTab('plan')
+      setPlanFocus({ seq: Date.now(), beat: ch.beat.id })
+      return
+    }
     // a note made on the shelf goes back to its version there, at its moment, its marks drawn
     const shelf = shelfJump(ch)
     if (shelf) return openShelf(shelf.id, shelf.t, shelf.note)
@@ -435,6 +441,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <Plan
             v={v}
             to={to}
+            focus={planFocus}
             onScene={scene => {
               const inFilm = !!v.cuts.working?.file && v.cuts.working.items.some(x => x.id === scene)
               if (!inFilm && v.stageScene !== scene) void host().act(v.id, { op: 'stage', scene })

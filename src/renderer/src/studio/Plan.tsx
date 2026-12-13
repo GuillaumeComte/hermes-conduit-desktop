@@ -27,7 +27,7 @@ const starterWords = (name: string): string | undefined =>
 export function pageNameProblem(name: string): string | null {
   if (!name) return t('Name the page')
   if (name.length > 60) return t('A page name is at most 60 characters')
-  if (/[<>:"/\\|?*\u0000-\u001f]/.test(name) || /^\.|\.$/.test(name)) return t('A page name can’t hold < > : " / \\ | ? * or start or end with a dot')
+  if (/[<>:"/\\|?*\u0000-\u001f]/.test(name) || /^\.|\.$|^\s|\s$/.test(name)) return t('A page name can’t hold < > : " / \\ | ? * or start or end with a dot or a space')
   if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name)) return t('That name can’t be a file name on Windows')
   return null
 }
@@ -43,10 +43,14 @@ const when = (at: number) => formatDate(at, { month: 'short', day: 'numeric', ho
 
 type Place = { page: string } | 'shots' | { shot: string } | 'generate'
 
-export function Plan({ v, to, onScene }: { v: StudioView; to?: string; onScene: (scene: string) => void }) {
+export function Plan({ v, to, focus, onScene }: { v: StudioView; to?: string; focus?: { seq: number; beat: string } | null; onScene: (scene: string) => void }) {
   const has = (name: string) => v.pages.some(p => p.name.toLowerCase() === name.toLowerCase())
   const [place, setPlace] = useState<Place>(() => (has(START_HERE) || !v.board.length ? { page: START_HERE } : 'shots'))
   const [naming, setNaming] = useState<string | null>(null)
+  // a note on a beat, followed from elsewhere, opens the shot list
+  useEffect(() => {
+    if (focus) setPlace('shots')
+  }, [focus?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
   const others = v.pages.filter(p => !PAGE_STARTERS.some(s => s.toLowerCase() === p.name.toLowerCase()))
   const onPage = (name: string) => typeof place === 'object' && 'page' in place && place.page.toLowerCase() === name.toLowerCase()
   const shots = v.board.length || v.cuts.working?.items.length || 0

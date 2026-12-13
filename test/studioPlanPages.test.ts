@@ -96,8 +96,19 @@ describe('Plan pages on disk', () => {
     expect(pages.read('Decisions')).toBe('- Dusk palette until the bridge.\n\n- Hana keeps her navy uniform.\n')
   })
 
+  it('keeps the markers as written in a page other than Start here', () => {
+    const folder = tmp()
+    const pages = new Pages(folder, join(folder, '.conduit-studio'), () => 1)
+    const text = `# How Start here looks\n\n${FACTS_OPEN}\n- a fact\n${FACTS_CLOSE}\n\nand after.`
+    pages.write('Notes on pages', text, 'Nahida')
+    expect(pages.read('Notes on pages')).toBe(text)
+    // an opener with no close, even in Start here, drops nothing
+    pages.write('Start here', `# Film\n\n${FACTS_OPEN}\nthe rest`, 'Nahida')
+    expect(pages.read('Start here')).toBe(`# Film\n\n${FACTS_OPEN}\nthe rest`)
+  })
+
   it('refuses names that can’t be file names', () => {
-    for (const bad of ['', 'a/b', 'a\\b', 'CON', 'x'.repeat(61), '.hidden', 'What?']) expect(pageNameProblem(bad)).not.toBeNull()
+    for (const bad of ['', 'a/b', 'a\\b', 'CON', 'x'.repeat(61), '.hidden', 'What?', ' Script', 'Script ']) expect(pageNameProblem(bad)).not.toBeNull()
     expect(pageNameProblem('Characters and look')).toBeNull()
   })
 })
@@ -114,6 +125,23 @@ describe('the Plan in a production', () => {
     expect(facts).toContain('Waiting for Eric to make: Carriage still.')
     expect(facts).toContain('Agents on this film: Nahida.')
     expect(facts).toContain('Other pages in the Plan: Script.')
+  })
+
+  it('never counts the Plan’s pages as a code scene’s source, so writing one leaves every scene as it was', () => {
+    const folder = tmp()
+    writeFileSync(join(folder, 'intro.js'), 'export const t = 1')
+    const p = production(folder)
+    const before = (p as unknown as { hashes: (plan: object) => Record<string, string> }).hashes({ scenes: [{ id: 'intro' }], page: 'http://127.0.0.1:1/' })
+    expect(Object.keys(before)).toEqual(['intro'])
+    p.writePage('Nahida', 'Start here', '# Film', {})
+    p.writePage('Nahida', 'Script', '# Script', {})
+    expect((p as unknown as { hashes: (plan: object) => Record<string, string> }).hashes({ scenes: [{ id: 'intro' }], page: 'http://127.0.0.1:1/' })).toEqual(before)
+  })
+
+  it('reads a length that rounds up to the next minute as that minute', () => {
+    const p = production()
+    ;(p as unknown as { s: { cuts: { working: object } } }).s.cuts.working = { items: [{ id: 'a', hash: 'h', in: 0, out: 1788 }], fps: 30, frames: 1788 }
+    expect(p.facts()[0]).toContain('1:00 long at 30 fps')
   })
 
   it('hands over Start here on join, or asks for one when there is none', () => {

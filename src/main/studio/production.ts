@@ -194,7 +194,7 @@ export function glanceOf(folder: string): ProductionGlance | null {
 const WORKING_MS = 8000
 /** The longest line said on a note thread. */
 const MAX_SAID = 2000
-const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache|Inbox)$/
+const IGNORED_DIR = /^(node_modules|dist|out|renders?|\.git|\.vite|\.conduit-studio|\.next|\.cache|Inbox|Plan)$/
 
 /** A folder in the production the person drops files into: each goes on the shelf as theirs, then moves to Added. */
 export const INBOX = 'Inbox'
@@ -1107,7 +1107,8 @@ export class Production extends EventEmitter {
   facts(): string[] {
     const out: string[] = []
     const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-    const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`
+    // rounded whole first, so 59.6 s reads 1:00, never 0:60
+    const mmss = (sec: number) => ((all: number) => `${Math.floor(all / 60)}:${String(all % 60).padStart(2, '0')}`)(Math.round(sec))
     const plan = this.plan()
     const c = this.s.cuts.working
     const items = c?.items ?? []
