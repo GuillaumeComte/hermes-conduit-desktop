@@ -174,16 +174,18 @@ export class DeviceAuthority {
     }
     const sessionId = str(params.session_id)
     const key = `${who.key}\n${sessionId}`
+    // Each Hermes numbers its own requests, so a request is known by its dashboard and its id.
+    const request = `${host}\n${requestId}`
     const closes = this.closes.get(host) ?? 0
     if (this.asking.has(key)) {
-      this.waiting.add(requestId)
+      this.waiting.add(request)
       try {
         while (this.asking.has(key)) await this.asking.get(key)!.catch(() => undefined)
       } finally {
-        this.waiting.delete(requestId)
+        this.waiting.delete(request)
       }
       // Its socket closed or Hermes withdrew it while it waited: a card for it would reach no one.
-      const gone = this.withdrawn.delete(requestId) || (this.closes.get(host) ?? 0) !== closes
+      const gone = this.withdrawn.delete(request) || (this.closes.get(host) ?? 0) !== closes
       if (gone) return { ok: true, result: { denied: true, reason: 'no answer' } }
     }
     // Answered while it waited: a chat that was let in, or a bot that was unticked.
@@ -192,14 +194,14 @@ export class DeviceAuthority {
     if (kept) return { ok: true, result: { grant: kept.grant, scope: 'session', expires_in_s: kept.expiresIn } }
     const close = new AbortController()
     const timer = setTimeout(() => close.abort(), ASK_TIMEOUT_MS)
-    this.asks.set(requestId, { close, agent: who.key, host })
+    this.asks.set(request, { close, agent: who.key, host })
     this.deps.changed()
     const asked = this.deps
       .ask({ bot: who.profile, hermes, summary: str(params.summary), detail: str(params.detail) }, close.signal)
       .catch((): AskAnswer => 'deny')
       .finally(() => {
         clearTimeout(timer)
-        this.asks.delete(requestId)
+        this.asks.delete(request)
         this.deps.changed()
       })
     this.asking.set(key, asked)
@@ -214,9 +216,10 @@ export class DeviceAuthority {
   }
 
   /** Hermes withdrew a request (answered elsewhere, timed out, the turn stopped): its card goes. */
-  cancelRequest(requestId: string): void {
-    this.asks.get(requestId)?.close.abort()
-    if (this.waiting.has(requestId)) this.withdrawn.add(requestId)
+  cancelRequest(host: string, requestId: string): void {
+    const request = `${host}\n${requestId}`
+    this.asks.get(request)?.close.abort()
+    if (this.waiting.has(request)) this.withdrawn.add(request)
   }
 
   /**

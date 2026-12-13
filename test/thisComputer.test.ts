@@ -110,14 +110,32 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     const withdrawn = h.authority.authorize(HOST, 'hermes', 'r3', authorize('atlas', 's2'))
     const behind = h.authority.authorize(HOST, 'hermes', 'r4', authorize('atlas', 's2'))
     await Promise.resolve()
-    h.authority.cancelRequest('r4')
-    h.authority.cancelRequest('r3')
+    h.authority.cancelRequest(HOST, 'r4')
+    h.authority.cancelRequest(HOST, 'r3')
     expect(await withdrawn).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     expect(await behind).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     h.authority.closeAsksOf(HOST)
     expect(await first).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     expect(await waiter).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
     expect(opened).toBe(2)
+  })
+
+  it('knows a request by its dashboard: another Hermes withdrawing the same id leaves this card up', async () => {
+    const h = harness({ on: true, bots: [`${HOST}\natlas`, 'https://two.example.com\natlas'] })
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    const signals: AbortSignal[] = []
+    deps.ask = (_ask, signal) => {
+      signals.push(signal)
+      return new Promise<AskAnswer>(resolve => signal.addEventListener('abort', () => resolve('deny')))
+    }
+    const one = h.authority.authorize(HOST, 'hermes', 'c1', authorize('atlas'))
+    const two = h.authority.authorize('https://two.example.com', 'two', 'c1', authorize('atlas'))
+    await Promise.resolve()
+    h.authority.cancelRequest('https://two.example.com', 'c1')
+    expect(await two).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
+    expect(signals[0].aborted).toBe(false)
+    h.authority.closeAsksOf(HOST)
+    expect(await one).toEqual({ ok: true, result: { denied: true, reason: 'no answer' } })
   })
 
   it('asks once for a burst of actions in one chat', async () => {
@@ -190,7 +208,7 @@ describe('Run on this computer: the authority (Eric 2026-12-13, off by default, 
     const pending = h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
     await Promise.resolve()
     expect(h.authority.askingCount).toBe(1)
-    h.authority.cancelRequest('r1')
+    h.authority.cancelRequest(HOST, 'r1')
     const answer = await pending
     expect(answer.ok && answer.result).toMatchObject({ denied: true })
   })
