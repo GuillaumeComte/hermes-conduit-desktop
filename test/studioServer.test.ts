@@ -1055,6 +1055,10 @@ describe('clip scenes', () => {
     expect(await p.exportCut('working', inside)).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
     expect(p.view('', null).exporting?.error).toBe('Pick a place outside Studio’s own folder.')
     expect(p.exportRefusal('working')).toBeNull()
+    // a sound the Approved Cut was mixed with is gone: refused before the dialog, and in the Cut bar after it
+    rmSync(join(folder, 'hit.wav'))
+    expect(p.exportRefusal('approved')).toBe('A sound in that Cut is gone: hit.wav')
+    expect(await p.exportCut('approved', dest)).toMatchObject({ error: 'A sound in that Cut is gone: hit.wav' })
   }, 120_000)
 
   it.skipIf(!hasFfmpeg)('keeps the Cut at its old rate until its scenes are made at the new one', async () => {

@@ -1937,7 +1937,8 @@ export class Production extends EventEmitter {
       ...(fps !== STUDIO_FPS ? { fps } : {}),
       ...(plan.music && this.musicFile(plan) ? { music: plan.music, musicIn: plan.musicIn ?? 0 } : {}),
       // what an export mixes again at full quality, as this Cut was
-      ...(Object.keys(mix).length ? { mix } : {}),
+      // kept even when empty, so only a Cut made before Cuts kept their mix ever takes the plan's
+      mix,
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,
@@ -1994,8 +1995,16 @@ export class Production extends EventEmitter {
    * preview, scaled, and the outcome names it. Its files go once it's saved, or stopped.
    */
   async exportCut(kind: 'working' | 'approved', dest: string): Promise<ExportState> {
+    // one at a time: a second never takes the place of the one under way
+    if (this.exportBusy()) throw new Error(t('An export is already under way.'))
+    const failed = (error: string) => {
+      this.exporting = { cut: kind, progress: 0, error }
+      this.push()
+      return this.exporting
+    }
+    // asked again after the Save dialog (a render or a sound may have gone meanwhile): the Cut bar says why
     const refused = this.exportRefusal(kind)
-    if (refused) throw new Error(refused)
+    if (refused) return failed(refused)
     const tools = this.deps.tools()!
     // the Cut as it was assembled (its shots, trims, rate, music and mix), never the plan as it is now: an Approved
     // Cut stays as approved while the plan moves on
@@ -2006,11 +2015,7 @@ export class Production extends EventEmitter {
     // the export's own folder goes when it ends, so the copy is never saved inside it (folded where the disk folds case)
     const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
     const rel = relative(fold(dir), fold(resolve(dest)))
-    if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) {
-      this.exporting = { cut: kind, progress: 0, error: t('Pick a place outside Studio’s own folder.') }
-      this.push()
-      return this.exporting
-    }
+    if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) return failed(t('Pick a place outside Studio’s own folder.'))
     const state: ExportState = (this.exporting = { cut: kind, progress: 0 })
     this.exportStop = false
     const stopped = () => this.exportStop || this.closed
@@ -2062,14 +2067,21 @@ export class Production extends EventEmitter {
     return state
   }
 
+  private exportBusy(): boolean {
+    return !!this.exporting && !this.exporting.done && !this.exporting.error
+  }
+
   /** Why the Cut can't be exported now (asked before the Save dialog opens), or null. */
   exportRefusal(kind: 'working' | 'approved'): string | null {
-    if (this.exporting && !this.exporting.done && !this.exporting.error) return t('An export is already under way.')
+    if (this.exportBusy()) return t('An export is already under way.')
     if (!this.deps.tools()) return t('Exporting needs FFmpeg.')
     const cut = this.s.cuts[kind]
     if (!cut?.file || !cut.items.length) return t('That Cut has no shots yet.')
     const shots = this.cutShots(cut)
     if (!shots) return t('Some shots aren’t made yet: {shots}', { shots: cut.items.filter(i => !this.renderFor(cut, i)).map(i => i.id).join(', ') })
+    // the song and the sounds it was mixed with, still there
+    const gone = [...(cut.music && !this.musicFile({ music: cut.music } as Plan) ? [cut.music] : []), ...(cut.mix?.clips ?? []).map(c => c.file).filter(f => !existsSync(f))]
+    if (gone.length) return t('A sound in that Cut is gone: {files}', { files: [...new Set(gone.map(f => basename(f)))].join(', ') })
     return null
   }
 

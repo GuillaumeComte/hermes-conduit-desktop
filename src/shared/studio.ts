@@ -876,6 +876,6 @@ export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file
 export function cutCopyName(film: string, cut: string, day: Date): string {
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
   const name = [film.trim() || 'Film', cut.trim(), date].filter(Boolean).join(' - ')
-  // cut by characters, not UTF-16 units, so an emoji isn't split (Windows refuses a lone half)
+  // cut by code points, not UTF-16 units, so no lone surrogate half is left (Windows refuses one)
   return `${[...name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-')].slice(0, 150).join('')}.mp4`
 }

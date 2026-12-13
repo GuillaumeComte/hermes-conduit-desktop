@@ -67873,5 +67873,20 @@
     "tr": "Studio’nun kendi klasörünün dışında bir yer seçin.",
     "zh-Hans": "请选择 Studio 自身文件夹之外的位置。",
     "zh-Hant": "請選擇 Studio 自身資料夾以外的位置。"
+  },
+  "A sound in that Cut is gone: {files}": {
+    "de": "Ein Ton aus diesem Schnitt fehlt: {files}",
+    "es": "Falta un sonido de ese montaje: {files}",
+    "fr": "Un son de ce montage a disparu : {files}",
+    "id": "Suara di potongan itu hilang: {files}",
+    "it": "Manca un suono di quel montaggio: {files}",
+    "ja": "そのカットの音声ファイルが見つかりません：{files}",
+    "ko": "그 컷의 소리 파일이 없습니다: {files}",
+    "pl": "Brakuje dźwięku z tego montażu: {files}",
+    "pt-BR": "Um som desse corte sumiu: {files}",
+    "ru": "Звук из этого монтажа пропал: {files}",
+    "tr": "O kurgudaki bir ses yok: {files}",
+    "zh-Hans": "该剪辑中的一个声音文件不见了：{files}",
+    "zh-Hant": "該剪輯中的一個聲音檔案不見了：{files}"
   }
 }
