@@ -77,8 +77,12 @@ const FINISHED_KEEP = 8
 const FINISHED_TTL_MS = 15 * 60_000
 
 export interface AuthorityDeps {
-  /** A command that drives the screen (Hermes' computer_use runs `cua-driver`) started: Control from Hermes' bar shows who. */
+  /**
+   * A command that drives the screen (Hermes' computer_use runs `cua-driver`) started: Control from
+   * Hermes' bar shows who until `screenEnded` (then it lingers as after any action).
+   */
   screen?: (bot: string, host: string) => void
+  screenEnded?: () => void
   deviceId: () => string
   settings: () => ThisComputerSettings
   shell: () => string | null
@@ -277,7 +281,18 @@ export class DeviceAuthority {
       timeoutMs: timeoutS * 1000
     })
     this.running.set(execId, { agent: who.key, sessionId, exec: running })
-    if (/\bcua-driver\b/.test(str(params.command))) this.deps.screen?.(who.profile, host)
+    // The bar is a notice, never a reason not to answer: one that can't be drawn (the app quitting) leaves the command be.
+    // On Linux this path doesn't hide the bar from the bot's screenshots (Control from Hermes wraps its own
+    // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
+    let screen = false
+    if (/\bcua-driver\b/.test(str(params.command))) {
+      try {
+        this.deps.screen?.(who.profile, host)
+        screen = true
+      } catch {
+        screen = false
+      }
+    }
     this.deps.changed()
     try {
       const result = await running.done
@@ -286,6 +301,7 @@ export class DeviceAuthority {
       while (this.finished.size > FINISHED_KEEP) this.finished.delete(this.finished.keys().next().value!)
       return { ok: true, result }
     } finally {
+      if (screen) this.deps.screenEnded?.()
       this.running.delete(execId)
       this.deps.changed()
     }
@@ -379,6 +395,7 @@ export function initThisComputer(deps: {
   redeclare: () => void
   /** Control from Hermes' bar, while a bot uses the screen. */
   screen?: (bot: string, host: string) => void
+  screenEnded?: () => void
 }): DeviceAuthority {
   hostFacts = deps.host
   notify = deps.notify
@@ -390,6 +407,7 @@ export function initThisComputer(deps: {
     execHost: () => ({ env: deviceExecEnv(process.env, deviceFacts().cuaDriver), isWindows: process.platform === 'win32', spawnCwd: os.homedir() }),
     run: deps.run,
     screen: deps.screen,
+    screenEnded: deps.screenEnded,
     ask: askDevice,
     changed: () => notify(thisComputerState())
   })

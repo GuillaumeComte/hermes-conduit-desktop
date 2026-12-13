@@ -36,6 +36,9 @@ type Notify = (state: PcControlState) => void
 
 let notify: Notify = () => undefined
 let onStopped: () => void = () => undefined
+/** Screen commands Run on this computer has running now, and who hears a Stop that ends them. */
+let screenUses = 0
+let onScreenStopped: () => void = () => undefined
 let downloading: { progress: number } | null = null
 let failed = false
 let active: { bot: string; host: string; chat: string } | null = null
@@ -84,9 +87,10 @@ export function pcControlState(): PcControlState {
 
 const changed = () => notify(pcControlState())
 
-export function initPcControl(listeners: { notify: Notify; stopped: () => void }) {
+export function initPcControl(listeners: { notify: Notify; stopped: () => void; screenStopped?: () => void }) {
   notify = listeners.notify
   onStopped = listeners.stopped
+  onScreenStopped = listeners.screenStopped ?? (() => undefined)
 }
 
 export function setPcControl(change: Partial<PcControlSettings> & { bot?: unknown; adopt?: unknown }): PcControlState {
@@ -152,8 +156,15 @@ export function deletePcDriver(): PcControlState {
  * runs Conduit's driver through a command). The same bar shows who, and its Stop ends that too.
  */
 export function showScreenBar(botName: string, host: string) {
+  screenUses++
+  // Held while the command runs, with no timer, as during Control from Hermes' own actions.
   showBar(botName, host, '')
-  holdBar()
+}
+
+/** A screen command ended: the bar lingers as after any action, once none is running. */
+export function endScreenBar() {
+  screenUses = Math.max(0, screenUses - 1)
+  if (!screenUses && bar) holdBar()
 }
 
 const ASK_URL = 'conduit-ask://'
@@ -364,6 +375,12 @@ export function stopControl(tell = true) {
   active = null
   executor?.forget()
   hideBar()
+  // Any Stop, the phone's and turning it off included, ends a bot using the screen through Run on
+  // this computer too: its bar is gone, so it mustn't keep going without one.
+  if (screenUses) {
+    screenUses = 0
+    onScreenStopped()
+  }
   // Turned off: the driver process goes too, and starts again when it's next needed.
   if (!pcControlSettings().on) {
     executor = null

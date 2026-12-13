@@ -266,13 +266,32 @@ describe('Run on this computer: what a Hermes is told', () => {
   it('shows Control from Hermes’ bar while a bot drives the screen through a command', async () => {
     const h = harness(on('atlas'), ['chat'])
     const shown: string[] = []
-    ;(h.authority as unknown as { deps: AuthorityDeps }).deps.screen = (bot, host) => shown.push(`${bot}@${host}`)
+    const deps = (h.authority as unknown as { deps: AuthorityDeps }).deps
+    let ended = 0
+    deps.screen = (bot, host) => shown.push(`${bot}@${host}`)
+    deps.screenEnded = () => ended++
     const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
     const grant = granted.ok ? granted.result.grant! : ''
     void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant, command: 'ls' } as never)
     void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e2', grant, command: 'touch hb; cua-driver call click \'{}\'' } as never)
     await Promise.resolve()
     expect(shown).toEqual([`atlas@${HOST}`])
+    // Held while it runs: it ends with the command, not before.
+    expect(ended).toBe(0)
+    h.finish[1]!(0)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(ended).toBe(1)
+  })
+
+  it('runs a granted command even when the bar can’t be drawn', async () => {
+    const h = harness(on('atlas'), ['chat'])
+    ;(h.authority as unknown as { deps: AuthorityDeps }).deps.screen = () => {
+      throw new Error('quitting')
+    }
+    const granted = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const running = h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'e1', grant: granted.ok ? granted.result.grant! : '', command: 'cua-driver status' } as never)
+    h.finish[0]!(0)
+    expect((await running).ok).toBe(true)
   })
 
   it('tells a Hermes nothing about the computer while it’s off or no bot there is ticked', () => {

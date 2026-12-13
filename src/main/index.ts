@@ -96,7 +96,7 @@ import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } fr
 import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, thisComputerDeclaration, thisComputerState } from './thisComputer'
 import { driverPath } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
-import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, setPcControl, showScreenBar, stopControl } from './pcControl'
+import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
 import {
   appIconChoice,
   askHostAtLaunch,
@@ -1328,7 +1328,8 @@ function registerIpc(): void {
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
       // One bar, one Stop: it also ends what bots run here through Run on this computer.
       stopThisComputer()
-    }
+    },
+    screenStopped: () => stopThisComputer()
   })
   // Only the main window runs the poll loop and Settings. A docked chat shows another
   // dashboard's pages, so it must never hand over an action or change the setting.
@@ -1352,6 +1353,7 @@ function registerIpc(): void {
   initThisComputer({
     host: () => realDescriptorHost(app.getVersion(), driverPath()),
     screen: showScreenBar,
+    screenEnded: endScreenBar,
     run: runDeviceExec,
     notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.thisComputerChanged, state),
     redeclare: () => {
