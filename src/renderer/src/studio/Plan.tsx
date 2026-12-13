@@ -47,9 +47,9 @@ export function Plan({ v, to, focus, onScene }: { v: StudioView; to?: string; fo
   const has = (name: string) => v.pages.some(p => p.name.toLowerCase() === name.toLowerCase())
   const [place, setPlace] = useState<Place>(() => (has(START_HERE) || !v.board.length ? { page: START_HERE } : 'shots'))
   const [naming, setNaming] = useState<string | null>(null)
-  // a note on a beat, followed from elsewhere, opens the shot list
+  // a note on a beat, followed from elsewhere, opens that shot (the shot list, if it's gone)
   useEffect(() => {
-    if (focus) setPlace('shots')
+    if (focus) setPlace(v.board.some(b => b.id === focus.beat) ? { shot: focus.beat } : 'shots')
   }, [focus?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
   const others = v.pages.filter(p => !PAGE_STARTERS.some(s => s.toLowerCase() === p.name.toLowerCase()))
   const onPage = (name: string) => typeof place === 'object' && 'page' in place && place.page.toLowerCase() === name.toLowerCase()
