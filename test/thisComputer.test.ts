@@ -4,7 +4,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '/tmp' } }))
 
 const { DeviceAuthority, declarationFor, devicePage, GRANT_TTL_S, OFF_REASON } = await import('../src/main/thisComputer')
 const { detectDeviceFacts, runDeviceExec, scriptFor, shellPath, windowsGitBash } = await import('../src/main/thisComputerExec')
-const { applyEvent, emptyTranscript, failedResult, onUserComputer } = await import('../src/renderer/src/state/transcript')
+const { applyEvent, attachBoards, emptyTranscript, failedResult, fromHistory, onUserComputer } = await import('../src/renderer/src/state/transcript')
 
 import type { AskAnswer, AuthorityDeps } from '../src/main/thisComputer'
 import type { DescriptorHost, DeviceExecSpec, RunningDeviceExec } from '../src/main/thisComputerExec'
@@ -335,5 +335,14 @@ describe('Run on this computer: the step row’s mark', () => {
     let ran = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 't2', name: 'terminal', args: { command: 'ls', device: 'user' } } })
     ran = applyEvent(ran, { type: 'tool.complete', payload: { tool_id: 't2', name: 'terminal', result: '{"output": "x", "exit_code": 0}' } })
     expect(ran.items.at(-1)).not.toHaveProperty('notRun')
+  })
+
+  it('marks a refused step not run in saved history, and when a resume left its details out', () => {
+    const refused = '{"success": false, "error": "declined"}'
+    const saved = fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c1', args: { command: 'ls', device: 'user' }, content: refused, row_id: 1 } as never])
+    expect(saved[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
+    const bare = { ...emptyTranscript, items: fromHistory([{ role: 'tool', name: 'terminal', tool_call_id: 'c2', row_id: 2 } as never]) }
+    const filled = attachBoards(bare, new Map([['c2', refused]]), new Map([['c2', '{"command":"ls","device":"user"}']]))
+    expect(filled.items[0]).toMatchObject({ kind: 'tool', onUser: true, notRun: true })
   })
 })

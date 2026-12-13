@@ -1315,9 +1315,12 @@ export function attachBoards(
     const renamed = !!named && named.toLowerCase() !== item.name.toLowerCase() && !isWrapperName(item.name) && rawArgs !== undefined
     const given = (renamed ? undefined : item.args) ?? (shownArgs !== undefined ? toolDetail(shownArgs) : undefined)
     const noArgs = (renamed ? undefined : item.noArgs) ?? (verified && given === undefined ? (true as const) : undefined)
-    if ((!named || named === item.name) && board === (item.board ?? null) && result === item.result && given === item.args && noArgs === item.noArgs) return item
+    // A resume that left the call's details out still marks where it ran, and that it was refused there.
+    const onUser = item.onUser || onUserComputer(shownArgs)
+    const notRun = item.notRun || (onUser && answer !== undefined && failedResult(answer))
+    if ((!named || named === item.name) && board === (item.board ?? null) && result === item.result && given === item.args && noArgs === item.noArgs && onUser === !!item.onUser && notRun === !!item.notRun) return item
     changed = true
-    const next: ToolItem = { ...item, ...(named && named !== item.name ? { name: named } : {}), ...(board ? { board } : {}), result, args: given }
+    const next: ToolItem = { ...item, ...(named && named !== item.name ? { name: named } : {}), ...(board ? { board } : {}), ...(onUser ? { onUser: true } : {}), ...(notRun ? { notRun: true as const } : {}), result, args: given }
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next
@@ -1358,10 +1361,12 @@ export function withKeptDetails(state: TranscriptState, kept: TranscriptState | 
     // An envelope that named another tool gave that tool's arguments, not this one's.
     const args = diverged ? known.args : (item.args ?? known.args)
     const noArgs = diverged ? known.noArgs : (item.noArgs ?? known.noArgs)
-    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName)
+    const onUser = !!(item.onUser || known.onUser)
+    const notRun = !!(item.notRun || known.notRun)
+    if (name === item.name && board === item.board && result === item.result && args === item.args && noArgs === item.noArgs && legacyTitleName === item.legacyTitleName && onUser === !!item.onUser && notRun === !!item.notRun)
       return item
     changed = true
-    const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), ...(legacyTitleName ? { legacyTitleName } : {}), result, args }
+    const next: ToolItem = { ...item, ...(name !== item.name ? { name } : {}), ...(board ? { board } : {}), ...(legacyTitleName ? { legacyTitleName } : {}), ...(onUser ? { onUser: true } : {}), ...(notRun ? { notRun: true as const } : {}), result, args }
     if (noArgs) next.noArgs = noArgs
     else delete next.noArgs
     return next
