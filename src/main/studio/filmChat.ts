@@ -20,6 +20,8 @@ export interface ChatProduction {
   pinChat(agentId: string, chat: string, home?: string, name?: string): void
   /** A note was left in the bot's Bot Chat under this key. */
   noteLeft(agentId: string, key: string): void
+  /** A note couldn't be left yet: kept (with the production) until it is. */
+  noteOwed(agentId: string, key: string, text: string): void
   log(line: string): void
 }
 
@@ -177,10 +179,8 @@ export class FilmChats {
   private noting = new Set<string>()
   /** When a note was last refused for good (a plugin without the route, a Hermes that can't write notes): tried again only after a while. */
   private refused = new Map<string, number>()
-  /** Notes logged as not left, so each is logged once. */
+  /** Notes logged as not left, so each is logged once (for as long as the app runs: a few keys per bot and film). */
   private logged = new Set<string>()
-  /** Notes not left yet (the host away, a dropped request), by production and agent: sent again the next time Studio reaches the bot. */
-  private waiting = new Map<string, Map<string, string>>()
 
   /**
    * A note in the bot's Bot Chat, with no turn (the plugin's POST /studio/note): what Studio tells the person and the
@@ -191,11 +191,8 @@ export class FilmChats {
   async botChatNote(p: ChatProduction, a: Agent, key: string, text: string): Promise<boolean> {
     if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
     const k = `${p.id}\n${a.id}\n${key}`
-    const waits = `${p.id}\n${a.id}`
-    const wait = () => {
-      const w = this.waiting.get(waits) ?? new Map<string, string>()
-      this.waiting.set(waits, w.set(key, text))
-    }
+    // not left yet (the host away, a dropped request): the production keeps it, and the next reach sends it
+    const wait = () => p.noteOwed(a.id, key, text)
     const link = this.deps.link(a.host)
     if (!link?.isOpen()) return wait(), false
     const now = this.now()
@@ -206,7 +203,6 @@ export class FilmChats {
       const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
       await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
       this.refused.delete(k)
-      this.waiting.get(waits)?.delete(key)
       p.noteLeft(a.id, key)
       return true
     } catch (e) {
@@ -226,8 +222,7 @@ export class FilmChats {
   /** Notes not left yet, sent again now that Studio reaches the bot (with the moved note, if that one is still owed). */
   private async resend(p: ChatProduction, a: Agent): Promise<void> {
     await this.moved(p, a)
-    const w = this.waiting.get(`${p.id}\n${a.id}`)
-    for (const [key, text] of [...(w ?? [])]) if (key !== 'moved') await this.botChatNote(p, a, key, text)
+    for (const [key, text] of Object.entries(a.owed ?? {})) if (key !== 'moved') await this.botChatNote(p, a, key, text)
   }
 
   /** The Bot Chat hears that work on the film moved to the bot's chat for it. */

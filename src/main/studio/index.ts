@@ -47,16 +47,16 @@ export const STUDIO_IPC = {
 } as const
 
 const dataDir = () => join(app.getPath('userData'), 'studio')
-/** Where bot-started productions go: Videos, or home where the system names no Videos folder. */
-export const studioHome = () => {
-  let base: string
+/** Videos, or home where the system names no Videos folder (Linux without xdg-user-dirs). */
+const videosDir = () => {
   try {
-    base = app.getPath('videos')
+    return app.getPath('videos')
   } catch {
-    base = app.getPath('home')
+    return app.getPath('home')
   }
-  return join(base, 'Conduit Studio')
 }
+/** Where bot-started productions go. */
+export const studioHome = () => join(videosDir(), 'Conduit Studio')
 const registryFile = () => join(dataDir(), 'registry.json')
 const trustFile = () => join(dataDir(), 'commands.json')
 
@@ -579,7 +579,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (refused) throw new Error(refused)
       if (!studioWindow) return null
       const r = await dialog.showSaveDialog(studioWindow, {
-        defaultPath: join(app.getPath('videos'), cutCopyName(p.title, kind === 'approved' ? t('Approved Cut') : t('Working Cut'), new Date())),
+        defaultPath: join(videosDir(), cutCopyName(p.title, kind === 'approved' ? t('Approved Cut') : t('Working Cut'), new Date())),
         filters: [{ name: t('Video'), extensions: ['mp4'] }]
       })
       if (r.canceled || !r.filePath) return null
@@ -594,7 +594,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (!from) throw new Error(t('That Cut was made again since. Save the one showing now.'))
       if (!studioWindow) return null
       const r = await dialog.showSaveDialog(studioWindow, {
-        defaultPath: join(app.getPath('videos'), cutCopyName(p.title, String(a.name ?? ''), new Date())),
+        defaultPath: join(videosDir(), cutCopyName(p.title, String(a.name ?? ''), new Date())),
         filters: [{ name: t('Video'), extensions: ['mp4'] }]
       })
       if (r.canceled || !r.filePath) return null

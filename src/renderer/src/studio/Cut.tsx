@@ -74,6 +74,8 @@ export function Cut({
   const [hint, setHint] = useState('')
   // where a saved copy went (or why it wasn't saved), shown in the hint line for a while
   const [savedNote, setSavedNote] = useState<{ text: string; failed?: boolean } | null>(null)
+  // a save dialog is open: a second click doesn't stack another
+  const [asking, setAsking] = useState(false)
   // a full-quality export: how far it is while it runs, then where it went (until the person closes it)
   const ex = v.exporting
   const exportBusy = !!ex && !ex.done && !ex.error
@@ -328,11 +330,14 @@ export function Cut({
         </button>
         <button
           title={t('Save this Cut as a video file on your computer, as Studio plays it (preview size)')}
-          disabled={!c?.file}
+          disabled={!c?.file || asking}
           onClick={async () => {
-            if (!c?.file) return
+            if (!c?.file || asking) return
             const name = cuts.find(([id]) => id === pick)?.[1] ?? t('Working Cut')
-            const r = await host().act(v.id, { op: 'save-cut', file: c.file, name })
+            setAsking(true)
+            const r = await host()
+              .act(v.id, { op: 'save-cut', file: c.file, name })
+              .finally(() => setAsking(false))
             const saved = (r.ok as { saved?: string } | null)?.saved
             if (r.error) setSavedNote({ text: r.error, failed: true })
             else if (saved) setSavedNote({ text: t('Saved {file}', { file: saved }) })
@@ -343,9 +348,13 @@ export function Cut({
         {pick === 'working' || pick === 'approved' ? (
           <button
             title={t('Make this Cut again at the film’s full size from the original clips, and save it as a video file')}
-            disabled={!c?.file || exportBusy}
+            disabled={!c?.file || exportBusy || asking}
             onClick={async () => {
-              const r = await host().act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
+              if (asking) return
+              setAsking(true)
+              const r = await host()
+                .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
+                .finally(() => setAsking(false))
               if (r.error) setSavedNote({ text: r.error, failed: true })
             }}
           >

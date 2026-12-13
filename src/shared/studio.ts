@@ -592,6 +592,8 @@ export interface Agent {
   chatName?: string
   /** Notes Studio left in the bot's Bot Chat, by key (the film moving to its chat, a cut approved): each is left once. */
   noted?: string[]
+  /** Notes Studio still owes the bot's Bot Chat (the host was away, a request dropped), by key: sent the next time Studio reaches it, after a restart too. */
+  owed?: Record<string, string>
 }
 
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */
@@ -864,5 +866,6 @@ export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file
 export function cutCopyName(film: string, cut: string, day: Date): string {
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
   const name = [film.trim() || 'Film', cut.trim(), date].filter(Boolean).join(' - ')
-  return `${name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 150)}.mp4`
+  // cut by characters, not UTF-16 units, so an emoji isn't split (Windows refuses a lone half)
+  return `${[...name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-')].slice(0, 150).join('')}.mp4`
 }

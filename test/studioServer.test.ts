@@ -1492,6 +1492,8 @@ describe('the shelf', () => {
     expect(cutCopyName('Anime', 'Working Cut', new Date(2026, 11, 13, 8, 39))).toBe('Anime - Working Cut - 2026-12-13.mp4')
     expect(cutCopyName('A/B: "night"?', 'Pass 2', new Date(2026, 0, 5))).toBe('A-B- -night- - Pass 2 - 2026-01-05.mp4')
     expect(cutCopyName('  ', '', new Date(2026, 0, 5))).toBe('Film - 2026-01-05.mp4')
+    // a long name is cut by characters, never between an emoji's halves
+    expect(cutCopyName('a'.repeat(149) + '🎬', 'Working Cut', new Date(2026, 0, 5))).toBe('a'.repeat(149) + '🎬.mp4')
     const folder = tmp()
     const { p } = production(folder)
     const cut = join(folder, '.conduit-studio', 'cuts', 'cut-abc123.mp4')
@@ -2282,6 +2284,21 @@ describe('Hermes bots through their plugin', () => {
     await hp.call('notes', {}, { session: 'film-3', chat: 'Opening · Studio #3' })
     expect(p.agentById(id)?.chat).toBe('film-3')
     expect(String((await hp.call('join', { production: 'Opening night' }, { session: 'film-3', chat: 'Opening · Studio #3' })).data?.brief)).toContain('"Opening · Studio"')
+  })
+
+  it('keeps the Bot Chat notes it owes a bot with the production until they are left', async () => {
+    await hp.call('join')
+    const id = Object.values(p.view('', null).agents)[0].id
+    p.noteOwed(id, 'approved:c1', 'the cut was approved')
+    for (let i = 0; i < 25; i++) p.noteOwed(id, `approved:x${i}`, 'x')
+    expect(Object.keys(p.agentById(id)?.owed ?? {})).toHaveLength(20)
+    expect(p.agentById(id)?.owed?.['approved:c1']).toBeUndefined() // the newest 20
+    p.noteLeft(id, 'approved:x24')
+    expect(p.agentById(id)?.owed?.['approved:x24']).toBeUndefined()
+    expect(p.agentById(id)?.noted).toContain('approved:x24')
+    // a note already left is never owed again
+    p.noteOwed(id, 'approved:x24', 'x')
+    expect(p.agentById(id)?.owed?.['approved:x24']).toBeUndefined()
   })
 
   it('remembers the last 50 Bot Chat notes for a bot, and the moved note always', async () => {
