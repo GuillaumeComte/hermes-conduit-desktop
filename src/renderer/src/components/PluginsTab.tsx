@@ -225,6 +225,12 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     }
   }, [])
 
+  /**
+   * The bot's lists read again after a change, and the catalog too while none has been drawn: a
+   * change that lands while the first catalog read is out replaces that load, and its answer with it.
+   */
+  const reload = (withHub = true) => latestLoad.current(!catalogShown.current, withHub)
+
   /** Whether the bot a change was started on is still the one on screen: its outcome is drawn only there. */
   const stillOn = (asked: string) => shownProfile.current === asked
 
@@ -249,9 +255,9 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       // switch or the row drew ahead of it. Either way it's read again once its cache has let go of
       // this change or an earlier one (HUB_CACHE_MS).
       if (mounted.current) {
-        void latestLoad.current(false, failed)
+        void reload(failed)
         if (settleRead.current) clearTimeout(settleRead.current)
-        settleRead.current = setTimeout(() => void latestLoad.current(false), HUB_CACHE_MS)
+        settleRead.current = setTimeout(() => void reload(), HUB_CACHE_MS)
       }
     }
   }
@@ -266,7 +272,8 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
     act(plugin.name, async () => {
       setInstalled(list => list && list.map(p => (p.name === plugin.name ? { ...p, status: on ? 'enabled' : 'disabled' } : p)))
       const answer = (await managePlugins(rpc, profile, 'toggle', { key: manageKey(plugin), enable: on })) as { restart_required?: unknown } | null
-      // Turning one off waits for a restart; on loads it live when the gateway can.
+      // Turning one off waits for a restart; on loads it live when the gateway can. The restart
+      // banner is the gateway's, so it shows whichever bot is on screen by then.
       if (!on || answer?.restart_required === true) setRestart(true)
     })
 
@@ -276,7 +283,6 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
       if (outcome.kind === 'consent') {
         // Approved after another bot came on screen: nothing is sent for the one no longer shown.
         if ((await confirm(`${t('Plugin requires approval for {name}', { name: plugin.name })}\n\n${outcome.lines.join('\n')}`)) && shown()) {
-          setBusy(null)
           await update(plugin, true)
         }
         return
@@ -406,7 +412,7 @@ export function PluginsTab({ profile, query, host }: { profile: string; query: s
                         pluginKey={typeof row.key === 'string' && row.key ? row.key : plugin.name}
                         row={row}
                         profile={profile}
-                        onSaved={() => void latestLoad.current(false, false)}
+                        onSaved={() => void reload(false)}
                       />
                     ) : null
                   })()}

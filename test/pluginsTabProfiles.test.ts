@@ -38,11 +38,17 @@ let installGate: Promise<void> | null = null
 let refuseToggle = false
 // A confirmation held until the test answers it.
 let askGate: Promise<boolean> | null = null
+// The catalog held until the test lets it answer, and an update that asks for consent first.
+let catalogGate: Promise<void> | null = null
+let updateAsksConsent = false
 
 const http = vi.fn(async (_method: string, path: string) => {
   reads.push(path)
   if (path.startsWith('/api/dashboard/plugins/hub')) return hub
-  if (path === '/api/plugins/conduit_push/plugin-catalog') return CATALOG
+  if (path === '/api/plugins/conduit_push/plugin-catalog') {
+    if (catalogGate) await catalogGate
+    return CATALOG
+  }
   throw Object.assign(new Error('Not Found'), { code: 404 })
 })
 const rpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
@@ -52,6 +58,7 @@ const rpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
     if (installGate) await installGate
     return { ok: true, plugin_name: 'claude_sdk', restart_required: false }
   }
+  if (params.action === 'update' && updateAsksConsent && params.accept_capabilities !== true) return { consent_required: true, delta_lines: ['Adds a tool'] }
   if (params.action === 'toggle' && refuseToggle) throw new Error('Hermes refused it.')
   return { ok: true }
 })
@@ -110,6 +117,8 @@ beforeEach(() => {
   installGate = null
   refuseToggle = false
   askGate = null
+  catalogGate = null
+  updateAsksConsent = false
   localStorage.clear()
 })
 afterEach(() => {
@@ -282,6 +291,73 @@ describe("A change's outcome across a bot switch", () => {
       await settle()
       await settle()
       expect(calls.filter(c => c.action === 'remove')).toEqual([])
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('an Install confirmed after another bot came on screen installs nothing', async () => {
+    let answer = (_yes: boolean) => undefined as void
+    askGate = new Promise<boolean>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      const row = [...view.host.querySelectorAll('.cap-row-block')].find(r => r.textContent?.includes('Claude Subscription SDK')) as HTMLElement
+      await act(async () => button(row, 'Install').click())
+      await settle()
+      view.rerender('raiden')
+      await settle()
+      await act(async () => answer(true))
+      await settle()
+      await settle()
+      expect(calls.filter(c => c.action === 'install')).toEqual([])
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("an update's consent given after another bot came on screen sends no second update, and leaves no row busy", async () => {
+    hub = { plugins: [{ ...NAHIDA_SDK.hub.plugins[0], update_available: true }] }
+    listed = { plugins: [{ ...NAHIDA_SDK.listed.plugins[0], update_available: true }] }
+    updateAsksConsent = true
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      let answer = (_yes: boolean) => undefined as void
+      askGate = new Promise<boolean>(resolve => (answer = resolve))
+      await act(async () => button(view.host, 'Update').click())
+      await settle()
+      await settle()
+      expect(calls.filter(c => c.action === 'update')).toHaveLength(1)
+      view.rerender('raiden')
+      await settle()
+      await act(async () => answer(true))
+      await settle()
+      await settle()
+      expect(calls.filter(c => c.action === 'update' && c.accept_capabilities === true)).toEqual([])
+      expect(view.host.textContent).not.toContain('Working…')
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('a change that lands while the first catalog read is out reads the catalog again', async () => {
+    hub = NAHIDA_SDK.hub
+    listed = NAHIDA_SDK.listed
+    let answer = () => undefined as void
+    catalogGate = new Promise<void>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      // Only the bot's own plugin is drawn: the catalog hasn't answered.
+      const before = view.host.querySelectorAll('.cap-row-block').length
+      await act(async () => view.host.querySelector<HTMLInputElement>('input[role="switch"][aria-label="claude_sdk"]')!.click())
+      await settle()
+      catalogGate = null
+      await act(async () => answer())
+      await settle()
+      await settle()
+      expect(reads.filter(p => p.includes('catalog')).length).toBeGreaterThanOrEqual(2)
+      expect(view.host.querySelectorAll('.cap-row-block').length).toBeGreaterThan(before)
     } finally {
       view.unmount()
     }
