@@ -415,6 +415,18 @@ describe('the Shelf, drawn', () => {
     await act(async () => landed({ error: 'Nahida is gone' }))
     act(() => card('Hero').click())
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')?.value).toBe('cooler')
+    // with why it didn't go
+    expect(element.querySelector('.review .ask .stale')?.textContent).toBe('Nahida is gone')
+    // while one goes, the words stay as sent
+    act$.mockImplementationOnce(() => new Promise(r => (landed = r)))
+    act(() => button('Send to').click())
+    expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.readOnly).toBe(true)
+    await act(async () => landed({ error: 'Still gone' }))
+    expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.readOnly).toBe(false)
+    // a version gone from the shelf takes its draft with it
+    expect(drafts.current.has('hero1')).toBe(true)
+    draw(view([files[1]]))
+    expect(drafts.current.has('hero1')).toBe(false)
   })
 
   it('opens a sent note on its clip at its moment with its marks drawn, and lets the player work under them', () => {

@@ -593,6 +593,11 @@ describe('the person adds what they made elsewhere', () => {
     writeFileSync(join(out, 'moon.png'), 'moon')
     p.publish('Nahida', join(out, 'moon.png'), { title: 'Moon' })
     expect(p.publish('Nahida', join(out, 'moon.png'), { title: 'Moon', prompt: 'A pale moon', tool: 'Flux' })).toMatchObject({ unchanged: true, prompt: 'A pale moon', tool: 'Flux' })
+    // and the tool alone, when the prompt was there already, is kept too; neither replaces one it had
+    writeFileSync(join(out, 'star.png'), 'star')
+    p.publish('Nahida', join(out, 'star.png'), { title: 'Star', prompt: 'A star' })
+    expect(p.publish('Nahida', join(out, 'star.png'), { title: 'Star', prompt: 'A star', tool: 'Flux' })).toMatchObject({ unchanged: true, prompt: 'A star', tool: 'Flux' })
+    expect(p.publish('Nahida', join(out, 'star.png'), { title: 'Star', prompt: 'Another', tool: 'Imagen' })).toMatchObject({ prompt: 'A star', tool: 'Flux' })
   })
 
   it('adds what lands in the Inbox folder once it stops changing, and moves it to Added', async () => {

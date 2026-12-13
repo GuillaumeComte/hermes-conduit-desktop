@@ -3331,7 +3331,10 @@ export class Production extends EventEmitter {
       // and a prompt it didn't have, given now (a retry that names what it was made from), is kept on it
       if (o.prompt?.trim() && !dup.prompt) {
         dup.prompt = o.prompt.trim()
-        if (o.tool?.trim() && !dup.tool) dup.tool = o.tool.trim()
+        changed = true
+      }
+      if (o.tool?.trim() && !dup.tool) {
+        dup.tool = o.tool.trim()
         changed = true
       }
       if (changed) this.push()
