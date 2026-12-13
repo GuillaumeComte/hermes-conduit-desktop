@@ -192,13 +192,24 @@ export function Cut({
         const track = rng?.track ?? 'picture'
         setRng(e.key === 'i' ? { a: f, b: Math.max(f, rng?.b ?? f), track } : { a: Math.min(f, rng?.a ?? f), b: f, track })
       }
-      // an open menu takes Escape for itself: the selection stays
-      if (e.key === 'Escape' && saveMenu) return setSaveMenu(false)
       if (e.key === 'Escape') (setComposing(false), setRng(null), setSrcPick(null))
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
   })
+
+  // an open Save video menu takes Escape for itself, before any box or the Cut's keys see it: the selection stays
+  useEffect(() => {
+    if (!saveMenu) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      e.preventDefault()
+      setSaveMenu(false)
+    }
+    addEventListener('keydown', onKey, true)
+    return () => removeEventListener('keydown', onKey, true)
+  }, [saveMenu])
 
   const add = async (now: boolean, as: ChangeKind = kind) => {
     if (busy) return

@@ -2084,6 +2084,8 @@ export class Production extends EventEmitter {
         step(1)
         full.push({ ...item, file })
       }
+      // a Stop during the last shot's conform: never assembled for nothing
+      if (stopped()) throw new Error('stopped')
       state.progress = 0.96
       this.push()
       // a Cut assembled before Cuts kept their mix takes the plan's
@@ -2097,9 +2099,10 @@ export class Production extends EventEmitter {
     } catch (e) {
       const why = stopped() ? EXPORT_STOPPED : String((e as Error).message || e).slice(0, 300)
       Object.assign(state, { error: why })
-      delete state.stopping
       if (!this.exportStop) this.log(`Export failed: ${why}`)
     } finally {
+      // whichever way it ended, it isn't stopping any more
+      delete state.stopping
       this.exportStop = false
       rmSync(dir, { recursive: true, force: true })
       this.push()
