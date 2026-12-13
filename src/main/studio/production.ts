@@ -3118,11 +3118,26 @@ export class Production extends EventEmitter {
   /** A note Studio left in the bot's Bot Chat (filmChat.ts), so it is left once. */
   noteLeft(agentId: string, key: string): void {
     const a = this.s.agents[agentId]
-    if (!a || a.noted?.includes(key)) return
+    if (!a) return
+    const owed = !!a.owed && key in a.owed
+    if (owed) {
+      const { [key]: _left, ...rest } = a.owed!
+      a.owed = Object.keys(rest).length ? rest : undefined
+    }
+    if (a.noted?.includes(key)) return void (owed && this.push())
     // the last 50 notes, and the moved note always: Studio checks that one on every reach
     const kept = [...(a.noted ?? []), key]
     const others = kept.filter((k) => k !== 'moved').slice(-50)
     a.noted = kept.includes('moved') ? ['moved', ...others] : others
+    this.push()
+  }
+
+  /** A Bot Chat note Studio couldn't leave yet, kept with the production (the newest 20) so a restart doesn't lose it. */
+  noteOwed(agentId: string, key: string, text: string): void {
+    const a = this.s.agents[agentId]
+    if (!a || a.noted?.includes(key) || a.owed?.[key] === text) return
+    const { [key]: _old, ...rest } = a.owed ?? {}
+    a.owed = Object.fromEntries([...Object.entries(rest), [key, text]].slice(-20))
     this.push()
   }
 

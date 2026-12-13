@@ -2212,6 +2212,21 @@ describe('Hermes bots through their plugin', () => {
     expect(String((await hp.call('join', { production: 'Opening night' }, { session: 'film-3', chat: 'Opening · Studio #3' })).data?.brief)).toContain('"Opening · Studio"')
   })
 
+  it('keeps the Bot Chat notes it owes a bot with the production until they are left', async () => {
+    await hp.call('join')
+    const id = Object.values(p.view('', null).agents)[0].id
+    p.noteOwed(id, 'approved:c1', 'the cut was approved')
+    for (let i = 0; i < 25; i++) p.noteOwed(id, `approved:x${i}`, 'x')
+    expect(Object.keys(p.agentById(id)?.owed ?? {})).toHaveLength(20)
+    expect(p.agentById(id)?.owed?.['approved:c1']).toBeUndefined() // the newest 20
+    p.noteLeft(id, 'approved:x24')
+    expect(p.agentById(id)?.owed?.['approved:x24']).toBeUndefined()
+    expect(p.agentById(id)?.noted).toContain('approved:x24')
+    // a note already left is never owed again
+    p.noteOwed(id, 'approved:x24', 'x')
+    expect(p.agentById(id)?.owed?.['approved:x24']).toBeUndefined()
+  })
+
   it('remembers the last 50 Bot Chat notes for a bot, and the moved note always', async () => {
     await hp.call('join')
     const id = Object.values(p.view('', null).agents)[0].id
