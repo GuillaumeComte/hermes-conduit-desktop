@@ -590,6 +590,8 @@ export interface Agent {
   home?: string
   /** The title Studio gave that chat: Hermes keeps it when it compacts the chat into a new one, so a call from a chat of that title is the same chat. */
   chatName?: string
+  /** Notes Studio left in the bot's Bot Chat, by key (the film moving to its chat, a cut approved): each is left once. */
+  noted?: string[]
 }
 
 /** The title Studio gives a bot's chat for a film (Hermes keeps it when it compacts the chat into a new one). */

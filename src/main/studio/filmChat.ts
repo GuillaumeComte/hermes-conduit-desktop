@@ -18,6 +18,8 @@ export interface ChatProduction {
   agentById(id: string): Agent | undefined
   /** Pins the agent to its film chat (by the title it got, when it got one): Studio reaches it only there from now on. */
   pinChat(agentId: string, chat: string, home?: string, name?: string): void
+  /** A note was left in the bot's Bot Chat under this key. */
+  noteLeft(agentId: string, key: string): void
   log(line: string): void
 }
 
@@ -33,6 +35,11 @@ interface Transcript {
   content?: unknown
   display_kind?: string | null
 }
+
+const BASE = '/api/plugins/conduit_push'
+
+/** A note's key as the plugin takes it: letters, digits and :._-, at most 160. */
+export const noteKey = (production: string, key: string): string => `${production}:${key}`.replace(/[^A-Za-z0-9:._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 160)
 
 /** The most of the earlier chat the handoff carries. */
 export const HANDOFF_CHARS = 6000
@@ -77,7 +84,11 @@ export class FilmChats {
 
   /** The bot's film chat, made (with its handoff) the first time; `first` is a hidden turn that starts it. */
   async ensure(p: ChatProduction, a: Agent, first?: string): Promise<{ chat: string; started: boolean }> {
-    if (a.chat) return { chat: a.chat, started: false }
+    if (a.chat) {
+      // a chat made before Studio said so in the Bot Chat (Anime's): it says so now, once
+      void this.moved(p, a)
+      return { chat: a.chat, started: false }
+    }
     if (a.kind !== 'hermes' || !a.host) throw new Error('Only a Hermes bot has a film chat here.')
     const k = `${p.id}\n${a.id}`
     const making = this.making.get(k)
@@ -148,8 +159,54 @@ export class FilmChats {
     // an untitled chat pins '' as its name: Studio names no chat to the bot, rather than the title another chat has
     p.pinChat(a.id, stored, home, name ?? '')
     p.log(`${a.name} has a chat for this film now`)
+    void this.moved(p, p.agentById(a.id) ?? a)
     if (!owned && first?.trim()) await this.hidden(link, session, a.profile, first)
     return stored
+  }
+
+  /** Notes being left, so two callers at once leave one. */
+  private noting = new Set<string>()
+
+  /**
+   * A note in the bot's Bot Chat, with no turn (the plugin's POST /studio/note): what Studio tells the person and the
+   * bot there, so the Bot Chat says where the film stands. Left once per key; false when it wasn't (an older plugin,
+   * the host away), and the next milestone tries its own.
+   */
+  async botChatNote(p: ChatProduction, a: Agent, key: string, text: string): Promise<boolean> {
+    if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
+    const link = this.deps.link(a.host)
+    if (!link?.isOpen()) return false
+    const k = `${p.id}\n${a.id}\n${key}`
+    if (this.noting.has(k)) return false
+    this.noting.add(k)
+    try {
+      const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
+      await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
+      p.noteLeft(a.id, key)
+      return true
+    } catch (e) {
+      p.log(`${a.name}'s Bot Chat didn't get Studio's note: ${(e as Error).message || 'refused'}`)
+      return false
+    } finally {
+      this.noting.delete(k)
+    }
+  }
+
+  /** The Bot Chat hears that work on the film moved to the bot's chat for it. */
+  moved(p: ChatProduction, a: Agent): Promise<boolean> {
+    const name = a.chatName ?? filmChatTitle(p.title)
+    return this.botChatNote(
+      p,
+      a,
+      'moved',
+      `Conduit Studio: work on the film "${p.title}" moved to its own chat${name ? `, "${name}"` : ''}. Studio's notes and changes for the film go there now.`
+    )
+  }
+
+  /** Each bot's Bot Chat hears that the person approved a cut of the film. */
+  async approved(p: ChatProduction & { filmChatAgents(): Agent[] }, cut: string, shots: number): Promise<void> {
+    const text = `Conduit Studio: the cut of "${p.title}" was approved in Studio (${shots === 1 ? '1 shot' : `${shots} shots`} newly approved).`
+    await Promise.all(p.filmChatAgents().map(a => this.botChatNote(p, a, `approved:${cut}`, text)))
   }
 
   private async hidden(link: HermesLink, session_id: string, profile: string | undefined, text: string): Promise<void> {

@@ -3,12 +3,17 @@ import { FilmChats, HANDOFF_CHARS, handoffFrom, type ChatProduction } from '../s
 import type { HermesLink } from '../src/main/studio/hermes'
 import type { Agent } from '../src/shared/studio'
 
-function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean } = {}) {
+function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean; noteRefused?: boolean } = {}) {
   const calls: { method: string; params: Record<string, unknown> }[] = []
+  const notes: { path: string; body: unknown }[] = []
   const link = {
     isOpen: () => true,
     current: () => ({ sessionAuthority: o.owned === true }),
-    http: async () => ({}),
+    http: async (_method: string, path: string, body: unknown) => {
+      if (o.noteRefused) throw new Error('409 The note wasn’t written: no Bot Chat yet')
+      notes.push({ path, body })
+      return { ok: true }
+    },
     studioFile: async () => new Response(''),
     upload: async () => ({}),
     rpc: async (method: string, params: Record<string, unknown> = {}) => {
@@ -21,11 +26,11 @@ function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean 
       return {}
     }
   } as unknown as HermesLink
-  return { link, calls }
+  return { link, calls, notes }
 }
 
-function production(a: Agent): ChatProduction & { logs: string[] } {
-  const agents: Record<string, Agent> = { [a.id]: a }
+function production(a: Agent, ...more: Agent[]): ChatProduction & { logs: string[]; filmChatAgents(): Agent[] } {
+  const agents: Record<string, Agent> = Object.fromEntries([a, ...more].map(x => [x.id, x]))
   const logs: string[] = []
   return {
     id: 'p1',
@@ -33,9 +38,15 @@ function production(a: Agent): ChatProduction & { logs: string[] } {
     logs,
     agentById: id => agents[id],
     pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
+    noteLeft: (id, key) => {
+      agents[id].noted = [...(agents[id].noted ?? []), key]
+    },
+    filmChatAgents: () => Object.values(agents).filter(x => x.kind === 'hermes' && !!x.chat),
     log: line => logs.push(line)
   }
 }
+
+const settle = () => new Promise(r => setTimeout(r, 0))
 
 const nahida = (): Agent => ({ id: 'hermes-nahida-ab12', name: 'Nahida', kind: 'hermes', host: 'https://h', profile: 'nahida', sessionId: 'bot-chat', joined: 1, lastCall: 1 })
 
@@ -133,5 +144,61 @@ describe('a bot’s chat for a film', () => {
     expect(c.chat).toBeUndefined()
     expect((await chats3.ensure(p3, c)).chat).toBe('film-9')
     expect(third.calls.filter(x => x.method === 'prompt.submit')).toHaveLength(1)
+  })
+})
+
+describe('the Bot Chat hearing where a film stands', () => {
+  it('says once that work on the film moved to the bot’s new chat, in the bot’s own profile, with no turn', async () => {
+    const { link, notes, calls } = hermes()
+    const chats = new FilmChats({ link: () => link })
+    const a = nahida()
+    const p = production(a)
+    await chats.ensure(p, a)
+    await settle()
+    expect(notes).toEqual([
+      {
+        path: '/api/plugins/conduit_push/studio/note?profile=nahida',
+        body: { key: 'p1:moved', text: "Conduit Studio: work on the film \"Lantern Night\" moved to its own chat, \"Lantern Night · Studio\". Studio's notes and changes for the film go there now." }
+      }
+    ])
+    // a note, never a turn
+    expect(calls.filter(c => c.method === 'prompt.submit')).toHaveLength(0)
+    expect(a.noted).toEqual(['moved'])
+    await chats.ensure(p, a)
+    await settle()
+    expect(notes).toHaveLength(1)
+  })
+
+  it('says it for a chat made before Studio did (Anime’s), the next time Studio reaches the bot there', async () => {
+    const { link, notes } = hermes()
+    const chats = new FilmChats({ link: () => link })
+    const a = { ...nahida(), chat: 'film-1', sessionId: 'film-1', home: 'bot-chat', chatName: 'Lantern Night · Studio' }
+    const p = production(a)
+    expect((await chats.ensure(p, a)).started).toBe(false)
+    await settle()
+    expect(notes.map(n => (n.body as { key: string }).key)).toEqual(['p1:moved'])
+  })
+
+  it('tells each bot’s Bot Chat when a cut is approved, once for that cut', async () => {
+    const { link, notes } = hermes()
+    const chats = new FilmChats({ link: () => link })
+    const a = { ...nahida(), chat: 'film-1', noted: ['moved'] }
+    const mcp: Agent = { id: 'c1', name: 'Desktop chat', kind: 'mcp', joined: 1, lastCall: 1 }
+    const p = production(a, mcp)
+    await chats.approved(p, 'cut abc/1', 3)
+    await chats.approved(p, 'cut abc/1', 3)
+    expect(notes).toEqual([
+      { path: '/api/plugins/conduit_push/studio/note?profile=nahida', body: { key: 'p1:approved:cut-abc-1', text: 'Conduit Studio: the cut of "Lantern Night" was approved in Studio (3 shots newly approved).' } }
+    ])
+  })
+
+  it('says in the log when the Bot Chat didn’t get the note, and tries again next time', async () => {
+    const { link } = hermes({ noteRefused: true })
+    const chats = new FilmChats({ link: () => link })
+    const a = { ...nahida(), chat: 'film-1' }
+    const p = production(a)
+    expect(await chats.moved(p, a)).toBe(false)
+    expect(p.logs.at(-1)).toContain("Nahida's Bot Chat didn't get Studio's note")
+    expect(a.noted).toBeUndefined()
   })
 })
