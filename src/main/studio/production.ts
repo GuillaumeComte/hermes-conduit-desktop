@@ -2569,12 +2569,14 @@ export class Production extends EventEmitter {
             .map(x => `${x.id} "${x.text.slice(0, 90)}"`)
             .join('; ')}. Call ${notes} to get them with their frames, exact ranges and what is pinned. Treat them as one set: work out how they affect each other first, then make them, keep everything pinned, and close each with ${ack}. ${roomTalk(a) ? `Ask or answer about a note on its thread with ${reply}; anything about the whole film, just say here: ${this.person} reads this ${a.chat ? 'chat' : 'conversation'} in Studio.` : `${cap(this.person)} reads Studio, not your chat: ask or answer there with ${reply}.`}${this.stillOpen(a.id, ns)}`
     if (caps.live) {
+      // the Room's conversation with an agent Studio runs shows what Studio sent it, in a line, once (not again on a re-poke),
+      // before the poke: Claude's poke resolves on its first words, which belong under this line
+      const shown = roomTalk(a) === 'stream' && ns.some(x => !x.pokes)
+      if (shown) this.chatLine(a.id, 'studio', answer !== undefined ? `${cap(this.person)} answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
-      // the Room's conversation with an agent Studio runs shows what Studio sent it, in a line, once (not again on a re-poke)
-      if (r.ok && roomTalk(a) === 'stream' && ns.some(x => x.pokes === 1))
-        this.chatLine(a.id, 'studio', answer !== undefined ? `${cap(this.person)} answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
+      if (shown && !r.ok) this.chatLine(a.id, 'studio', `Not delivered yet: ${r.why}. ${a.name} gets it when it next checks.`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
     this.log(`${n.batch ?? n.id} to ${a.name}: ${n.delivery}`)
   }

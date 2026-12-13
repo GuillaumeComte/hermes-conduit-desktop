@@ -126,6 +126,19 @@ describe('changes are collected and sent together', () => {
     const mcp = p.join({ kind: 'mcp', name: 'Desktop chat' })
     expect(await p.chatSay(mcp.id, 'hi')).toMatchObject({ ok: false })
     expect(p.view('', null).chats?.[mcp.id]).toBeUndefined()
+    // Claude's poke resolves on its first words: they land under the line that sent the change
+    const { p: q, reach } = production()
+    const c = q.join({ kind: 'claude-code', sessionId: 'studio-claude-def456', name: 'Claude' })
+    reach.poke = async () => {
+      q.said('studio-claude-def456', 'Brightening shot 1.')
+      return { ok: true }
+    }
+    await q.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: c.id })
+    expect((q.view('', null).chats?.[c.id] ?? []).map(l => l.text)).toEqual(['Sent B-1: 1 change', 'Brightening shot 1.'])
+    // a poke that fails says so under the line
+    reach.poke = async () => ({ ok: false, why: 'Claude Code is not signed in' })
+    await q.addChange({ where: 'stage', t: 2, text: 'Slower', now: true, to: c.id })
+    expect((q.view('', null).chats?.[c.id] ?? []).slice(-2).map(l => l.text)).toEqual(['Sent B-2: 1 change', 'Not delivered yet: Claude Code is not signed in. Claude gets it when it next checks.'])
     // forgetting the agent forgets its conversation
     p.forget(a.id)
     expect(p.view('', null).chats?.[a.id]).toBeUndefined()
