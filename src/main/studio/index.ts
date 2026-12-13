@@ -175,7 +175,7 @@ function agentProductionOf(a: { sessionId?: string; id?: string }): CodexProduct
 /** The dashboards Conduit is connected to, for the Hermes bots' relay; main's index sets them once. */
 let hermesHosts: { hosts: () => string[]; link: (host: string) => HermesLink | null } = { hosts: () => [], link: () => null }
 /** The address of Conduit's own chat page for a chat, docked (main's index sets it): '' when the app page isn't loaded. */
-let chatPage: (chat: { id: string; host: string; profile: string; title: string; author: string }) => string = () => ''
+let chatPage: (chat: { id: string; host: string; profile: string; title: string; author: string; studio: true }) => string = () => ''
 /** Main's index says how a docked chat in Studio's window is let in and wired (its gateway calls and events). */
 let watchChats: (win: BrowserWindow) => void = () => {}
 export function setStudioChats(c: { page: typeof chatPage; watch: typeof watchChats }): void {
@@ -561,7 +561,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (agent.kind === 'hermes' && agent.host && !hermesHosts.hosts().includes(agent.host))
         throw new Error(`${agent.name}’s Hermes isn’t connected in Conduit right now. Open its dashboard, then try again.`)
       const { chat } = await filmChats.ensure(p, agent)
-      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: agent.chatName ?? filmChatTitle(p.title), author: agent.name })
+      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: agent.chatName ?? filmChatTitle(p.title), author: agent.name, studio: true })
       if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
       return { url }
     }

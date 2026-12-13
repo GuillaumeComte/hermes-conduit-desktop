@@ -808,6 +808,8 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
         />
       ) : null}
       <main className="chat chat-window-chat" ref={pane} aria-label={title}>
+        {/* in Conduit Studio's Room the Room names the bot and the film: no header (Eric, 2026-12-13) */}
+        {request.studio ? null : (
         <ChatHeader
           title={title}
           working={running}
@@ -882,6 +884,7 @@ function WindowChat({ request, status }: { request: ChatWindowRequest; status: C
             )
           }
         />
+        )}
         <AskedQuestionBar rows={askedHere} onChanged={() => void waiting.refresh()} liveId={chat.liveId} />
         <FileLinks.Provider value={fileLinks}>
           <WorkLinks.Provider value={workLinkActions}>

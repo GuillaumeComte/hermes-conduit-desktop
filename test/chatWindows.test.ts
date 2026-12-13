@@ -136,6 +136,10 @@ describe('chat windows of their own', () => {
     expect(dockedChatRequest(src, '')).toBeNull()
     // A dev server's page works the same.
     expect(dockedChatRequest(dockedChatUrl('http://localhost:5173/', chat), 'http://localhost:5173/')).toEqual({ ...chat, docked: true })
+    // Studio's Room docks a film chat with no header; only a docked page reads that
+    const film = dockedChatUrl(main, { ...chat, studio: true })
+    expect(chatWindowRequest(film.slice(main.length))).toEqual({ ...chat, docked: true, studio: true })
+    expect(chatWindowRequest(`#chat=${encodeURIComponent(JSON.stringify({ ...chat, studio: true }))}`)).toEqual(chat)
   })
 
   it('docks another dashboard’s Pulse feed the same way, and reads a docked chat’s words and new chat', () => {
