@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FilmChats, HANDOFF_CHARS, handoffFrom, type ChatProduction } from '../src/main/studio/filmChat'
+import { FilmChats, HANDOFF_CHARS, NOTE_RETRY_MS, handoffFrom, type ChatProduction } from '../src/main/studio/filmChat'
 import type { HermesLink } from '../src/main/studio/hermes'
 import type { Agent } from '../src/shared/studio'
 
@@ -192,13 +192,33 @@ describe('the Bot Chat hearing where a film stands', () => {
     ])
   })
 
-  it('says in the log when the Bot Chat didn’t get the note, and tries again next time', async () => {
-    const { link } = hermes({ noteRefused: true })
-    const chats = new FilmChats({ link: () => link })
+  it('logs a refused note once, and tries it again only after a while', async () => {
+    const o = { noteRefused: true }
+    const { link, notes } = hermes(o)
+    let t = 1_000_000
+    const chats = new FilmChats({ link: () => link, now: () => t })
     const a = { ...nahida(), chat: 'film-1' }
     const p = production(a)
     expect(await chats.moved(p, a)).toBe(false)
-    expect(p.logs.at(-1)).toContain("Nahida's Bot Chat didn't get Studio's note")
+    expect(p.logs.filter(l => l.includes("Nahida's Bot Chat didn't get Studio's note"))).toHaveLength(1)
+    // every note and Room opening reaches the bot: no new try, no new log line
+    for (let i = 0; i < 5; i++) await chats.ensure(p, a)
+    await settle()
+    expect(p.logs.filter(l => l.includes("didn't get Studio's note"))).toHaveLength(1)
     expect(a.noted).toBeUndefined()
+    // the plugin updated: after the wait, it lands
+    o.noteRefused = false
+    t += NOTE_RETRY_MS
+    expect(await chats.moved(p, a)).toBe(true)
+    expect(notes).toHaveLength(1)
+    expect(a.noted).toEqual(['moved'])
+  })
+
+  it('names no chat in the note when the chat was made untitled', async () => {
+    const { link, notes } = hermes()
+    const chats = new FilmChats({ link: () => link })
+    const a = { ...nahida(), chat: 'film-1', chatName: '' }
+    await chats.moved(production(a), a)
+    expect((notes[0].body as { text: string }).text).toBe("Conduit Studio: work on the film \"Lantern Night\" moved to its own chat. Studio's notes and changes for the film go there now.")
   })
 })

@@ -27,6 +27,8 @@ export interface FilmChatDeps {
   link(host: string): HermesLink | null
   /** Who directs, as the bot reads it ("Eric"; "the person directing" when unknown). */
   person?: () => string
+  /** The clock (tests). */
+  now?: () => number
 }
 
 interface Transcript {
@@ -68,11 +70,18 @@ export function handoffFrom(messages: Transcript[], title: string, max = HANDOFF
   return lines.join('\n')
 }
 
+/** How long a refused Bot Chat note waits before Studio tries it again. */
+export const NOTE_RETRY_MS = 30 * 60_000
+
 export class FilmChats {
   /** Chats being made, so a note and the Room opening at once make one. */
   private making = new Map<string, Promise<string>>()
 
   constructor(private deps: FilmChatDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
 
   private person(): string {
     return this.deps.person?.() || 'the person directing'
@@ -166,26 +175,33 @@ export class FilmChats {
 
   /** Notes being left, so two callers at once leave one. */
   private noting = new Set<string>()
+  /** When a note was last refused (an older plugin without the route, say): tried again only after a while, and logged once. */
+  private refused = new Map<string, number>()
 
   /**
    * A note in the bot's Bot Chat, with no turn (the plugin's POST /studio/note): what Studio tells the person and the
-   * bot there, so the Bot Chat says where the film stands. Left once per key; false when it wasn't (an older plugin,
-   * the host away), and the next milestone tries its own.
+   * bot there, so the Bot Chat says where the film stands. Left once per key; false when it wasn't. The host away
+   * tries again the next time Studio reaches the bot; a refusal (an older plugin) is logged once and tried again only
+   * after `NOTE_RETRY_MS`, so a plugin without the route doesn't fill Activity.
    */
   async botChatNote(p: ChatProduction, a: Agent, key: string, text: string): Promise<boolean> {
     if (a.kind !== 'hermes' || !a.host || a.noted?.includes(key)) return false
     const link = this.deps.link(a.host)
     if (!link?.isOpen()) return false
     const k = `${p.id}\n${a.id}\n${key}`
-    if (this.noting.has(k)) return false
+    const now = this.now()
+    const last = this.refused.get(k)
+    if (this.noting.has(k) || (last !== undefined && now - last < NOTE_RETRY_MS)) return false
     this.noting.add(k)
     try {
       const q = a.profile && a.profile !== 'default' ? `?profile=${encodeURIComponent(a.profile)}` : ''
       await link.http('POST', `${BASE}/studio/note${q}`, { key: noteKey(p.id, key), text }, 30_000)
+      this.refused.delete(k)
       p.noteLeft(a.id, key)
       return true
     } catch (e) {
-      p.log(`${a.name}'s Bot Chat didn't get Studio's note: ${(e as Error).message || 'refused'}`)
+      if (last === undefined) p.log(`${a.name}'s Bot Chat didn't get Studio's note: ${(e as Error).message || 'refused'}`)
+      this.refused.set(k, now)
       return false
     } finally {
       this.noting.delete(k)
