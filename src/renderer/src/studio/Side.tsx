@@ -761,7 +761,7 @@ function AgentChat({ v, agent }: { v: StudioView; agent: AgentView }) {
         {lines.length ? null : <div className="dim empty">{t('Tell {name} what you want. It answers here.', { name: agent.name })}</div>}
         {lines.map((l, i) =>
           l.by === 'studio' ? (
-            <div key={i} className="chat-line studio dim small">
+            <div key={i} className="chat-line said-by-studio dim small">
               {l.text}
             </div>
           ) : (

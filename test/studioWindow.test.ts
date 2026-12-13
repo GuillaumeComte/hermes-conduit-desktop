@@ -177,8 +177,10 @@ describe('the Studio window, drawn', () => {
     const chat = element.querySelector('.agent-chat')!
     expect([...chat.querySelectorAll('.said .text')].map(x => x.textContent)).toEqual(['Make the opening quieter', 'On it.\nLowering the music.'])
     expect(chat.querySelector('.said.mine .who b')?.textContent).toBe('You')
-    expect(chat.querySelector('.chat-line.studio')?.textContent).toBe('Sent B-1: 1 change')
+    expect(chat.querySelector('.chat-line.said-by-studio')?.textContent).toBe('Sent B-1: 1 change')
     expect(chat.querySelector('.chat-line.working')?.textContent).toBe('Rendering shot 2')
+    // no line inside the window takes the window's own class (it would draw the window's background behind it)
+    expect(chat.querySelector('.studio')).toBeNull()
     // its own box, not the Room's whole-film note box
     expect(element.querySelectorAll('.send.talk')).toHaveLength(1)
     const box = chat.querySelector('textarea')!
