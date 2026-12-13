@@ -326,6 +326,24 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(h.runs).toHaveLength(4)
   })
 
+  it('keeps a driver two bots share until neither is let in', async () => {
+    const h = harness(on('atlas', 'nova'), ['chat', 'chat'])
+    const grantOf = async (profile: string) => {
+      const answer = await h.authority.authorize(HOST, 'hermes', `r-${profile}`, authorize(profile))
+      return answer.ok ? answer.result.grant! : ''
+    }
+    const command = "cua-driver call click '{}' --socket '/tmp/hcua-shared.sock'"
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant: await grantOf('atlas'), command } as never)
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n', grant: await grantOf('nova'), command } as never)
+    h.finish[0]!(0)
+    h.finish[1]!(0)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    h.authority.revoke(agent => agent === `${HOST}\nnova`)
+    expect(h.runs).toHaveLength(2)
+    h.authority.revoke()
+    expect(h.runs.slice(2).map(run => run.command)).toEqual(["cua-driver stop --socket '/tmp/hcua-shared.sock' >/dev/null 2>&1; true"])
+  })
+
   it('reads the socket a cua-driver command names', () => {
     expect(driverSocket("cua-driver call click '{}' --socket '/tmp/hcua-1.sock'")).toBe('/tmp/hcua-1.sock')
     expect(driverSocket('cua-driver status --socket //./pipe/hcua-2 >/dev/null')).toBe('//./pipe/hcua-2')
