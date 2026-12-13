@@ -159,7 +159,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_reply',
     description:
-      "Say something to the person in Studio, where they work: on a note's thread (id from studio_notes: ask what they meant, say what you're trying, answer what they wrote there) without closing it, or with no id, a thread of your own about the whole film. They read Studio, not your chat, and their answer comes back on the same thread with the note.",
+      "Say something to the person in Studio, where they work: on a note's thread (id from studio_notes: ask what they meant, say what you're trying, answer what they wrote there) without closing it, or with no id, a thread of your own about the whole film. They read Studio, not your chat, and their answer comes back on the same thread with the note. An agent Studio started (its Room shows your conversation) says whole-film things in plain words in that conversation instead, and gives an id here.",
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'the note it answers; leave out for a new thread on the whole film' }, text: { type: 'string' } }, required: ['text'] }
   },
   {

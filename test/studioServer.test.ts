@@ -114,12 +114,21 @@ describe('changes are collected and sent together', () => {
       ['agent', 'On it: lowering the music under shot 1.'],
       ['studio', 'Sent B-1: 1 change']
     ])
+    // a re-poke of the same unopened batch adds no second line
+    p.view('', null).notes[0].created -= 600_000
+    const before = pokes.length
+    await p.repoke()
+    expect(pokes.length).toBe(before + 1)
+    expect((p.view('', null).chats?.[a.id] ?? []).filter(l => l.by === 'studio')).toHaveLength(1)
     // whole-film things are said in the conversation: its join brief says so
     expect(p.brief(false, { agent: a.id })).toContain('reads this conversation in Studio\'s Room')
     // an agent with no conversation in the Room (a chat over MCP) has none to say into
     const mcp = p.join({ kind: 'mcp', name: 'Desktop chat' })
     expect(await p.chatSay(mcp.id, 'hi')).toMatchObject({ ok: false })
     expect(p.view('', null).chats?.[mcp.id]).toBeUndefined()
+    // forgetting the agent forgets its conversation
+    p.forget(a.id)
+    expect(p.view('', null).chats?.[a.id]).toBeUndefined()
   })
 
   it('queues for an agent a poke cannot reach, saying why', async () => {
@@ -1517,6 +1526,15 @@ describe('the MCP server', () => {
     const r = (await server.rpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, who)) as { result: { isError?: boolean; content: { type: string; text?: string }[] } }
     return { error: r.result.isError, json: r.result.isError ? null : JSON.parse(r.result.content[0].text!), text: r.result.content[0].text!, content: r.result.content }
   }
+
+  it('tells an agent Studio started to say whole-film things in its conversation, not as a studio_reply thread', async () => {
+    const claude = info({ kind: 'claude-code', name: 'Claude', sessionId: 'studio-claude-abc123' })
+    await call('studio_join', {}, claude)
+    const r = await call('studio_reply', { text: 'Looks good' }, claude)
+    expect(r.error).toBe(true)
+    expect(r.text).toContain('plain words in this conversation')
+    expect(p.view('', null).notes).toHaveLength(0)
+  })
 
   it('reads and changes the Cut\'s plan with studio_plan: files in the folder, code scenes and shelf music', async () => {
     writeFileSync(join(cwd, 'a.mp4'), 'clip')

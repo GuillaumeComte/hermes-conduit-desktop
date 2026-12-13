@@ -2572,8 +2572,8 @@ export class Production extends EventEmitter {
       const r = await this.deps.reach.poke(a, text)
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
-      // the Room's conversation with an agent Studio runs shows what Studio sent it, in a line
-      if (r.ok && roomTalk(a) === 'stream')
+      // the Room's conversation with an agent Studio runs shows what Studio sent it, in a line, once (not again on a re-poke)
+      if (r.ok && roomTalk(a) === 'stream' && ns.some(x => x.pokes === 1))
         this.chatLine(a.id, 'studio', answer !== undefined ? `${cap(this.person)} answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
     } else set(`queued: ${caps.why || `${a.name} gets it when it next checks`}`)
     this.log(`${n.batch ?? n.id} to ${a.name}: ${n.delivery}`)
@@ -3109,6 +3109,7 @@ export class Production extends EventEmitter {
 
   forget(agentId: string): void {
     delete this.s.agents[agentId]
+    delete this.s.chats?.[agentId]
     this.push()
   }
 
