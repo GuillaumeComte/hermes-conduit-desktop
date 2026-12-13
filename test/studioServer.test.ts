@@ -1035,6 +1035,12 @@ describe('clip scenes', () => {
     expect(probe(dest, 'size')).toBe('1920,1080')
     expect(probe(dest, 'frames')).toBe('48')
     expect(p.view('', null).exporting).toMatchObject({ cut: 'approved', done: true })
+    expect(p.view('', null).cuts.approved?.mix?.clips).toHaveLength(1) // the mix it was assembled with
+    // the plan moves on (shot b trimmed longer): the Approved Cut, and its export, stay as approved
+    p.setPlanFrom({ base_version: p.planView().version, edit: [{ id: 'b', out_s: 1 }] }, { files: true, by: 'Tester' })
+    const kept = await p.exportCut('approved', dest)
+    expect(kept).toMatchObject({ done: true, fromPreview: ['a'] })
+    expect(probe(dest, 'frames')).toBe('48')
     // stopped: nothing saved, nothing left behind, and a second one can start
     const elsewhere = join(tmp(), 'stopped.mp4')
     const running = p.exportCut('working', elsewhere)

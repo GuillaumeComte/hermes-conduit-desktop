@@ -285,6 +285,14 @@ export interface CutItem {
   broken?: boolean
 }
 
+/** A Cut's mix: media.ts's Mix (music level and fades, sounds placed on the Cut's frames). */
+export interface CutMix {
+  musicGain?: Param
+  musicFadeIn?: number
+  musicFadeOut?: number
+  clips?: { file: string; start: number; in?: number; out?: number; gain?: Param; fadeIn?: number; fadeOut?: number }[]
+}
+
 export interface CutState {
   key?: string
   file?: string
@@ -294,6 +302,8 @@ export interface CutState {
   /** The music it was assembled with (the plan's slot or path) and where the song was cut in, seconds. */
   music?: string
   musicIn?: number
+  /** The music's level and fades and the sounds under it, as it was mixed (an export mixes it again so). */
+  mix?: CutMix
   starts?: number[]
   items: CutItem[]
   missing: string[]
