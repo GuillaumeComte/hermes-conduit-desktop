@@ -13,7 +13,7 @@ import { host } from './api'
 import { Filmstrip } from './Filmstrip'
 import { Ic } from './icons'
 import { KindSwitch } from './KindSwitch'
-import { faceColor } from './Side'
+import { didLine, faceColor } from './Side'
 import { ShotBadge } from './Timeline'
 import { boardRows, mmss } from './layout'
 
@@ -106,7 +106,7 @@ export function Board({ v, to, onScene }: { v: StudioView; to?: string; onScene:
                   </span>
                   <span className="b-who">
                     <b>{a.name}</b>
-                    <span className={shownState(a) === 'working' ? 'aura-text' : 'dim'}>{a.status || (shownState(a) === 'working' ? t('Working') : a.state === 'waiting' ? t('Waiting for you') : t('Idle'))}</span>
+                    <span className={shownState(a) === 'working' ? 'aura-text' : 'dim'}>{shownState(a) === 'working' ? a.status || t('Working') : a.state === 'waiting' ? t('Waiting for you') : a.did ? didLine(a.did) : t('Idle')}</span>
                   </span>
                 </div>
               ))

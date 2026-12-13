@@ -18,7 +18,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { cleanSteps, describeAnchor, filmChatTitle, roomTalk, type AgentKind } from '../../shared/studio'
+import { cleanSteps, describeAnchor, filmChatTitle, roomTalk, type AgentDid, type AgentKind } from '../../shared/studio'
 import { KIT_FILE, KIT_SOURCE } from './kit'
 import { EditError } from './edits'
 import type { Image, Production } from './production'
@@ -229,7 +229,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_status',
     description:
-      "Tell the person what you are doing now: text, one line. For work with several steps, steps is your plan for it in order, each done, now (the one you're on, with progress 0 to 1 when you know it) or next; send it again as you move, and they watch it live in the Room and on the Stage. Leave steps out to change only the line; an empty list clears them.",
+      "Tell the person what you are doing now: text, one line. For work with several steps, steps is your plan for it in order, each done, now (the one you're on, with progress 0 to 1 when you know it) or next; send it again as you move, and they watch it live in the Room and on the Stage. Leave steps out to change only the line; an empty list clears them. The person sees the line only while you work; when you go quiet, Studio shows the last thing you did instead, and a call after ten minutes quiet clears the line, so set it again when you start new work.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -698,6 +698,7 @@ export class StudioServer {
     const agent = this.ensure(p, info, name === 'studio_join')
     const cwd = !remote && info.cwd && isAbsolute(info.cwd) ? info.cwd : p.folder
     const str = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
+    const out = await (async (): Promise<Out> => {
     switch (name) {
       case 'studio_join':
         return remote
@@ -821,6 +822,38 @@ export class StudioServer {
       default:
         throw new Error(`unknown tool ${name}`)
     }
+    })()
+    // what the person would see it do, for the Room to show while it's idle
+    const did = didOf(name, a, out)
+    if (did) p.did(agent, did)
+    return out
+  }
+}
+
+/** What a tool call did that the person would see, when it did something (a read does nothing). */
+export function didOf(name: string, a: Record<string, unknown>, out: Out): Omit<AgentDid, 'at'> | null {
+  const s = (v: unknown) => (typeof v === 'string' ? v : undefined)
+  switch (name) {
+    case 'studio_ack':
+      return { kind: 'ack' }
+    case 'studio_reply':
+      return { kind: 'reply' }
+    case 'studio_suggest':
+      return { kind: 'suggest', what: s(a.text) }
+    case 'studio_publish':
+      return out.unchanged ? null : { kind: 'publish', what: `${s(out.title) ?? ''} v${String(out.version ?? 1)}` }
+    case 'studio_need':
+      return { kind: 'need', what: s(a.slot) }
+    case 'studio_plan':
+      return ['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set'].some(k => a[k] !== undefined) ? { kind: 'plan' } : null
+    case 'studio_board':
+      return a.beats !== undefined || a.idea !== undefined ? { kind: 'board' } : null
+    case 'studio_page':
+      return s(a.text) !== undefined ? { kind: 'page', what: s(a.page) } : null
+    case 'studio_transcript':
+      return a.segments !== undefined ? { kind: 'transcript', what: s(a.source) } : null
+    default:
+      return null
   }
 }
 

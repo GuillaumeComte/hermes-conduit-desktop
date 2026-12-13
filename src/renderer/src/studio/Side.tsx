@@ -8,7 +8,7 @@
  * (the log) is kept behind More > Activity, not here.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentDid, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -72,6 +72,22 @@ function moved(v: StudioView, ch: Anchor): string | null {
 const ago = (ms: number) => {
   const s = Math.round((Date.now() - ms) / 1000)
   return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
+}
+
+/** The last thing an agent did, as Studio saw it, and how long ago: shown while it is idle, so it never goes stale. */
+export const didLine = (d: AgentDid): string => {
+  const what = d.what ?? ''
+  const words =
+    d.kind === 'ack' ? t('Closed a note')
+    : d.kind === 'reply' ? t('Answered on a note')
+    : d.kind === 'suggest' ? (what ? t('Suggested: {what}', { what }) : t('Made a suggestion'))
+    : d.kind === 'publish' ? t('Put {what} on the shelf', { what })
+    : d.kind === 'need' ? t('Asked you for {what}', { what })
+    : d.kind === 'plan' ? t('Changed the plan')
+    : d.kind === 'board' ? t('Laid out the shot list')
+    : d.kind === 'page' ? t('Wrote the {what} page', { what })
+    : t('Wrote the transcript of {what}', { what })
+  return `${words} · ${ago(d.at)}`
 }
 
 const TAB = 'conduit.studio.sideTab'
@@ -271,7 +287,8 @@ export function Side({
             <span className={shownState(a) === 'working' ? 'state blue' : 'state'}>{stateWord(shownState(a))}</span>
           )}
         </div>
-        {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.status ? <div className="status">{a.status}</div> : null}
+        {/* what it said it's doing is shown only while it works; idle, the last thing it did, with its time */}
+        {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.did ? <div className="status">{didLine(a.did)}</div> : null}
         {a.steps?.length && onWork(a) ? (
           <ol className="steps">
             {a.steps.map((x, i) => (

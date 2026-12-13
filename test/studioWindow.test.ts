@@ -142,6 +142,20 @@ describe('the Studio window, drawn', () => {
     localStorage.removeItem('conduit.studio.sideTab')
   })
 
+  it('shows an idle agent’s last action with its time in the Room, never the line it set while it worked', () => {
+    localStorage.setItem('conduit.studio.sideTab', 'room')
+    const now = Date.now()
+    const v = {
+      ...view([]),
+      agents: [{ id: 'n1', name: 'Nahida', kind: 'mcp', state: 'idle', live: true, why: '', status: 'Plaza rebuild looks good; next up is the shrine fight.', since: now - 3_600_000, did: { kind: 'publish', what: 'Shrine fight v3', at: now - 120_000 } }]
+    } as unknown as StudioView
+    act(() => root.render(createElement(Side, { v, to: 'n1', onTo: noop, onJump: noop, onAgents: noop })))
+    const card = element.querySelector('.agent')!
+    expect(card.textContent).not.toContain('Plaza rebuild')
+    expect(card.querySelector('.status')?.textContent).toBe('Put Shrine fight v3 on the shelf · 2 min ago')
+    localStorage.removeItem('conduit.studio.sideTab')
+  })
+
   it('shows a Hermes bot’s chat for the film in the Room as Conduit’s own chat page, with no box of its own', async () => {
     localStorage.setItem('conduit.studio.sideTab', 'room')
     const asked: unknown[] = []

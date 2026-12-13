@@ -424,6 +424,8 @@ export interface ShelfMark {
 
 /** The most marks one note takes. */
 export const MAX_MARKS = 20
+/** A note's `seenIn` when it was made on a shelf version: where Go there takes it back to. */
+export const SEEN_ON_SHELF = 'the shelf'
 
 /** A mark as the window may send it: a known tool, finite points inside the frame, at most 400 of them. */
 export function cleanMark(m: unknown): FrameMark | null {
@@ -629,6 +631,8 @@ export interface Agent {
   steps?: AgentStep[]
   /** When it started on that piece of work. */
   since?: number
+  /** The last thing it did in the production that the person would see (closed a note, published, changed the plan…), set by Studio, never stale. */
+  did?: AgentDid
   /** A Hermes bot's chat for this film (its stored session id): Studio talks to it only there, and the Room shows it. */
   chat?: string
   /** The chat it worked on the film from before it had one (its Bot Chat, say), where the handoff came from. */
@@ -691,6 +695,13 @@ export function cleanSteps(x: unknown): AgentStep[] | undefined {
  * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
  * minutes between calls, and its steps stay up until it says they're done or it leaves).
  */
+/** Something an agent did in the production, as Studio saw it happen: what kind, a few words of what, when. */
+export interface AgentDid {
+  kind: 'ack' | 'reply' | 'suggest' | 'publish' | 'need' | 'plan' | 'board' | 'page' | 'transcript'
+  what?: string
+  at: number
+}
+
 export const onWork = (a: { state: AgentView['state']; steps?: AgentStep[] }): boolean =>
   a.state === 'working' || (a.state !== 'gone' && !!a.steps?.some(x => x.state !== 'done'))
 

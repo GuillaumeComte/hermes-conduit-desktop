@@ -189,6 +189,8 @@ describe('studio_page', () => {
       expect((await call('studio_page', { page: 'Start here', text: '# Anime\n\nNext: shots 13 to 18.' }, nahida)).json).toMatchObject({ ok: true, page: 'Start here', created: true })
       expect(existsSync(join(folder, PLAN_DIR, 'Start here.md'))).toBe(true)
       expect((await call('studio_page', { text: 'no page' }, nahida)).error).toBe(true)
+      // text that isn't text is refused rather than read as a plain read
+      expect((await call('studio_page', { page: 'Script', text: 42 }, nahida)).error).toBe(true)
       expect((await call('studio_page', { page: 'Nope' }, nahida)).text).toContain('no page called')
       const next = await call('studio_join', {}, info('Claude'))
       expect(next.json.start_here).toBe('# Anime\n\nNext: shots 13 to 18.')
