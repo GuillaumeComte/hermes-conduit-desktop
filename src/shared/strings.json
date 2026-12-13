@@ -68593,5 +68593,50 @@
     "tr": "{what} dökümünü yazdı",
     "zh-Hans": "写了 {what} 的文字稿",
     "zh-Hant": "寫了 {what} 的逐字稿"
+  },
+  "Wrote a Plan page": {
+    "de": "Eine Plan-Seite geschrieben",
+    "es": "Escribió una página del plan",
+    "fr": "A écrit une page du plan",
+    "id": "Menulis halaman Rencana",
+    "it": "Ha scritto una pagina del piano",
+    "ja": "プランのページを書いた",
+    "ko": "계획 페이지를 작성함",
+    "pl": "Napisał stronę planu",
+    "pt-BR": "Escreveu uma página do plano",
+    "ru": "Написал страницу плана",
+    "tr": "Bir Plan sayfası yazdı",
+    "zh-Hans": "写了一页计划",
+    "zh-Hant": "寫了一頁計畫"
+  },
+  "Wrote a transcript": {
+    "de": "Ein Transkript geschrieben",
+    "es": "Escribió una transcripción",
+    "fr": "A écrit une transcription",
+    "id": "Menulis transkrip",
+    "it": "Ha scritto una trascrizione",
+    "ja": "文字起こしを書いた",
+    "ko": "대본을 작성함",
+    "pl": "Napisał transkrypcję",
+    "pt-BR": "Escreveu uma transcrição",
+    "ru": "Написал расшифровку",
+    "tr": "Bir döküm yazdı",
+    "zh-Hans": "写了文字稿",
+    "zh-Hant": "寫了逐字稿"
+  },
+  "Wrote to you about the film": {
+    "de": "Hat dir über den Film geschrieben",
+    "es": "Te escribió sobre la película",
+    "fr": "T’a écrit à propos du film",
+    "id": "Menulis kepadamu tentang film",
+    "it": "Ti ha scritto sul film",
+    "ja": "映画について書いてきた",
+    "ko": "영상에 대해 글을 남김",
+    "pl": "Napisał do ciebie o filmie",
+    "pt-BR": "Escreveu para você sobre o filme",
+    "ru": "Написал тебе о фильме",
+    "tr": "Sana film hakkında yazdı",
+    "zh-Hans": "给你写了关于影片的话",
+    "zh-Hant": "給你寫了關於影片的話"
   }
 }
