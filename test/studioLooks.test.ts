@@ -12,8 +12,9 @@ vi.mock('../src/renderer/src/state/glowColors', async orig => ({ ...(await orig<
 
 type Look = { color: string; avatar: string | null; face: number; kept?: string }
 const LOOKS = '../src/renderer/src/studio/looks'
-const { AgentFace, looksFrom, letterColor } = (await import(/* @vite-ignore */ LOOKS)) as {
+const { AgentFace, looksFrom, letterColor, useLooks } = (await import(/* @vite-ignore */ LOOKS)) as {
   AgentFace: (p: { name: string; look?: Look; className?: string }) => null
+  useLooks: (v: unknown) => Record<string, Look>
   looksFrom: (read: unknown) => Promise<Record<string, Look>>
   letterColor: (name: string) => string
 }
@@ -61,6 +62,19 @@ describe('Studio agent looks', () => {
     afterEach(() => {
       act(() => root.unmount())
       el.remove()
+    })
+
+    it('reads again past main’s cache only for a color pick, never for another window’s other storage writes', async () => {
+      const asked: { fresh: boolean }[] = []
+      ;(window as unknown as { studio: unknown }).studio = { act: async (_id: string, a: { fresh: boolean }) => (asked.push(a), { ok: read() }) }
+      const v = { id: 'p1', agents: [{ id: 'hermes-nahida-ab12', kind: 'hermes', host: HOST, profile: 'nahida', name: 'Nahida' }] }
+      const Probe = () => (useLooks(v), null)
+      await act(async () => root.render(createElement(Probe)))
+      expect(asked).toEqual([expect.objectContaining({ fresh: false })])
+      await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: 'conduit.chatMarks' })))
+      expect(asked).toHaveLength(1)
+      await act(async () => void window.dispatchEvent(new StorageEvent('storage', { key: `conduit.glowPicks.${HOST}/` })))
+      expect(asked.map(x => x.fresh)).toEqual([false, true])
     })
 
     it('draws a picture, a starter face, or a letter', () => {

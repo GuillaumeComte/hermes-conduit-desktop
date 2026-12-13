@@ -4,7 +4,7 @@
  * computer, else its picture's main color across the roster, else its Hermes color, else its starter face's). An
  * agent with no Hermes profile (Claude Code, Codex) keeps its letter on a color of its name.
  */
-import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { AgentView, StudioView } from '@shared/studio'
 import { avatarUrl, keptColor, rosterFromProfiles } from '../state/bots'
 import { assignGlows, glowFor, paletteOf, readPicks, rgbFromHex, subscribePicks, type RGB } from '../state/glowColors'
@@ -70,6 +70,8 @@ export async function looksFrom(read: Read): Promise<Record<string, Look>> {
 export function useLooks(v: StudioView | null): Record<string, Look> {
   const [looks, setLooks] = useState<Record<string, Look>>({})
   const [tick, setTick] = useState(0)
+  // only a read asked for by a change (back in the window, a pick) skips main's cache; the next plain one doesn't
+  const fresh = useRef(false)
   const key = v ? `${v.id}|${v.agents.filter(a => a.kind === 'hermes').map(a => `${a.id}@${a.host ?? ''}/${a.profile ?? ''}`).join(',')}` : ''
   useEffect(() => {
     let last = Date.now()
@@ -77,23 +79,28 @@ export function useLooks(v: StudioView | null): Record<string, Look> {
     const back = () => {
       if (Date.now() - last < 60_000) return
       last = Date.now()
+      fresh.current = true
       setTick(n => n + 1)
     }
-    const picks = () => setTick(n => n + 1)
+    const picks = () => ((fresh.current = true), setTick(n => n + 1))
+    // another window's storage writes are many (chat marks, drafts): only a color pick there counts
+    const stored = (e: StorageEvent) => e.key?.startsWith('conduit.glowPicks.') && picks()
     window.addEventListener('focus', back)
-    window.addEventListener('storage', picks)
+    window.addEventListener('storage', stored)
     const off = subscribePicks(picks)
     return () => {
       window.removeEventListener('focus', back)
-      window.removeEventListener('storage', picks)
+      window.removeEventListener('storage', stored)
       off()
     }
   }, [])
   useEffect(() => {
     if (!v || !key.includes('@')) return void setLooks({})
     let live = true
+    const again = fresh.current
+    fresh.current = false
     void host()
-      .act(v.id, { op: 'agent-looks', fresh: tick > 0 })
+      .act(v.id, { op: 'agent-looks', fresh: again })
       .then(r => (r.ok ? looksFrom(r.ok as Read) : null))
       .then(next => {
         if (live && next) setLooks(next)

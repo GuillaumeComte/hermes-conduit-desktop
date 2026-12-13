@@ -679,14 +679,19 @@ async function agentLooks(p: Production, fresh: boolean): Promise<{ agents: Reco
   const hosts: Record<string, HostLooks> = {}
   for (const host of new Set(Object.values(agents).map(x => x.host))) {
     const link = hermesHosts.link(host)
-    if (!link?.isOpen()) continue
     let kept = looksRead.get(host)
+    // a dashboard reconnecting keeps the faces it last gave; one never read gives none yet
+    if (!link?.isOpen()) {
+      if (kept) await kept.look.then(l => (hosts[host] = l), () => {})
+      continue
+    }
     if (fresh || !kept || Date.now() - kept.at > LOOKS_FOR_MS) {
       const look = (async (): Promise<HostLooks> => {
         const profiles = await link.rpc<{ profiles?: { name?: unknown; has_avatar?: unknown }[] }>('profiles.list', {})
         const pictured = (Array.isArray(profiles?.profiles) ? profiles.profiles : []).filter(x => x && x.has_avatar === true && typeof x.name === 'string').map(x => x.name as string)
         const avatars: Record<string, unknown> = {}
-        await Promise.all(pictured.slice(0, 40).map(async name => {
+        // every pictured bot, as the main window reads them, so a glow color matches it (the cache bounds the cost)
+        await Promise.all(pictured.map(async name => {
           avatars[name] = await link.rpc('profiles.get_asset', { name, asset: 'avatar' }).catch(() => null)
         }))
         return { profiles, avatars }
