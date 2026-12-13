@@ -2072,10 +2072,12 @@ export class Production extends EventEmitter {
    */
   private passBefore(batch: string, seenKey: string | undefined): void {
     const w = seenKey ? this.cutSeen('working', seenKey) : this.s.cuts.working
-    this.awaitAfter(batch)
     // a cut gone from memory may still be kept as a pass: that exact cut, never a newer stand-in
     const key = w?.key ?? (seenKey && this.s.passes.some(x => x.key === seenKey) ? seenKey : undefined)
+    // a batch sent on no cut at all has no before to compare an after with: queueing it would give it an orphan
+    // "after" pass once a cut is kept, and take one of the twenty auto-pass slots for nothing
     if (!key) return
+    this.awaitAfter(batch)
     const last = [...this.s.passes].reverse().find(x => x.key === key)
     if (last) (last.beforeFor ??= []).push(batch)
     else if (w) this.savePass(`Before ${batch}`, { when: 'before', batch }, w)
@@ -2588,8 +2590,9 @@ export class Production extends EventEmitter {
     ;(n.thread ??= []).push({ by: 'you', text: line, t: this.now() })
     if (n.status === 'done') {
       Object.assign(n, { status: 'sent', opened: undefined, closed: undefined, pokes: 0 })
-      // its batch gets a new after once the agent closes it again
-      if (n.batch) this.awaitAfter(n.batch)
+      // its batch gets a new after once the agent closes it again, but only when it has a before to compare with:
+      // a batch sent on a cut that's gone and was never kept has none, and an after for it would compare nothing
+      if (n.batch && beforePassOf(this.s.passes, n.batch)) this.awaitAfter(n.batch)
     }
     this.log(`you answered on ${n.id}`)
     await this.deliver([n], line)
