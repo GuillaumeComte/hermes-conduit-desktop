@@ -2564,8 +2564,13 @@ button.link-inline {
   stroke-dasharray: 7 5;
   fill: rgba(224, 171, 71, 0.08);
 }
-.marks .shape.faint {
+.marks .shape.faint,
+.marks .mark-n.faint {
   opacity: 0.6;
+}
+.marks.looking {
+  pointer-events: none;
+  cursor: auto;
 }
 .pin {
   position: absolute;
@@ -3651,8 +3656,8 @@ figcaption.st-new {
 /* the frame a clip shows, at its own rate, under its player */
 .frame-ticks {
   position: relative;
-  flex: 1 1 120px;
-  min-width: 80px;
+  flex: 1 1 220px;
+  min-width: 120px;
   height: 18px;
   margin: 0 10px;
   border-bottom: 1px solid var(--hair-2);
@@ -3675,6 +3680,11 @@ figcaption.st-new {
 .frame-ticks .tick.on,
 .frame-ticks .tick:hover {
   opacity: 1;
+}
+/* ticks on nearby frames overlap: the one under the pointer comes to the front */
+.frame-ticks .tick:hover,
+.frame-ticks .tick:focus-visible {
+  z-index: 1;
 }
 .frame-bar {
   display: flex;

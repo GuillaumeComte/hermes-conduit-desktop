@@ -68399,6 +68399,21 @@
     "zh-Hans": "若要让它们也能查看和使用屏幕，请在“由 Hermes 控制”下载驱动。",
     "zh-Hant": "若要讓它們也能查看和使用螢幕，請在「由 Hermes 控制」下載驅動程式。"
   },
+  "Marks {n} at frame {f}": {
+    "de": "Markierungen {n} bei Frame {f}",
+    "es": "Marcas {n} en el fotograma {f}",
+    "fr": "Repères {n} à l’image {f}",
+    "id": "Tanda {n} di frame {f}",
+    "it": "Segni {n} al fotogramma {f}",
+    "ja": "フレーム {f} のマーク {n}",
+    "ko": "프레임 {f}의 표시 {n}",
+    "pl": "Znaczniki {n} na klatce {f}",
+    "pt-BR": "Marcas {n} no quadro {f}",
+    "ru": "Отметки {n} на кадре {f}",
+    "tr": "{f}. karedeki {n} işaretleri",
+    "zh-Hans": "第 {f} 帧的标记 {n}",
+    "zh-Hant": "第 {f} 格的標記 {n}"
+  },
   "Bots with Hermes’ computer_use tool can also see and use the screen with Control from Hermes’ driver. Its bar shows who while they do, with Stop.": {
     "de": "Bots mit dem computer_use-Werkzeug von Hermes können mit dem Treiber von „Steuerung durch Hermes“ auch den Bildschirm sehen und bedienen. Solange sie das tun, zeigt dessen Leiste wer, mit Stopp.",
     "es": "Los bots con la herramienta computer_use de Hermes también pueden ver y usar la pantalla con el controlador de Control desde Hermes. Mientras lo hacen, su barra muestra quién, con Detener.",

@@ -177,6 +177,8 @@ export function Cut({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (/INPUT|SELECT|TEXTAREA/.test((e.target as HTMLElement).tagName)) return
+      // a sheet over the Studio (Agents, Activity) has the keys: its Escape never drops the Cut's selection or note
+      if (document.querySelector('.sheet-back')) return
       const el = a.current
       if (!el) return
       if (e.key === ' ') {
