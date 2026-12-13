@@ -2049,7 +2049,10 @@ export function useChat(storedId: string | null, profile: string | undefined, se
       const words = text.trim()
       // Emptied is no edit: Remove from queue withdraws it.
       if (!words || words === row.text.trim()) return
+      const sid = liveId.current
       const receipt = await queueVerb<{ admission_id?: unknown }>('prompt.replace_queued', row, { submission_id: uuid(), text: words })
+      // Another chat opened meanwhile: its transcript never holds this one's edited words.
+      if (liveId.current !== sid) return
       if (typeof receipt?.admission_id === 'string' && receipt.admission_id) {
         dispatch({ type: 'edited', admission: row.admissionId, edited: receipt.admission_id, text: words })
       } else dispatch({ type: 'dropped', admission: row.admissionId })
