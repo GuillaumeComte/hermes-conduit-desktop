@@ -10,7 +10,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../src/renderer/src/state/glowColors', async orig => ({ ...(await orig<typeof import('../src/renderer/src/state/glowColors')>()), paletteOf: async () => [{ r: 30, g: 140, b: 200 }] }))
 
-const { AgentFace, looksFrom, letterColor } = await import('../src/renderer/src/studio/looks')
+type Look = { color: string; avatar: string | null; face: number; kept?: string }
+const LOOKS = '../src/renderer/src/studio/looks'
+const { AgentFace, looksFrom, letterColor } = (await import(/* @vite-ignore */ LOOKS)) as {
+  AgentFace: (p: { name: string; look?: Look; className?: string }) => null
+  looksFrom: (read: unknown) => Promise<Record<string, Look>>
+  letterColor: (name: string) => string
+}
 
 const HOST = 'http://127.0.0.1:9119'
 const profiles = {
