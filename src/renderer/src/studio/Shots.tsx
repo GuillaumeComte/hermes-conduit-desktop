@@ -312,17 +312,18 @@ export function ShotDetail({ v, shot, to, onBack, onShot, onScene }: { v: Studio
 /** Every prompt waiting on the person, by shot; what's given or not needed folded under them. */
 export function ForYou({ v, onShot }: { v: StudioView; onShot: (key: string) => void }) {
   const [folded, setFolded] = useState(true)
-  const open = v.needs.filter(n => !n.filled && !n.dropped)
-  const done = v.needs.filter(n => n.filled || n.dropped)
-  const groups = useMemo(() => {
+  const { open, done, groups } = useMemo(() => {
+    const open = v.needs.filter(n => !n.filled && !n.dropped)
+    const done = v.needs.filter(n => n.filled || n.dropped)
     const order = new Map(v.board.map((b, k) => [b.id, k]))
     const by = new Map<string, Need[]>()
     for (const n of open) {
       const key = n.beat && order.has(n.beat) ? n.beat : ''
       by.set(key, [...(by.get(key) ?? []), n])
     }
-    return [...by.entries()].sort(([a], [b]) => (a ? (order.get(a) ?? 0) : Infinity) - (b ? (order.get(b) ?? 0) : Infinity))
-  }, [open, v.board])
+    const groups = [...by.entries()].sort(([a], [b]) => (a ? (order.get(a) ?? 0) : Infinity) - (b ? (order.get(b) ?? 0) : Infinity))
+    return { open, done, groups }
+  }, [v.needs, v.board])
   return (
     <section className="for-you studio-view">
       <div className="sl-head">

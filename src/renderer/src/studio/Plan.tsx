@@ -12,7 +12,7 @@ import type { PlanPage, StudioView } from '@shared/studio'
 import { PAGE_STARTERS, START_HERE } from '@shared/studio'
 import { formatDate, t } from '@shared/i18n'
 import { host } from './api'
-import { ForYou, ShotDetail, ShotList } from './Shots'
+import { ForYou, ShotDetail, ShotList, shotRows } from './Shots'
 
 /** What each starter page is for, shown while it isn't written yet (page names stay as their files are named). */
 const starterWords = (name: string): string | undefined =>
@@ -53,7 +53,8 @@ export function Plan({ v, to, focus, onScene }: { v: StudioView; to?: string; fo
   }, [focus?.seq]) // eslint-disable-line react-hooks/exhaustive-deps
   const others = v.pages.filter(p => !PAGE_STARTERS.some(s => s.toLowerCase() === p.name.toLowerCase()))
   const onPage = (name: string) => typeof place === 'object' && 'page' in place && place.page.toLowerCase() === name.toLowerCase()
-  const shots = v.board.length || v.cuts.working?.items.length || 0
+  // as many as the shot list has rows (a film's shots before the first beat are a row of their own)
+  const shots = useMemo(() => shotRows(v).length, [v])
   const waiting = v.needs.filter(n => !n.filled && !n.dropped).length
   const inShots = place === 'shots' || (typeof place === 'object' && 'shot' in place)
   const newProblem = naming !== null ? pageNameProblem(naming.trim()) : null
