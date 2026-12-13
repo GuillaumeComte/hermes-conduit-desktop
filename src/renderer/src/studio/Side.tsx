@@ -173,7 +173,7 @@ export function Side({
         {x.e.mine ? (
           <span className="face you">{Array.from(t('You'))[0]?.toUpperCase()}</span>
         ) : (
-          <AgentFace name={x.e.by} look={lookOf(x.e.agent ?? x.e.by)} />
+          <AgentFace name={x.e.by} look={lookOf(x.e.agent) ?? lookOf(x.e.by)} />
         )}
         <div className="grow">
           <div className="who">
