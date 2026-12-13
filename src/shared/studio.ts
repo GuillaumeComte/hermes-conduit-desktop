@@ -677,10 +677,6 @@ export function cleanSteps(x: unknown): AgentStep[] | undefined {
     })
 }
 
-/**
- * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
- * minutes between calls, and its steps stay up until it says they're done or it leaves).
- */
 /** Something an agent did in the production, as Studio saw it happen: what kind, a few words of what, when. */
 export interface AgentDid {
   kind: 'ack' | 'reply' | 'film' | 'suggest' | 'publish' | 'need' | 'plan' | 'board' | 'page' | 'transcript'
@@ -688,6 +684,10 @@ export interface AgentDid {
   at: number
 }
 
+/**
+ * Whether an agent is on a piece of work: calling Studio now, or with steps it hasn't finished (a long step goes
+ * minutes between calls, and its steps stay up until it says they're done or it leaves).
+ */
 export const onWork = (a: { state: AgentView['state']; steps?: AgentStep[] }): boolean =>
   a.state === 'working' || (a.state !== 'gone' && !!a.steps?.some(x => x.state !== 'done'))
 

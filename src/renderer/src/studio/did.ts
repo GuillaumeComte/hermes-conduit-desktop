@@ -7,20 +7,19 @@ export const ago = (ms: number) => {
   return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
 }
 
-/** The last thing an agent did, as Studio saw it, and how long ago: shown while it is idle, so it never goes stale. */
-export const didLine = (d: AgentDid): string => {
-  const what = d.what ?? ''
-  const words =
-    d.kind === 'ack' ? t('Closed a note')
-    : d.kind === 'reply' ? t('Answered on a note')
-    : d.kind === 'film' ? t('Wrote to you about the film')
-    : d.kind === 'suggest' ? (what ? t('Suggested: {what}', { what }) : t('Made a suggestion'))
-    : d.kind === 'publish' ? t('Put {what} on the shelf', { what })
-    : d.kind === 'need' ? t('Asked you for {what}', { what })
-    : d.kind === 'plan' ? t('Changed the plan')
-    : d.kind === 'board' ? t('Laid out the shot list')
-    : d.kind === 'page' ? (what ? t('Wrote the {what} page', { what }) : t('Wrote a Plan page'))
-    : what ? t('Wrote the transcript of {what}', { what })
-    : t('Wrote a transcript')
-  return `${words} · ${ago(d.at)}`
+/** Each kind in words; a Record, so a kind added to AgentDid without words here fails to compile. */
+const WORDS: Record<AgentDid['kind'], (what: string) => string> = {
+  ack: () => t('Closed a note'),
+  reply: () => t('Answered on a note'),
+  film: () => t('Wrote to you about the film'),
+  suggest: what => (what ? t('Suggested: {what}', { what }) : t('Made a suggestion')),
+  publish: what => t('Put {what} on the shelf', { what }),
+  need: what => t('Asked you for {what}', { what }),
+  plan: () => t('Changed the plan'),
+  board: () => t('Laid out the shot list'),
+  page: what => (what ? t('Wrote the {what} page', { what }) : t('Wrote a Plan page')),
+  transcript: what => (what ? t('Wrote the transcript of {what}', { what }) : t('Wrote a transcript'))
 }
+
+/** The last thing an agent did, as Studio saw it, and how long ago: shown while it is idle, so it never goes stale. */
+export const didLine = (d: AgentDid): string => `${WORDS[d.kind](d.what ?? '')} · ${ago(d.at)}`
