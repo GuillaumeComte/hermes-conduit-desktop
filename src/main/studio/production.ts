@@ -3479,6 +3479,11 @@ export class Production extends EventEmitter {
     this.push()
   }
 
+  /** Every agent that has joined, as kept (the window's look for each comes from its profile). */
+  agentList(): Agent[] {
+    return Object.values(this.s.agents)
+  }
+
   agentById(agentId: string): Agent | undefined {
     return this.s.agents[agentId]
   }
