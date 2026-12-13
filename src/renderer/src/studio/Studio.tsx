@@ -3,7 +3,7 @@
  * with its Stage, its Cut and the person's changes beside them.
  */
 import { useEffect, useRef, useState } from 'react'
-import { STUDIO_FPS, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, onWork, shownState, type Anchor, type CutState, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { useOwnFiles } from './own'
 import { host } from './api'
@@ -12,7 +12,7 @@ import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
-import { faceColor, Side } from './Side'
+import { didLine, faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
 import { Shelf, shelfJump, type ShelfDraft, type ShelfFocus } from './Shelf'
 import type { Here } from './Film'
@@ -364,7 +364,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
         <button className="faces" title={t('Bring in an agent')} onClick={() => setAgents(true)}>
           {live.length ? (
             live.map(a => (
-              <span key={a.id} className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status ? ' · ' + a.status : ''}`}>
+              <span key={a.id} className={`face ${shownState(a)}`} style={{ ['--face' as string]: faceColor(a.name) }} title={`${a.name}${a.status && onWork(a) ? ' · ' + a.status : a.did ? ' · ' + didLine(a.did) : ''}`}>
                 {Array.from(a.name)[0]?.toUpperCase()}
               </span>
             ))
