@@ -12,7 +12,7 @@ import { Cut, type CutFocus } from './Cut'
 import { Home } from './Home'
 import { codexToml } from './layout'
 import { Ic } from './icons'
-import { faceColor, Side, sideWidth } from './Side'
+import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
 import { Shelf } from './Shelf'
 import type { Here } from './Film'
@@ -426,7 +426,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           </div>
         ))}
       {setup || (empty && shown !== 'board') ? <SceneSetup v={v} /> : null}
-      <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `${sideWidth(sideW, window.innerWidth)}px` } : undefined}>
+      <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `min(${sideW}px, 60vw, 960px)` } : undefined}>
         {shown === 'board' ? (
           <Board
             v={v}

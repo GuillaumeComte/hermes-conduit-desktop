@@ -1579,6 +1579,22 @@ body.sizing-side .film-chat {
   padding: 24px;
   text-align: center;
 }
+/* beside the chat: what the shelf got and other agents' whole-film threads, folded until opened */
+.room-also {
+  flex: none;
+  max-height: 40%;
+  overflow: hidden auto;
+  border-top: 1px solid var(--hair);
+  padding: 8px 12px;
+}
+.room-also > summary {
+  cursor: pointer;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.room-also[open] > summary {
+  margin-bottom: 8px;
+}
 .agent.pick {
   cursor: pointer;
 }

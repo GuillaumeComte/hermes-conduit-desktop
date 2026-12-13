@@ -16,8 +16,8 @@ export interface ChatProduction {
   id: string
   title: string
   agentById(id: string): Agent | undefined
-  /** Pins the agent to its film chat: Studio reaches it only there from now on. */
-  pinChat(agentId: string, chat: string, home?: string): void
+  /** Pins the agent to its film chat (by the title it got, when it got one): Studio reaches it only there from now on. */
+  pinChat(agentId: string, chat: string, home?: string, name?: string): void
   log(line: string): void
 }
 
@@ -36,7 +36,6 @@ interface Transcript {
 
 /** The most of the earlier chat the handoff carries. */
 export const HANDOFF_CHARS = 6000
-const MAX_TEXT = 4000
 
 const textOf = (m: Transcript): string => (typeof m.text === 'string' ? m.text : typeof m.content === 'string' ? m.content : '').trim()
 
@@ -114,30 +113,39 @@ export class FilmChats {
     ]
       .filter(Boolean)
       .join('\n\n')
+    // a gateway that owns its sessions (Hermes 1.0) takes only its own create fields: no terminal width and no
+    // seeded messages, so the handoff goes in as the chat's first turn, hidden
+    const owned = link.current?.().sessionAuthority === true
+    const seed = [
+      { role: 'user', content: handoff, display_kind: 'hidden' },
+      { role: 'assistant', content: `Understood. I'll work on "${p.title}" here.`, display_kind: 'hidden' }
+    ]
     const create = (title?: string) =>
       link.rpc<{ session_id?: string; stored_session_id?: string }>('session.create', {
-        cols: 96,
-        source: 'desktop',
+        ...(owned ? { source: 'gui' } : { cols: 96, source: 'desktop', messages: seed }),
         ...profile,
-        ...(title ? { title } : {}),
-        messages: [
-          { role: 'user', content: handoff, display_kind: 'hidden' },
-          { role: 'assistant', content: `Understood. I'll work on "${p.title}" here.`, display_kind: 'hidden' }
-        ]
+        ...(title ? { title } : {})
       })
-    let made: { session_id?: string; stored_session_id?: string }
-    try {
-      made = await create(filmChatTitle(p.title))
-    } catch (e) {
-      // a title another chat already has: made without one (Hermes titles it from its first turn)
-      if (!/title/i.test((e as Error).message ?? '')) throw e
-      made = await create()
+    // a title another chat already has (another bot's chat for this film, an older one of the same name): the bot's
+    // name goes on it, and only past that is it made untitled (Hermes titles it from its first turn)
+    let made: { session_id?: string; stored_session_id?: string } | undefined
+    let name: string | undefined
+    for (const title of [filmChatTitle(p.title), `${filmChatTitle(p.title)} · ${a.name.slice(0, 40)}`, undefined]) {
+      try {
+        made = await create(title)
+        name = title
+        break
+      } catch (e) {
+        if (!title || !/title/i.test((e as Error).message ?? '')) throw e
+      }
     }
     const stored = made?.stored_session_id || made?.session_id
-    if (!stored) throw new Error('Hermes made no chat')
-    p.pinChat(a.id, stored, home)
+    if (!made || !stored) throw new Error('Hermes made no chat')
+    // an untitled chat pins '' as its name: Studio names no chat to the bot, rather than the title another chat has
+    p.pinChat(a.id, stored, home, name ?? '')
     p.log(`${a.name} has a chat for this film now`)
-    if (first?.trim()) await this.hidden(link, made.session_id || stored, a.profile, first)
+    const opening = owned ? [handoff, first?.trim() || `Answer in one short line that you're ready to work on "${p.title}" here.`].join('\n\n') : first?.trim()
+    if (opening) await this.hidden(link, made.session_id || stored, a.profile, opening)
     return stored
   }
 
@@ -156,7 +164,7 @@ export class FilmChats {
    * made first when the bot has none yet. `poke` is the relay's, which reaches the chat the agent is pinned to.
    */
   async poke(p: ChatProduction, a: Agent, text: string, poke: (a: Agent, text: string) => Promise<{ ok: boolean; why?: string }>): Promise<{ ok: boolean; why?: string }> {
-    const line = text.trim().slice(0, MAX_TEXT)
+    const line = text.trim()
     if (!line) return { ok: false, why: 'nothing to say' }
     try {
       const { started } = await this.ensure(p, a, line)

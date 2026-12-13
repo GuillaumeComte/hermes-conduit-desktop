@@ -2127,8 +2127,8 @@ describe('Hermes bots through their plugin', () => {
   it('keeps a bot with a chat for the film on that chat, follows the chat when Hermes compacts it, and has it talk there', async () => {
     await hp.call('join')
     const id = Object.keys(p.view('', null).agents.reduce((m, a) => ({ ...m, [a.id]: 1 }), {}))[0]
-    p.pinChat(id, 'film-1', 's-1')
-    expect(p.agentById(id)).toMatchObject({ chat: 'film-1', home: 's-1', sessionId: 'film-1' })
+    p.pinChat(id, 'film-1', 's-1', 'Opening · Studio')
+    expect(p.agentById(id)).toMatchObject({ chat: 'film-1', home: 's-1', sessionId: 'film-1', chatName: 'Opening · Studio' })
     // its Bot Chat calls again: Studio still reaches it in the film's chat, and the brief says so
     const joined = await hp.call('join', {}, { session: 's-2', chat: 'Bot Chat' })
     expect(p.agentById(id)?.sessionId).toBe('film-1')
@@ -2144,6 +2144,11 @@ describe('Hermes bots through their plugin', () => {
     // Hermes compacted the film's chat into a new one of the same title: the pin moves there
     await hp.call('notes', {}, { session: 'film-2', chat: 'Opening · Studio #2' })
     expect(p.agentById(id)).toMatchObject({ chat: 'film-2', sessionId: 'film-2' })
+    // a production renamed after: its chat keeps the title it got, and so does the brief
+    p.configure({ title: 'Opening night' })
+    await hp.call('notes', {}, { session: 'film-3', chat: 'Opening · Studio #3' })
+    expect(p.agentById(id)?.chat).toBe('film-3')
+    expect(String((await hp.call('join', { production: 'Opening night' }, { session: 'film-3', chat: 'Opening · Studio #3' })).data?.brief)).toContain('"Opening · Studio"')
   })
 
   it('publishes a file the plugin carries, fetches one back, and refuses code scenes', async () => {

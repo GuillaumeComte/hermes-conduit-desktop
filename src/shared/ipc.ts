@@ -756,6 +756,8 @@ export interface ChatWindowRequest {
   host?: string
   /** Shown in the main window's chat pane rather than a window of its own: another combined dashboard's chat, opened in place. */
   docked?: boolean
+  /** Docked in Conduit Studio's Room, a bot's chat for a film: shown with no header, since the Room names the bot and the film. */
+  studio?: boolean
   /** Words the message box starts with (a Pulse card's Do it). */
   draft?: string
   /** A new chat in its profile (a Pulse card from no chat): `id` only names the pane. */

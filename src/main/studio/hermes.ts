@@ -50,6 +50,8 @@ const TOOLS: Record<string, string> = {
 /** What the relay needs of a dashboard connection (main's Connection). */
 export interface HermesLink {
   isOpen(): boolean
+  /** The connection's state: `sessionAuthority` when the gateway owns its sessions (Hermes 1.0), which takes another session.create. */
+  current?(): { sessionAuthority?: boolean }
   http<T>(method: string, path: string, body?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>
   rpc<T>(method: string, params?: Record<string, unknown>): Promise<T>
   studioFile(path: string, signal?: AbortSignal): Promise<Response>

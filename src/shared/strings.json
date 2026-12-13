@@ -67303,5 +67303,35 @@
     "tr": "{name} ile konuş",
     "zh-Hans": "与 {name} 交谈",
     "zh-Hant": "與 {name} 交談"
+  },
+  "Also in this film · {n}": {
+    "de": "Auch in diesem Film · {n}",
+    "es": "También en esta película · {n}",
+    "fr": "Aussi dans ce film · {n}",
+    "id": "Juga di film ini · {n}",
+    "it": "Anche in questo film · {n}",
+    "ja": "この映画のほかの動き · {n}",
+    "ko": "이 영화의 다른 소식 · {n}",
+    "pl": "Też w tym filmie · {n}",
+    "pt-BR": "Também neste filme · {n}",
+    "ru": "Ещё в этом фильме · {n}",
+    "tr": "Bu filmde ayrıca · {n}",
+    "zh-Hans": "本片的其他动态 · {n}",
+    "zh-Hant": "本片的其他動態 · {n}"
+  },
+  "{name}’s chat didn’t open.": {
+    "de": "Der Chat von {name} ließ sich nicht öffnen.",
+    "es": "No se pudo abrir el chat de {name}.",
+    "fr": "La discussion de {name} ne s’est pas ouverte.",
+    "id": "Chat {name} tidak terbuka.",
+    "it": "La chat di {name} non si è aperta.",
+    "ja": "{name}のチャットを開けませんでした。",
+    "ko": "{name}의 채팅을 열지 못했습니다.",
+    "pl": "Nie udało się otworzyć czatu {name}.",
+    "pt-BR": "O chat de {name} não abriu.",
+    "ru": "Чат {name} не открылся.",
+    "tr": "{name} sohbeti açılamadı.",
+    "zh-Hans": "{name} 的聊天没有打开。",
+    "zh-Hant": "{name} 的聊天沒有開啟。"
   }
 }

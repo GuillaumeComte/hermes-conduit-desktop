@@ -3,10 +3,11 @@ import { FilmChats, HANDOFF_CHARS, handoffFrom, type ChatProduction } from '../s
 import type { HermesLink } from '../src/main/studio/hermes'
 import type { Agent } from '../src/shared/studio'
 
-function hermes(o: { history?: unknown[]; titleTaken?: boolean } = {}) {
+function hermes(o: { history?: unknown[]; titleTaken?: boolean; owned?: boolean } = {}) {
   const calls: { method: string; params: Record<string, unknown> }[] = []
   const link = {
     isOpen: () => true,
+    current: () => ({ sessionAuthority: o.owned === true }),
     http: async () => ({}),
     studioFile: async () => new Response(''),
     upload: async () => ({}),
@@ -31,7 +32,7 @@ function production(a: Agent): ChatProduction & { logs: string[] } {
     title: 'Lantern Night',
     logs,
     agentById: id => agents[id],
-    pinChat: (id, chat, home) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}) }),
+    pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
     log: line => logs.push(line)
   }
 }
@@ -76,7 +77,7 @@ describe('a bot’s chat for a film', () => {
     expect(seed[0].content).toContain('never counts toward your workstream limit')
     expect(seed[0].content).toContain('Eric talks to you here')
     expect(calls.find(c => c.method === 'session.history')!.params.session_id).toBe('bot-chat')
-    expect(a).toMatchObject({ chat: 'film-9', home: 'bot-chat', sessionId: 'film-9' })
+    expect(a).toMatchObject({ chat: 'film-9', home: 'bot-chat', sessionId: 'film-9', chatName: 'Lantern Night · Studio' })
     expect(calls.find(c => c.method === 'prompt.submit')!.params).toMatchObject({ session_id: 'live-9', display_kind: 'hidden', text: 'Conduit Studio: 2 changes' })
     expect(p.logs).toEqual(['Nahida has a chat for this film now'])
     // from then on Studio's pokes go through the relay, to the chat the bot is pinned to
@@ -85,15 +86,37 @@ describe('a bot’s chat for a film', () => {
     expect(calls.filter(c => c.method === 'session.create')).toHaveLength(1)
   })
 
-  it('makes the chat with no title when another chat already has it, and only for a Hermes bot', async () => {
+  it('puts the bot’s name on the title another chat already has, untitled only past that, and only for a Hermes bot', async () => {
     const { link, calls } = hermes({ titleTaken: true })
     const chats = new FilmChats({ link: () => link })
     const a = nahida()
     expect((await chats.ensure(production(a), a)).chat).toBe('film-9')
-    expect(calls.filter(c => c.method === 'session.create').map(c => c.params.title)).toEqual(['Lantern Night · Studio', undefined])
+    expect(calls.filter(c => c.method === 'session.create').map(c => c.params.title)).toEqual(['Lantern Night · Studio', 'Lantern Night · Studio · Nahida', undefined])
+    // untitled: Studio names no chat to the bot rather than the title another chat has
+    expect(a.chatName).toBe('')
     // made with no turn: the person starts it from the Room
     expect(calls.some(c => c.method === 'prompt.submit')).toBe(false)
     const claude: Agent = { id: 'cc-1', name: 'Claude', kind: 'claude-code', joined: 1, lastCall: 1 }
     await expect(chats.ensure(production(claude), claude)).rejects.toThrow(/Hermes bot/)
+  })
+
+  it('on a gateway that owns its sessions (Hermes 1.0), makes the chat with only its create fields and hands over in a hidden first turn', async () => {
+    const { link, calls } = hermes({ owned: true, history: [{ role: 'user', text: 'Work on Lantern Night' }] })
+    const chats = new FilmChats({ link: () => link, person: () => 'Eric' })
+    const a = nahida()
+    expect((await chats.ensure(production(a), a)).chat).toBe('film-9')
+    // the gateway refuses any create field of its own list: no terminal width, no seeded messages
+    expect(calls.find(c => c.method === 'session.create')!.params).toEqual({ source: 'gui', profile: 'nahida', title: 'Lantern Night · Studio' })
+    const opening = calls.find(c => c.method === 'prompt.submit')!.params
+    expect(opening).toMatchObject({ session_id: 'live-9', display_kind: 'hidden', profile: 'nahida' })
+    expect(opening.text).toContain('They said: Work on Lantern Night')
+    expect(opening.text).toContain('ready to work on "Lantern Night"')
+    // a note that makes the chat rides the same first turn
+    const b = nahida()
+    const second = hermes({ owned: true })
+    await new FilmChats({ link: () => second.link }).poke(production(b), b, 'Conduit Studio: 2 changes', async () => ({ ok: true }))
+    const submitted = second.calls.filter(c => c.method === 'prompt.submit')
+    expect(submitted).toHaveLength(1)
+    expect(submitted[0].params.text).toMatch(/This is your chat for the film[\s\S]*Conduit Studio: 2 changes$/)
   })
 })
