@@ -8,7 +8,7 @@
  * (the log) is kept behind More > Activity, not here.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentDid, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, clipFrame, lastSaid, roomTalk, type AgentView, onWork, passAfter, passBefore, shownState, stepCount, studioFileUrl, type Anchor, type Change, type Note, type ShelfItem, type ShelfMark, type StudioView } from '@shared/studio'
 import { t } from '@shared/i18n'
 import { host } from './api'
 import { Ic } from './icons'
@@ -17,6 +17,7 @@ import { timecode } from './Timecode'
 import type { Here } from './Film'
 import { stateWord as shelfWord } from './Shelf'
 import { Shape, toolWord } from './Held'
+import { ago, didLine } from './did'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
 const PICTURE = /^(png|jpe?g|webp|gif)$/
@@ -67,27 +68,6 @@ function moved(v: StudioView, ch: Anchor): string | null {
   const parts = ch.sceneParts?.map(p => ({ scene: p.scene, version: p.version })) ?? (ch.scene ? [{ scene: ch.scene, version: ch.sceneVersion }] : [])
   const m = parts.filter(p => v.scenes[p.scene] && v.scenes[p.scene].version !== p.version)
   return m.length ? t('Seen on {then} · now {now}. The picture is what you saw.', { then: m.map(p => `${p.scene} v${p.version}`).join(', '), now: m.map(p => `v${v.scenes[p.scene].version}`).join(', ') }) : null
-}
-
-const ago = (ms: number) => {
-  const s = Math.round((Date.now() - ms) / 1000)
-  return s < 60 ? t('{n} s ago', { n: s }) : s < 3600 ? t('{n} min ago', { n: Math.round(s / 60) }) : t('{n} h ago', { n: Math.round(s / 3600) })
-}
-
-/** The last thing an agent did, as Studio saw it, and how long ago: shown while it is idle, so it never goes stale. */
-export const didLine = (d: AgentDid): string => {
-  const what = d.what ?? ''
-  const words =
-    d.kind === 'ack' ? t('Closed a note')
-    : d.kind === 'reply' ? t('Answered on a note')
-    : d.kind === 'suggest' ? (what ? t('Suggested: {what}', { what }) : t('Made a suggestion'))
-    : d.kind === 'publish' ? t('Put {what} on the shelf', { what })
-    : d.kind === 'need' ? t('Asked you for {what}', { what })
-    : d.kind === 'plan' ? t('Changed the plan')
-    : d.kind === 'board' ? t('Laid out the shot list')
-    : d.kind === 'page' ? t('Wrote the {what} page', { what })
-    : t('Wrote the transcript of {what}', { what })
-  return `${words} · ${ago(d.at)}`
 }
 
 const TAB = 'conduit.studio.sideTab'

@@ -8,7 +8,8 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
-import { STUDIO_FPS, cutFileUrl, type StudioView } from '@shared/studio'
+import { STUDIO_FPS, cutFileUrl, onWork, type StudioView } from '@shared/studio'
+import { didLine } from '../studio/did'
 
 /** The production a bot works on now, read again whenever Studio says it changed (at most twice a second). */
 export function useStudioBeside(host: string | null, profile: string, on: boolean): StudioView | null {
@@ -135,7 +136,7 @@ export function StudioPanel({ view, host, profile, tabs, onClose }: { view: Stud
             <div key={a.id} className={`studio-beside-agent ${a.state}`}>
               <span className="dot" aria-hidden="true" />
               <span className="name">{a.name}</span>
-              <span className="state">{a.status || stateWord(a.state)}</span>
+              <span className="state">{a.status && onWork(a) ? a.status : a.state === 'idle' && a.did ? didLine(a.did) : stateWord(a.state)}</span>
             </div>
           ))
         ) : (

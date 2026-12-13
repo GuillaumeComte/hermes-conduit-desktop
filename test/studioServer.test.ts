@@ -2104,6 +2104,11 @@ describe('the MCP server', () => {
     expect(p.agentById(you)!).toMatchObject({ status: null })
     expect(p.agentById(you)!.steps).toBeUndefined()
     expect(p.agentById(you)!.since).toBeUndefined()
+    // joining again after a long quiet is coming back too
+    await call('studio_status', { text: 'Shrine fight next' })
+    p.agentById(you)!.seen! -= STATUS_STALE_MS + 1
+    await call('studio_join')
+    expect(p.agentById(you)!.status).toBeNull()
   })
 
   it('joins a production by its name, wherever the agent works, and keeps its later calls there', async () => {

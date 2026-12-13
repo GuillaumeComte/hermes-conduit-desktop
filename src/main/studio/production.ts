@@ -3369,6 +3369,8 @@ export class Production extends EventEmitter {
           ? `hermes-${slug(b.profile === 'default' ? name : b.profile)}-${createHash('sha1').update(b.host ?? '').digest('hex').slice(0, 4)}`
           : `${b.kind}-${slug(name)}`
     const prev = this.s.agents[id]
+    // joining again after a long quiet is coming back too
+    if (prev) this.clearIfStale(prev)
     // a bot with a chat for this film stays on it whichever chat calls; Hermes compacting that chat into a new one
     // keeps its title, so a call from a chat of that title moves the pin there
     let chat = prev?.chat
@@ -3389,7 +3391,8 @@ export class Production extends EventEmitter {
       host: b.host ?? prev?.host,
       profile: b.profile ?? prev?.profile,
       joined: prev?.joined ?? this.now(),
-      lastCall: this.now()
+      lastCall: this.now(),
+      seen: this.now()
     }
     this.s.agents[id] = a
     this.settleLater()
@@ -3488,17 +3491,21 @@ export class Production extends EventEmitter {
   touch(agentId: string): Agent | undefined {
     const a = this.s.agents[agentId]
     if (a) {
-      // back after a long quiet: what it last said it was doing belongs to work before, not to what comes now
-      const seen = a.seen ?? a.lastCall
-      if ((a.status || a.steps?.length) && seen && this.now() - seen > STATUS_STALE_MS) {
-        a.status = null
-        delete a.steps
-        delete a.since
-      }
+      this.clearIfStale(a)
       a.lastCall = a.seen = this.now()
       this.settleLater()
     }
     return a
+  }
+
+  /** Back after a long quiet: what it last said it was doing belongs to work before, not to what comes now. */
+  private clearIfStale(a: Agent): void {
+    const seen = a.seen ?? a.lastCall
+    if ((a.status || a.steps?.length) && seen && this.now() - seen > STATUS_STALE_MS) {
+      a.status = null
+      delete a.steps
+      delete a.since
+    }
   }
 
   private settleLater(): void {
