@@ -1078,8 +1078,13 @@ describe('clip scenes', () => {
     expect(p.exportRefusal('working')).toBeNull()
     // never saved inside the export's own folder, which goes when it ends; the Cut bar says so
     const inside = join(folder, '.conduit-studio', 'export', 'mine.mp4')
-    expect(await p.exportCut('working', inside)).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
+    const first = await p.exportCut('working', inside)
+    expect(first).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
     expect(p.view('', null).exporting?.error).toBe('Pick a place outside Studio’s own folder.')
+    // the same refusal again is a new try, so the Cut bar shows it even after the first was closed
+    const second = await p.exportCut('working', inside)
+    expect(second.error).toBe(first.error)
+    expect(second.attempt).toBeGreaterThan(first.attempt ?? 0)
     expect(p.exportRefusal('working')).toBeNull()
     // a sound the Approved Cut was mixed with is gone: refused before the dialog, and in the Cut bar after it
     rmSync(join(folder, 'hit.wav'))

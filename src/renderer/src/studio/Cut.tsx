@@ -79,7 +79,7 @@ export function Cut({
   // a full-quality export: how far it is while it runs, then where it went (until the person closes it)
   const ex = v.exporting
   const exportBusy = !!ex && !ex.done && !ex.error
-  const exportKey = ex ? `${ex.cut} ${ex.file ?? ''} ${ex.error ?? ''} ${ex.done ? 1 : 0}` : ''
+  const exportKey = ex ? `${ex.attempt ?? 0} ${ex.cut} ${ex.file ?? ''} ${ex.error ?? ''} ${ex.done ? 1 : 0}` : ''
   const [exportSeen, setExportSeen] = useState('')
   useEffect(() => {
     if (!savedNote) return
@@ -352,8 +352,6 @@ export function Cut({
             onClick={async () => {
               if (asking) return
               setAsking(true)
-              // a new try shows its outcome, even one that reads as the last one closed
-              setExportSeen('')
               const r = await host()
                 .act(v.id, { op: 'export-cut', cut: pick as 'working' | 'approved' })
                 .finally(() => setAsking(false))
@@ -478,6 +476,11 @@ export function Cut({
             {t('Stop')}
           </button>
         </div>
+      ) : savedNote ? (
+        // this click's own word (a refusal before the Save dialog, a saved copy) comes before an earlier outcome
+        <div className={'hint saved-note' + (savedNote.failed ? ' stale' : ' dim')} role="status">
+          {savedNote.text}
+        </div>
       ) : ex && exportSeen !== exportKey && ex.error !== 'Stopped' ? (
         <div className={'hint export-note' + (ex.error ? ' stale' : ' dim')} role="status">
           {ex.error
@@ -488,10 +491,6 @@ export function Cut({
           <button className="ghost" onClick={() => setExportSeen(exportKey)}>
             {t('Close')}
           </button>
-        </div>
-      ) : savedNote ? (
-        <div className={'hint saved-note' + (savedNote.failed ? ' stale' : ' dim')} role="status">
-          {savedNote.text}
         </div>
       ) : (
         <div className="dim hint">{t('Shift-drag on the picture, or press I and O, to select a range. Drag on the music, or press a sound, to select it.')}</div>

@@ -686,6 +686,8 @@ export interface AgentView extends Omit<Agent, 'token'> {
 /** A Cut exported at full quality: under way, done (where it went; shots whose version can't be made again come from their preview, scaled), or failed. */
 export interface ExportState {
   cut: 'working' | 'approved'
+  /** Counts the tries since Studio opened, so a try whose outcome reads like the last one's still shows. */
+  attempt?: number
   progress: number
   file?: string
   done?: boolean

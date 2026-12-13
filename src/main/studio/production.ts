@@ -2009,6 +2009,7 @@ export class Production extends EventEmitter {
   /** The full-quality export under way, or the last one's outcome (until the next starts). */
   private exporting: ExportState | null = null
   private exportStop = false
+  private exportTries = 0
 
   /** Stops the export under way, if any; its files are taken away. */
   cancelExport(): void {
@@ -2025,7 +2026,7 @@ export class Production extends EventEmitter {
     // one at a time: a second never takes the place of the one under way
     if (this.exportBusy()) throw new Error(t('An export is already under way.'))
     const failed = (error: string) => {
-      this.exporting = { cut: kind, progress: 0, error }
+      this.exporting = { cut: kind, attempt: ++this.exportTries, progress: 0, error }
       this.push()
       return this.exporting
     }
@@ -2043,7 +2044,7 @@ export class Production extends EventEmitter {
     const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
     const rel = relative(fold(dir), fold(resolve(dest)))
     if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) return failed(t('Pick a place outside Studio’s own folder.'))
-    const state: ExportState = (this.exporting = { cut: kind, progress: 0 })
+    const state: ExportState = (this.exporting = { cut: kind, attempt: ++this.exportTries, progress: 0 })
     this.exportStop = false
     const stopped = () => this.exportStop || this.closed
     const fromPreview: string[] = []
