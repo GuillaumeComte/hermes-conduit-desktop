@@ -14,7 +14,7 @@ import { codexToml } from './layout'
 import { Ic } from './icons'
 import { faceColor, Side } from './Side'
 import { Stage, type StageFocus } from './Stage'
-import { Shelf, shelfJump, type ShelfFocus } from './Shelf'
+import { Shelf, shelfJump, type ShelfDraft, type ShelfFocus } from './Shelf'
 import type { Here } from './Film'
 
 const LAST = 'conduit.studio.last'
@@ -234,6 +234,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [missing, setMissing] = useState(false)
   const [tab, setTab] = useState<'board' | 'stage' | 'cut' | 'shelf' | null>(null)
   const [shelfFocus, setShelfFocus] = useState<ShelfFocus | null>(null)
+  // notes on shelf versions not sent yet: kept while the person goes to another place and back
+  const shelfDrafts = useRef(new Map<string, ShelfDraft>())
   // a mark in the Room opens its clip on the shelf at the moment it was drawn, with that note's marks drawn there
   const openShelf = (id: string, t?: number, note?: string) => (setTab('shelf'), setShelfFocus({ seq: Date.now(), id, ...(t !== undefined ? { t } : {}), ...(note ? { note } : {}) }))
   // files made elsewhere, dropped anywhere or pasted: on the shelf as the person's, shown there
@@ -448,6 +450,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <Shelf
             v={v}
             focus={shelfFocus}
+            drafts={shelfDrafts}
             onStage={scene => {
               setTab('stage')
               setStageFocus({ seq: Date.now(), scene, t: 0, live: false })

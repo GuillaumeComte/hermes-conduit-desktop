@@ -408,6 +408,8 @@ export interface ShelfMark {
 
 /** The most marks one note takes. */
 export const MAX_MARKS = 20
+/** A note's `seenIn` when it was made on a shelf version: where Go there takes it back to. */
+export const SEEN_ON_SHELF = 'the shelf'
 
 /** A mark as the window may send it: a known tool, finite points inside the frame, at most 400 of them. */
 export function cleanMark(m: unknown): FrameMark | null {
