@@ -2106,6 +2106,13 @@ describe('the MCP server', () => {
     expect(p.agentById(you)!).toMatchObject({ status: null })
     expect(p.agentById(you)!.steps).toBeUndefined()
     expect(p.agentById(you)!.since).toBeUndefined()
+    // a state saved before seen was kept, closed (lastCall 0): its quiet counts from its join
+    await call('studio_status', { text: 'Old line' })
+    delete ag.seen
+    ag.lastCall = 0
+    ag.joined -= STATUS_STALE_MS + 1
+    await call('studio_notes')
+    expect(p.agentById(you)!.status).toBeNull()
     // joining again after a long quiet is coming back too
     await call('studio_status', { text: 'Shrine fight next' })
     p.agentById(you)!.seen! -= STATUS_STALE_MS + 1
