@@ -128,7 +128,12 @@ export function PluginSettingsForm({
       ))}
       {note ? <p className={note.ok ? 'meta' : 'error-text'}>{note.text}</p> : null}
       <PluginActionsRow>
-        {actions}
+        {actions ? (
+          // Update and Remove wait for a save in flight: a removal landing first would leave the save writing to a plugin that's gone.
+          <fieldset className="plugin-actions-lock" disabled={saving}>
+            {actions}
+          </fieldset>
+        ) : null}
         <button className="primary plugin-save" disabled={saving || !isDirty(fields, draft)} onClick={() => void save()}>
           {saving ? t('Saving…') : t('Save Settings')}
         </button>

@@ -431,3 +431,10 @@
 .plugin-settings .plugin-actions {
   margin-top: 4px;
 }
+.plugin-actions-lock {
+  display: contents;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
