@@ -68,6 +68,8 @@ interface Running {
   agent: string
   sessionId: string
   exec: RunningDeviceExec
+  /** Ended by the user (Stop, turned off, the bot unticked), not by the command or Hermes. */
+  stopped: boolean
 }
 
 type ExecResult = { output: string; exit_code: number; truncated: boolean }
@@ -82,7 +84,7 @@ export interface AuthorityDeps {
    * Hermes' bar shows who until `screenEnded` (then it lingers as after any action).
    */
   screen?: (bot: string, host: string) => void
-  screenEnded?: () => void
+  screenEnded?: (stopped: boolean) => void
   deviceId: () => string
   settings: () => ThisComputerSettings
   shell: () => string | null
@@ -280,7 +282,8 @@ export class DeviceAuthority {
       stdin: typeof params.stdin === 'string' ? params.stdin : null,
       timeoutMs: timeoutS * 1000
     })
-    this.running.set(execId, { agent: who.key, sessionId, exec: running })
+    const entry = { agent: who.key, sessionId, exec: running, stopped: false }
+    this.running.set(execId, entry)
     // The bar is a notice, never a reason not to answer: one that can't be drawn (the app quitting) leaves the command be.
     // On Linux this path doesn't hide the bar from the bot's screenshots (Control from Hermes wraps its own
     // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
@@ -301,7 +304,7 @@ export class DeviceAuthority {
       while (this.finished.size > FINISHED_KEEP) this.finished.delete(this.finished.keys().next().value!)
       return { ok: true, result }
     } finally {
-      if (screen) this.deps.screenEnded?.()
+      if (screen) this.deps.screenEnded?.(entry.stopped)
       this.running.delete(execId)
       this.deps.changed()
     }
@@ -330,7 +333,11 @@ export class DeviceAuthority {
    */
   revoke(keep: (agent: string) => boolean = () => false): void {
     for (const [grant, entry] of this.grants) if (!keep(entry.agent)) this.grants.delete(grant)
-    for (const entry of this.running.values()) if (!keep(entry.agent)) entry.exec.cancel()
+    for (const entry of this.running.values()) {
+      if (keep(entry.agent)) continue
+      entry.stopped = true
+      entry.exec.cancel()
+    }
     for (const ask of this.asks.values()) if (!keep(ask.agent)) ask.close.abort()
     this.deps.changed()
   }
@@ -395,7 +402,7 @@ export function initThisComputer(deps: {
   redeclare: () => void
   /** Control from Hermes' bar, while a bot uses the screen. */
   screen?: (bot: string, host: string) => void
-  screenEnded?: () => void
+  screenEnded?: (stopped: boolean) => void
 }): DeviceAuthority {
   hostFacts = deps.host
   notify = deps.notify
