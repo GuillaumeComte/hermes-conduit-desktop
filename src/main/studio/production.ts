@@ -51,6 +51,7 @@ import {
   type ChangeKind,
   type CommandAsk,
   type CutItem,
+  type ExportState,
   type CutState,
   type Note,
   type Pass,
@@ -80,6 +81,7 @@ import {
   type ChatLine
 } from '../../shared/studio'
 import { compose, frameMap } from './compose'
+import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
@@ -96,7 +98,7 @@ export interface RenderResult {
 }
 export interface SceneRenderer {
   /** Renders every frame of the scene at `url` into `out`; `stale` when isStale() turned true meanwhile. */
-  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; fps: number; isStale: () => boolean; onProgress: (p: number) => void }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
+  render(url: string, out: string, opts: { tools: Tools; size: { w: number; h: number }; fps: number; isStale: () => boolean; onProgress: (p: number) => void; full?: boolean }): Promise<RenderResult | { stale: true } | { size: { w: number; h: number } }>
   /** PNG (or JPEG when `jpeg`) frames of the live scene page at exact times, `box` outlined in red. */
   frames(url: string, times: number[], opts: { box?: number[] | null; scale?: number; jpeg?: boolean; size: { w: number; h: number } }): Promise<Buffer[]>
 }
@@ -1951,7 +1953,8 @@ export class Production extends EventEmitter {
     const t0 = this.now()
     const plan = this.plan()
     const fps = this.fps(plan)
-    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(plan), plan.musicIn ?? 0, fps, this.mixOf(plan, out))
+    const mix = this.mixOf(plan, out)
+    const a = await assemble(tools, join(this.data, 'parts'), join(this.data, 'cuts'), out, this.musicFile(plan), plan.musicIn ?? 0, fps, mix)
     const prev = this.s.cuts[kind]
     if (kind === 'working' && prev?.key && prev.file && prev.key !== a.key) this.remember(prev)
     this.s.cuts[kind] = {
@@ -1960,6 +1963,9 @@ export class Production extends EventEmitter {
       frames: a.frames,
       ...(fps !== STUDIO_FPS ? { fps } : {}),
       ...(plan.music && this.musicFile(plan) ? { music: plan.music, musicIn: plan.musicIn ?? 0 } : {}),
+      // what an export mixes again at full quality, as this Cut was
+      // kept even when empty, so only a Cut made before Cuts kept their mix ever takes the plan's
+      mix,
       starts: a.starts,
       items: out.map(({ file: _f, ...i }) => i),
       missing,
@@ -2000,11 +2006,183 @@ export class Production extends EventEmitter {
     return true
   }
 
+  /** The full-quality export under way, or the last one's outcome (until the next starts). */
+  private exporting: ExportState | null = null
+  private exportStop = false
+
+  /** Stops the export under way, if any; its files are taken away. */
+  cancelExport(): void {
+    if (this.exporting && !this.exporting.done && !this.exporting.error) this.exportStop = true
+  }
+
   /**
-   * Takes away Cuts nothing shows any more (a plan's every change made one: a production of 62 clips had about
-   * 1 GB of them after one plan) and the pieces of renders that are gone. A file a minute old or newer is left,
-   * since a rebuild of the other Cut may have just made it, and so is the one the window is still playing.
+   * The Working or Approved Cut at full quality, saved to `dest`: each shot made again at the stage's own size from
+   * its source (its clip, its command's full-size file, its scene page, then its edits), cut and mixed exactly as the
+   * Cut is. A shot whose files changed since the Cut was made can't be made again as it was: it comes from its
+   * preview, scaled, and the outcome names it. Its files go once it's saved, or stopped.
    */
+  async exportCut(kind: 'working' | 'approved', dest: string): Promise<ExportState> {
+    // one at a time: a second never takes the place of the one under way
+    if (this.exportBusy()) throw new Error(t('An export is already under way.'))
+    const failed = (error: string) => {
+      this.exporting = { cut: kind, progress: 0, error }
+      this.push()
+      return this.exporting
+    }
+    // asked again after the Save dialog (a render or a sound may have gone meanwhile): the Cut bar says why
+    const refused = this.exportRefusal(kind)
+    if (refused) return failed(refused)
+    const tools = this.deps.tools()!
+    // the Cut as it was assembled (its shots, trims, rate, music and mix), never the plan as it is now: an Approved
+    // Cut stays as approved while the plan moves on
+    const cut = this.s.cuts[kind]!
+    const fps = cut.fps ?? STUDIO_FPS
+    const out = this.cutShots(cut)!
+    const dir = join(this.data, 'export')
+    // the export's own folder goes when it ends, so the copy is never saved inside it (folded where the disk folds case)
+    const fold = (x: string) => (this.folds ? x.toLowerCase() : x)
+    const rel = relative(fold(dir), fold(resolve(dest)))
+    if (!rel || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel))) return failed(t('Pick a place outside Studio’s own folder.'))
+    const state: ExportState = (this.exporting = { cut: kind, progress: 0 })
+    this.exportStop = false
+    const stopped = () => this.exportStop || this.closed
+    const fromPreview: string[] = []
+    this.push()
+    try {
+      // inside the try, so a folder that can't be made (a full disk, a locked file) shows in the Cut bar too
+      rmSync(dir, { recursive: true, force: true })
+      mkdirSync(join(dir, 'renders'), { recursive: true })
+      const full: typeof out = []
+      for (let i = 0; i < out.length; i++) {
+        if (stopped()) throw new Error('stopped')
+        const item = out[i]
+        const step = (x: number) => {
+          state.progress = Math.min(0.95, (i + Math.max(0, Math.min(1, x))) / out.length) * 0.95
+          this.push()
+        }
+        const file = join(dir, 'renders', `${item.id}-${item.hash}.mp4`)
+        step(0)
+        const made = await this.fullShot(tools, item, item.render, file, fps, step, stopped).catch(() => false)
+        if (stopped()) throw new Error('stopped')
+        if (!made) {
+          // made from its preview, at the Cut's frames: the timing stays exact, only the picture is softer
+          await conform(tools, item.file, file, this.s.stage, fps, true)
+          fromPreview.push(item.id)
+        }
+        step(1)
+        full.push({ ...item, file })
+      }
+      state.progress = 0.96
+      this.push()
+      // a Cut assembled before Cuts kept their mix takes the plan's
+      const music = cut.music ? this.musicFile({ music: cut.music } as Plan) : null
+      const mix = cut.mix ?? this.mixOf(this.plan(), out)
+      const a = await assemble(tools, join(dir, 'parts'), join(dir, 'cuts'), full.map(({ render: _r, ...x }) => x), music, cut.musicIn ?? 0, fps, mix)
+      if (stopped()) throw new Error('stopped')
+      copyFileSync(a.file, dest)
+      Object.assign(state, { progress: 1, done: true, file: dest, ...(fromPreview.length ? { fromPreview } : {}) })
+      this.log(`${kind === 'working' ? 'Working' : 'Approved'} Cut exported at ${this.s.stage.w}×${this.s.stage.h} to ${dest}${fromPreview.length ? ` (${fromPreview.join(', ')} from ${fromPreview.length > 1 ? 'their previews' : 'its preview'})` : ''}`)
+    } catch (e) {
+      const why = stopped() ? 'Stopped' : String((e as Error).message || e).slice(0, 300)
+      Object.assign(state, { error: why })
+      if (!this.exportStop) this.log(`Export failed: ${why}`)
+    } finally {
+      this.exportStop = false
+      rmSync(dir, { recursive: true, force: true })
+      this.push()
+    }
+    return state
+  }
+
+  private exportBusy(): boolean {
+    return !!this.exporting && !this.exporting.done && !this.exporting.error
+  }
+
+  /** Why the Cut can't be exported now (asked before the Save dialog opens), or null. */
+  exportRefusal(kind: 'working' | 'approved'): string | null {
+    if (this.exportBusy()) return t('An export is already under way.')
+    if (!this.deps.tools()) return t('Exporting needs FFmpeg.')
+    const cut = this.s.cuts[kind]
+    if (!cut?.file || !cut.items.length) return t('That Cut has no shots yet.')
+    const shots = this.cutShots(cut)
+    if (!shots) return t('Some shots aren’t made yet: {shots}', { shots: cut.items.filter(i => !this.renderFor(cut, i)).map(i => i.id).join(', ') })
+    // the song and the sounds it was mixed with, still there
+    const gone = [...(cut.music && !this.musicFile({ music: cut.music } as Plan) ? [cut.music] : []), ...(cut.mix?.clips ?? []).map(c => c.file).filter(f => !existsSync(f))]
+    if (gone.length) return t('A sound in that Cut is gone: {files}', { files: [...new Set(gone.map(f => basename(f)))].join(', ') })
+    return null
+  }
+
+  /** The render a Cut used for a shot (by its hash, version and the Cut's rate), while its file is there. */
+  private renderFor(cut: CutState, item: CutItem): Render | undefined {
+    const fps = cut.fps ?? STUDIO_FPS
+    const rs = (this.s.scenes[item.id]?.renders ?? []).filter(r => r.hash === item.hash && (r.fps ?? STUDIO_FPS) === fps && existsSync(r.file))
+    return rs.find(r => r.version === item.version) ?? rs.at(-1)
+  }
+
+  /** A Cut's shots as it was assembled, each with its render; null when one's render is gone. */
+  private cutShots(cut: CutState): (CutItem & { file: string; render: Render })[] | null {
+    const out: (CutItem & { file: string; render: Render })[] = []
+    for (const { behind: _b, broken: _x, ...i } of cut.items) {
+      const r = this.renderFor(cut, i)
+      if (!r) return null
+      out.push({ ...i, file: r.file, render: r })
+    }
+    return out
+  }
+
+  /**
+   * One shot made again at full size, as its render was: false when it can't be (its files changed since that
+   * render, or it has no source Studio can read at full size), so the export takes its preview instead.
+   */
+  private async fullShot(tools: Tools, item: CutItem, r: Render, out: string, fps: number, step: (x: number) => void, stopped: () => boolean): Promise<boolean> {
+    const sc = this.s.scenes[item.id]
+    const plan = this.plan()
+    const p = plan.scenes.find(x => x.id === item.id)
+    if (!sc || !p || sc.hash !== item.hash) return false
+    // a clip replaced since, whose new hash hasn't landed yet, isn't the footage in the Cut
+    if (this.isClip(item.id) && this.clipNow(item.id) !== this.baseOf(item.id)) return false
+    const made = composes(p)
+    const base = made ? this.bases[item.id] : item.hash
+    if (!base || (made && r.base !== base)) return false
+    const clip = this.isClip(item.id) ? this.clipFile(item.id) : null
+    const still = !!clip && STILL.test(clip)
+    const spec = this.renderOf(item.id)
+    const raw = spec ? this.rawFile(item.id, base, spec) : null
+    if (spec && (!raw || !existsSync(raw))) return false
+    const baseOut = made ? out.replace(/\.mp4$/, '.base.mp4') : out
+    let frames: number
+    if (still) frames = 1
+    else if (clip || raw) frames = await conform(tools, (clip ?? raw)!, baseOut, this.s.stage, fps, true)
+    else {
+      const res = await this.deps.renderer.render(this.sceneUrl(item.id), baseOut, {
+        tools,
+        size: this.s.stage,
+        fps,
+        full: true,
+        isStale: () => stopped() || this.s.scenes[item.id]?.hash !== item.hash,
+        onProgress: x => step(made ? x / 2 : x)
+      })
+      if (!('frames' in res)) return false
+      frames = res.frames
+    }
+    if (made) {
+      const n = await compose(tools, out, {
+        base: still ? clip! : baseOut,
+        scene: rangeOf(p, spec),
+        files: Object.fromEntries((p.ops ?? []).flatMap(op => (op.op === 'layer' ? [[op.id!, absOf(this.folder, op.file)]] : []))),
+        stage: this.s.stage,
+        fps,
+        full: true,
+        isStale: () => stopped() || this.s.scenes[item.id]?.hash !== item.hash,
+        onProgress: x => step(0.5 + x / 2)
+      })
+      if (n === 'stale') return false
+      frames = n
+    }
+    // the Cut's timing is the render's: a shot that came out another length can't stand in for it
+    return frames === r.frames
+  }
+
   /**
    * A Cut's file, for a copy the person saves: one in this production's cuts folder (a Working Cut held on screen
    * while a newer one waits too, for as long as it's there). Null for anything else.
@@ -2016,6 +2194,11 @@ export class Production extends EventEmitter {
     return existsSync(f) ? f : null
   }
 
+  /**
+   * Takes away Cuts nothing shows any more (a plan's every change made one: a production of 62 clips had about
+   * 1 GB of them after one plan) and the pieces of renders that are gone. A file a minute old or newer is left,
+   * since a rebuild of the other Cut may have just made it, and so is the one the window is still playing.
+   */
   private tidy(): void {
     const old = (f: string) => {
       try {
@@ -3510,6 +3693,7 @@ export class Production extends EventEmitter {
       log: this.s.log.slice(0, 200),
       queue: [...this.queue],
       rendering: this.job ? { ...this.job } : null,
+      exporting: this.exporting ? { ...this.exporting } : null,
       files,
       problem,
       commands: this.commandAsks()

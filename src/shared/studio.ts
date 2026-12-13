@@ -285,6 +285,14 @@ export interface CutItem {
   broken?: boolean
 }
 
+/** A Cut's mix: media.ts's Mix (music level and fades, sounds placed on the Cut's frames). */
+export interface CutMix {
+  musicGain?: Param
+  musicFadeIn?: number
+  musicFadeOut?: number
+  clips?: { file: string; start: number; in?: number; out?: number; gain?: Param; fadeIn?: number; fadeOut?: number }[]
+}
+
 export interface CutState {
   key?: string
   file?: string
@@ -294,6 +302,8 @@ export interface CutState {
   /** The music it was assembled with (the plan's slot or path) and where the song was cut in, seconds. */
   music?: string
   musicIn?: number
+  /** The music's level and fades and the sounds under it, as it was mixed (an export mixes it again so). */
+  mix?: CutMix
   starts?: number[]
   items: CutItem[]
   missing: string[]
@@ -673,6 +683,17 @@ export interface AgentView extends Omit<Agent, 'token'> {
 }
 
 /** What the Studio window draws. Files are addresses on Studio's local server. */
+/** A Cut exported at full quality: under way, done (where it went; shots whose version can't be made again come from their preview, scaled), or failed. */
+export interface ExportState {
+  cut: 'working' | 'approved'
+  progress: number
+  file?: string
+  done?: boolean
+  error?: string
+  /** shots exported from their preview, scaled up: their files changed since the Cut was made. */
+  fromPreview?: string[]
+}
+
 export interface StudioView {
   id: string
   title: string
@@ -701,6 +722,8 @@ export interface StudioView {
   log: { t: number; m: string }[]
   queue: string[]
   rendering: { id: string; progress: number } | null
+  /** A full-quality export under way (which Cut, how far, 0 to 1), or the last one's outcome for a while. */
+  exporting?: ExportState | null
   /** Base address of the production's files on Studio's server, with its key. */
   files: string
   /** FFmpeg missing, or what else stops renders. */
@@ -873,5 +896,6 @@ export function cutFileUrl(v: Pick<StudioView, 'files'>, c: Pick<CutState, 'file
 export function cutCopyName(film: string, cut: string, day: Date): string {
   const date = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
   const name = [film.trim() || 'Film', cut.trim(), date].filter(Boolean).join(' - ')
-  return `${name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').slice(0, 150)}.mp4`
+  // cut by code points, not UTF-16 units, so no lone surrogate half is left (Windows refuses one)
+  return `${[...name.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-')].slice(0, 150).join('')}.mp4`
 }

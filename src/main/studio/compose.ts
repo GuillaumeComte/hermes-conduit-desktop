@@ -536,6 +536,8 @@ export interface ComposeIn {
   /** Each layer op's file on disk, by the op's id. */
   files: Record<string, string>
   stage: { w: number; h: number }
+  /** At the stage's own size (an export), not the preview's. */
+  full?: boolean
   fps: number
   isStale?: () => boolean
   onProgress?: (p: number) => void
@@ -545,7 +547,7 @@ const hex = (c: string): [number, number, number] => [parseInt(c.slice(1, 3), 16
 
 /** Makes a scene's frames from its picture and its operations; 'stale' when the scene changed meanwhile, else its frame count. */
 export async function compose(tools: Tools, out: string, o: ComposeIn): Promise<number | 'stale'> {
-  const size = previewSize(o.stage)
+  const size = previewSize(o.stage, o.full)
   const W = size.w
   const H = size.h
   // the plan's pixels are the production's; the preview is smaller

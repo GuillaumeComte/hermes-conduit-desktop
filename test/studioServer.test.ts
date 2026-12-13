@@ -1005,6 +1005,77 @@ describe('clip scenes', () => {
     expect(() => p.setPlanFrom({ base_version: v, set: [{ scene: 'a', op: 'transform1', param: 'scale', value: 1.1 }] }, { files: true, by: 'Tester' })).toThrow(/changed since/)
   }, 90_000)
 
+  it.skipIf(!hasFfmpeg)('exports a Cut at the film’s full size with its timing and sound, and a shot changed since from its preview', async () => {
+    const folder = tmp()
+    const { p } = production(folder, { tools: true })
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=1920x1080:r=24', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(folder, 'a.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90', '-frames:v', '1', '-y', join(folder, 'card.png')])
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=1', '-y', join(folder, 'hit.wav')])
+    p.setPlanFrom(
+      {
+        rate: 24,
+        scenes: [
+          { id: 'a', file: 'a.mp4', in_s: 0.5, out_s: 1.5, ops: [{ op: 'transform', scale: 1.2 }] },
+          { id: 'b', file: 'a.mp4', in_s: 0, out_s: 0.5 },
+          { id: 'card', file: 'card.png', out_s: 0.5 }
+        ],
+        audio: [{ file: 'hit.wav', scene: 'card', at: 0.1 }]
+      },
+      { files: true, by: 'Tester' }
+    )
+    for (let i = 0; i < 300 && p.view('', null).cuts.working?.frames !== 48; i++) await new Promise(r => setTimeout(r, 100))
+    const w = p.view('', null).cuts.working!
+    expect(w.frames).toBe(48)
+    const probe = (f: string, what: string) => String(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', ...(what === 'frames' ? ['-count_packets'] : []), '-show_entries', what === 'frames' ? 'stream=nb_read_packets' : 'stream=width,height', '-of', 'csv=p=0', f])).trim()
+    expect(probe(w.file!, 'size')).toBe('960,540') // the Cut plays at preview size
+    const dest = join(tmp(), 'Film - Working Cut.mp4')
+    expect(p.exportRefusal('working')).toBeNull()
+    const done = await p.exportCut('working', dest)
+    expect(done).toMatchObject({ done: true, file: dest, progress: 1 })
+    expect(done.fromPreview).toBeUndefined()
+    expect(probe(dest, 'size')).toBe('1920,1080')
+    expect(probe(dest, 'frames')).toBe('48')
+    expect(String(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', dest]))).toContain('audio')
+    // its working files are gone once it's saved
+    expect(existsSync(join(folder, '.conduit-studio', 'export'))).toBe(false)
+    // the Approved Cut keeps a shot's version from before a change: that one comes from its preview, scaled
+    p.approveCut(w.key)
+    for (let i = 0; i < 300 && !p.view('', null).cuts.approved?.file; i++) await new Promise(r => setTimeout(r, 100))
+    const v = p.planView().version
+    p.setPlanFrom({ base_version: v, set: [{ scene: 'a', op: 'transform1', param: 'scale', value: 1.5 }] }, { files: true, by: 'Tester' })
+    const sc = (p as unknown as { s: { scenes: Record<string, { renders: unknown[] }> } }).s.scenes.a
+    for (let i = 0; i < 300 && sc.renders.length < 2; i++) await new Promise(r => setTimeout(r, 100))
+    const again = await p.exportCut('approved', dest)
+    expect(again).toMatchObject({ done: true, fromPreview: ['a'] })
+    expect(probe(dest, 'size')).toBe('1920,1080')
+    expect(probe(dest, 'frames')).toBe('48')
+    expect(p.view('', null).exporting).toMatchObject({ cut: 'approved', done: true })
+    expect(p.view('', null).cuts.approved?.mix?.clips).toHaveLength(1) // the mix it was assembled with
+    // the plan moves on (shot b trimmed longer): the Approved Cut, and its export, stay as approved
+    p.setPlanFrom({ base_version: p.planView().version, edit: [{ id: 'b', out_s: 1 }] }, { files: true, by: 'Tester' })
+    const kept = await p.exportCut('approved', dest)
+    expect(kept).toMatchObject({ done: true, fromPreview: ['a'] })
+    expect(probe(dest, 'frames')).toBe('48')
+    // stopped: nothing saved, nothing left behind, and a second one can start
+    const elsewhere = join(tmp(), 'stopped.mp4')
+    const running = p.exportCut('working', elsewhere)
+    expect(p.exportRefusal('working')).toMatch(/already under way/)
+    p.cancelExport()
+    expect(await running).toMatchObject({ error: 'Stopped' })
+    expect(existsSync(elsewhere)).toBe(false)
+    expect(existsSync(join(folder, '.conduit-studio', 'export'))).toBe(false)
+    expect(p.exportRefusal('working')).toBeNull()
+    // never saved inside the export's own folder, which goes when it ends; the Cut bar says so
+    const inside = join(folder, '.conduit-studio', 'export', 'mine.mp4')
+    expect(await p.exportCut('working', inside)).toMatchObject({ error: 'Pick a place outside Studio’s own folder.' })
+    expect(p.view('', null).exporting?.error).toBe('Pick a place outside Studio’s own folder.')
+    expect(p.exportRefusal('working')).toBeNull()
+    // a sound the Approved Cut was mixed with is gone: refused before the dialog, and in the Cut bar after it
+    rmSync(join(folder, 'hit.wav'))
+    expect(p.exportRefusal('approved')).toBe('A sound in that Cut is gone: hit.wav')
+    expect(await p.exportCut('approved', dest)).toMatchObject({ error: 'A sound in that Cut is gone: hit.wav' })
+  }, 120_000)
+
   it.skipIf(!hasFfmpeg)('keeps the Cut at its old rate until its scenes are made at the new one', async () => {
     const folder = tmp()
     const { p } = production(folder, { tools: true })
@@ -1474,6 +1545,8 @@ describe('the shelf', () => {
     expect(cutCopyName('Anime', 'Working Cut', new Date(2026, 11, 13, 8, 39))).toBe('Anime - Working Cut - 2026-12-13.mp4')
     expect(cutCopyName('A/B: "night"?', 'Pass 2', new Date(2026, 0, 5))).toBe('A-B- -night- - Pass 2 - 2026-01-05.mp4')
     expect(cutCopyName('  ', '', new Date(2026, 0, 5))).toBe('Film - 2026-01-05.mp4')
+    // a long name is cut by characters, never between an emoji's halves
+    expect(cutCopyName('a'.repeat(149) + '🎬', 'Working Cut', new Date(2026, 0, 5))).toBe('a'.repeat(149) + '🎬.mp4')
     const folder = tmp()
     const { p } = production(folder)
     const cut = join(folder, '.conduit-studio', 'cuts', 'cut-abc123.mp4')
