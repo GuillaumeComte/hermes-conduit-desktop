@@ -110,7 +110,7 @@ describe('a bot’s chat for a film', () => {
     const opening = calls.find(c => c.method === 'prompt.submit')!.params
     expect(opening).toMatchObject({ session_id: 'live-9', display_kind: 'hidden', profile: 'nahida' })
     expect(opening.text).toContain('They said: Work on Lantern Night')
-    expect(opening.text).toContain('ready to work on "Lantern Night"')
+    expect(opening.text).toContain('Join "Lantern Night" with conduit_studio now, then answer once')
     // a note that makes the chat rides the same first turn
     const b = nahida()
     const second = hermes({ owned: true })
@@ -118,5 +118,20 @@ describe('a bot’s chat for a film', () => {
     const submitted = second.calls.filter(c => c.method === 'prompt.submit')
     expect(submitted).toHaveLength(1)
     expect(submitted[0].params.text).toMatch(/This is your chat for the film[\s\S]*Conduit Studio: 2 changes$/)
+    // a handoff that doesn't go in leaves no pin: the next try makes (reopens) the chat and hands over then
+    const c = nahida()
+    const third = hermes({ owned: true })
+    const rpc = third.link.rpc.bind(third.link)
+    let fail = true
+    third.link.rpc = (async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'prompt.submit' && fail) throw ((fail = false), new Error('connection dropped'))
+      return rpc(method, params)
+    }) as typeof third.link.rpc
+    const chats3 = new FilmChats({ link: () => third.link })
+    const p3 = production(c)
+    await expect(chats3.ensure(p3, c)).rejects.toThrow('connection dropped')
+    expect(c.chat).toBeUndefined()
+    expect((await chats3.ensure(p3, c)).chat).toBe('film-9')
+    expect(third.calls.filter(x => x.method === 'prompt.submit')).toHaveLength(1)
   })
 })

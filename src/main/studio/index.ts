@@ -541,7 +541,7 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (agent.kind === 'hermes' && agent.host && !hermesHosts.hosts().includes(agent.host))
         throw new Error(`${agent.name}’s Hermes isn’t connected in Conduit right now. Open its dashboard, then try again.`)
       const { chat } = await filmChats.ensure(p, agent)
-      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: agent.chatName || filmChatTitle(p.title), author: agent.name, studio: true })
+      const url = chatPage({ id: chat, host: agent.host!, profile: agent.profile || 'default', title: agent.chatName ?? filmChatTitle(p.title), author: agent.name, studio: true })
       if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
       return { url }
     }
