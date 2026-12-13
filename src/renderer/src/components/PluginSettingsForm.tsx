@@ -23,7 +23,8 @@ export function PluginSettingsForm({
   rpc,
   http,
   onSaved,
-  actions
+  actions,
+  locked = false
 }: {
   pluginKey: string
   row: unknown
@@ -32,8 +33,10 @@ export function PluginSettingsForm({
   rpc: (method: string, params: Record<string, unknown>) => Promise<unknown>
   http: (method: 'PUT', path: string, body: unknown) => Promise<unknown>
   onSaved: () => void
-  /** The plugin's Update and Remove, drawn in the footer row beside Save. */
-  actions?: ReactNode
+  /** The plugin's Update and Remove, drawn in the footer row beside Save, told whether a save is running. */
+  actions?: (saving: boolean) => ReactNode
+  /** An Update or Remove of this plugin is running: Save waits for it, as they wait for a save. */
+  locked?: boolean
 }) {
   const [fields, setFields] = useState<PluginSettingField[]>(() => parseFields(row))
   const [draft, setDraft] = useState<Record<string, string>>({})
@@ -41,7 +44,7 @@ export function PluginSettingsForm({
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
 
   useEffect(() => setFields(parseFields(row)), [row])
-  if (!fields.length) return actions ? <PluginActionsRow>{actions}</PluginActionsRow> : null
+  if (!fields.length) return actions ? <PluginActionsRow>{actions(false)}</PluginActionsRow> : null
 
   const value = (f: PluginSettingField) => draft[f.key] ?? f.initial
   const set = (f: PluginSettingField, raw: string) => {
@@ -128,13 +131,9 @@ export function PluginSettingsForm({
       ))}
       {note ? <p className={note.ok ? 'meta' : 'error-text'}>{note.text}</p> : null}
       <PluginActionsRow>
-        {actions ? (
-          // Update and Remove wait for a save in flight: a removal landing first would leave the save writing to a plugin that's gone.
-          <fieldset className="plugin-actions-lock" disabled={saving}>
-            {actions}
-          </fieldset>
-        ) : null}
-        <button className="primary plugin-save" disabled={saving || !isDirty(fields, draft)} onClick={() => void save()}>
+        {/* Update and Remove wait for a save in flight: a removal landing first would leave the save writing to a plugin that's gone. */}
+        {actions?.(saving)}
+        <button className="primary plugin-save" disabled={saving || locked || !isDirty(fields, draft)} onClick={() => void save()}>
           {saving ? t('Saving…') : t('Save Settings')}
         </button>
       </PluginActionsRow>

@@ -48,6 +48,8 @@ let catalogFails = false
 let updateAsksConsent = false
 /** A settings save held until the test lets it answer. */
 let saveGate: Promise<void> | null = null
+/** An update held until the test lets it answer. */
+let updateGate: Promise<void> | null = null
 
 const http = vi.fn(async (_method: string, path: string) => {
   reads.push(path)
@@ -68,6 +70,7 @@ const rpc = vi.fn(async (method: string, params: Record<string, unknown>) => {
   }
   if (params.action === 'update' && updateAsksConsent && params.accept_capabilities !== true) return { consent_required: true, delta_lines: ['Adds a tool'] }
   if (params.action === 'settings' && saveGate) await saveGate
+  if (params.action === 'update' && updateGate) await updateGate
   if (params.action === 'toggle' && refuseToggle) throw new Error('Hermes refused it.')
   return { ok: true }
 })
@@ -131,6 +134,7 @@ beforeEach(() => {
   catalogFails = false
   updateAsksConsent = false
   saveGate = null
+  updateGate = null
   localStorage.clear()
 })
 afterEach(() => {
@@ -485,11 +489,24 @@ describe("A change's outcome across a bot switch", () => {
         input.dispatchEvent(new Event('input', { bubbles: true }))
       })
       await act(async () => button(view.host, 'Save Settings').click())
-      expect(view.host.querySelector<HTMLFieldSetElement>('.plugin-actions-lock')!.disabled).toBe(true)
+      expect(button(view.host, 'Remove').disabled).toBe(true)
+      expect(button(view.host, 'Update').disabled).toBe(true)
       await act(async () => answer())
       await settle()
       expect(calls).toContainEqual({ method: 'plugins.manage', action: 'settings', key: 'claude_sdk', values: { upstream_proxy: 'http://proxy:3128' }, profile: 'nahida' })
-      expect(view.host.querySelector<HTMLFieldSetElement>('.plugin-actions-lock')!.disabled).toBe(false)
+      expect(button(view.host, 'Remove').disabled).toBe(false)
+      // And the other way: an Update running holds Save until it ends.
+      let updated = () => undefined as void
+      updateGate = new Promise<void>(resolve => (updated = resolve))
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'http://proxy:8080')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(button(view.host, 'Save Settings').disabled).toBe(false)
+      await act(async () => button(view.host, 'Update').click())
+      expect(button(view.host, 'Save Settings').disabled).toBe(true)
+      await act(async () => updated())
+      await settle()
     } finally {
       view.unmount()
     }
