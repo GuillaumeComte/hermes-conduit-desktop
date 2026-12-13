@@ -190,7 +190,7 @@ export function Side({
       <Thread key={x.key} v={v} n={x.n} live={live} nameOf={nameOf} onJump={onJump} onCompare={onCompare} />
     )
   // beside a bot's film chat: what the shelf got, and other agents' whole-film threads (the bot's own are in its chat)
-  const beside = chatWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== chatWith.id).slice(-20) : []
+  const beside = chatWith ? feed.filter(x => x.kind === 'shelf' || (x.n.by ?? x.n.to) !== chatWith.id).slice(-60) : []
   // the Room follows the conversation: a new line scrolls it into view, unless the person scrolled up to read
   const room = useRef<HTMLDivElement>(null)
   const latest = feed.length ? `${feed.length}:${feed[feed.length - 1].key}:${feed[feed.length - 1].t}` : ''
@@ -741,7 +741,7 @@ function FilmChat({ v, agent }: { v: StudioView; agent: AgentView }) {
       .act(v.id, { op: 'chat-open', agent: agent.id })
       .then(r => {
         if (gone) return
-        if (r.error) setError(r.error)
+        if (r.error) (setUrl(null), setError(r.error))
         else if (r.ok && typeof (r.ok as { url?: unknown }).url === 'string') setUrl((r.ok as { url: string }).url)
       })
     return () => {

@@ -700,7 +700,7 @@ export class StudioServer {
         const id = str('id')?.trim() || undefined
         // a bot with a chat for this film says what's about the whole film there, in its own words
         const pinned = !id ? p.agentById(agent) : undefined
-        if (pinned?.chat) throw new Error(`id is the note you answer. Say anything about the whole film in your chat for this film ("${pinned.chatName ?? filmChatTitle(p.title)}"): the person reads it in Studio's Room.`)
+        if (pinned?.chat) throw new Error(`id is the note you answer. Say anything about the whole film in your chat for this film${(pinned.chatName ?? filmChatTitle(p.title)) ? ` ("${pinned.chatName ?? filmChatTitle(p.title)}")` : ''}: the person reads it in Studio's Room.`)
         const n = p.say(agent, id, str('text') ?? '')
         if (!n) throw new Error(id ? `no note ${id} for you; ${remote ? 'notes' : 'studio_notes'} lists yours` : 'text is what you want to say')
         return { ok: true, note: n.id }

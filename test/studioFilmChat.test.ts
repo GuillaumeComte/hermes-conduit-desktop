@@ -32,7 +32,7 @@ function production(a: Agent): ChatProduction & { logs: string[] } {
     title: 'Lantern Night',
     logs,
     agentById: id => agents[id],
-    pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name ? { chatName: name } : {}) }),
+    pinChat: (id, chat, home, name) => Object.assign(agents[id], { chat, sessionId: chat, ...(home ? { home } : {}), ...(name !== undefined ? { chatName: name } : {}) }),
     log: line => logs.push(line)
   }
 }
@@ -92,7 +92,8 @@ describe('a bot’s chat for a film', () => {
     const a = nahida()
     expect((await chats.ensure(production(a), a)).chat).toBe('film-9')
     expect(calls.filter(c => c.method === 'session.create').map(c => c.params.title)).toEqual(['Lantern Night · Studio', 'Lantern Night · Studio · Nahida', undefined])
-    expect(a.chatName).toBeUndefined()
+    // untitled: Studio names no chat to the bot rather than the title another chat has
+    expect(a.chatName).toBe('')
     // made with no turn: the person starts it from the Room
     expect(calls.some(c => c.method === 'prompt.submit')).toBe(false)
     const claude: Agent = { id: 'cc-1', name: 'Claude', kind: 'claude-code', joined: 1, lastCall: 1 }

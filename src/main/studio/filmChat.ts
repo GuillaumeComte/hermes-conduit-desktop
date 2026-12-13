@@ -141,7 +141,8 @@ export class FilmChats {
     }
     const stored = made?.stored_session_id || made?.session_id
     if (!made || !stored) throw new Error('Hermes made no chat')
-    p.pinChat(a.id, stored, home, name)
+    // an untitled chat pins '' as its name: Studio names no chat to the bot, rather than the title another chat has
+    p.pinChat(a.id, stored, home, name ?? '')
     p.log(`${a.name} has a chat for this film now`)
     const opening = owned ? [handoff, first?.trim() || `Answer in one short line that you're ready to work on "${p.title}" here.`].join('\n\n') : first?.trim()
     if (opening) await this.hidden(link, made.session_id || stored, a.profile, opening)
