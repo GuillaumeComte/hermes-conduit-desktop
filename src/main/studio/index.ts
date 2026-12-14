@@ -8,12 +8,12 @@
  * folder and nothing is uploaded anywhere.
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, delimiter, join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
-import { NEED_FILE, cutCopyName, filmChatTitle, shownState, type ChangeKind, type FrameMark, type Plan, type ProductionCard, type ProductionEntry, type StudioView, type Track } from '../../shared/studio'
+import { NEED_FILE, cutCopyName, filmChatTitle, shownState, type ProductionCard, type ProductionEntry, type StudioView } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
@@ -25,11 +25,13 @@ import { fileTrust } from './trust'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { ClaudeHost, savedClaude } from './claude'
 import { FilmChats } from './filmChat'
+import { Films } from './films'
+import { actOn, NOT_HERE, type Act, type ActHooks } from './acts'
 import { LooksCache, type HostLooks } from './looks'
 import { bridgeEntry, findNode } from './bridgeLaunch'
 import { localReach } from './reach'
 import { electronSceneRenderer } from './render'
-import { StudioServer, type AgentInfo } from './server'
+import { StudioServer } from './server'
 
 /** IPC channels of the Studio window, written out again in its sandboxed preload (src/preload/studio.ts). */
 export const STUDIO_IPC = {
@@ -119,8 +121,27 @@ export async function findTools(): Promise<void> {
 
 // ---- productions
 
-const productions = new Map<string, Production>()
-let lastUsed: string | null = null
+/** The films Studio knows here and the ones open (films.ts): what opens one wires it to the window, the chats beside it and its copy on Hermes. */
+const films = new Films({
+  registryFile,
+  home: studioHome,
+  create: folder => {
+    const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, trust: commandTrust, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
+    p.on('change', () => {
+      studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+      besideChanged(p.id)
+      mirror?.changed(p.id)
+    })
+    return p
+  },
+  opened: (p, keep) => {
+    if (keep) mirror?.unforget(p.id)
+    if (tools) p.start()
+    mirror?.changed(p.id)
+  },
+  started: p => studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+})
+const productions = films.open
 let server: StudioServer | null = null
 let relay: HermesRelay | null = null
 let studioWindow: BrowserWindow | null = null
@@ -171,51 +192,6 @@ export function setStudioHermes(h: typeof hermesHosts): void {
   hermesHosts = h
 }
 
-function readRegistry(): ProductionEntry[] {
-  try {
-    const r = JSON.parse(readFileSync(registryFile(), 'utf8')) as ProductionEntry[]
-    return Array.isArray(r) ? r : []
-  } catch {
-    return []
-  }
-}
-
-function writeRegistry(list: ProductionEntry[]): void {
-  mkdirSync(dataDir(), { recursive: true })
-  writeFileSync(registryFile(), JSON.stringify(list, null, 1))
-}
-
-function remember(p: Production): void {
-  const list = readRegistry().filter(e => e.id !== p.id && e.folder !== p.folder)
-  writeRegistry([{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list].slice(0, 50))
-}
-
-/** A renamed production keeps its place in the list, under its new name. */
-function retitle(p: Production): void {
-  const list = readRegistry()
-  if (!list.some(e => e.id === p.id && e.title !== p.title)) return
-  writeRegistry(list.map(e => (e.id === p.id ? { ...e, title: p.title } : e)))
-}
-
-/** Opens a production; `keep` false leaves its place in Home's list alone (opened only to bring its copy on Hermes up to date). */
-function openProduction(folder: string, keep = true): Production {
-  for (const p of productions.values()) if (p.folder === folder) return p
-  const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, trust: commandTrust, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
-  p.on('change', () => {
-    studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
-    besideChanged(p.id)
-    mirror?.changed(p.id)
-  })
-  productions.set(p.id, p)
-  if (keep) {
-    remember(p)
-    mirror?.unforget(p.id)
-  }
-  if (tools) p.start()
-  mirror?.changed(p.id)
-  return p
-}
-
 /**
  * A host started keeping films (Conduit started, the link came back, its plugin was updated): the films opened here
  * lately go up now, not only when one next changes, so the phone isn't left with an old copy, or none, until the
@@ -230,14 +206,14 @@ function catchUp(): void {
     if (!e || mirror !== owner) return
     try {
       // a film forgotten from Home meanwhile stays closed
-      const kept = productions.get(e.id) ?? (readRegistry().some(x => x.id === e.id) && existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder, false) : undefined)
+      const kept = productions.get(e.id) ?? (films.list().some(x => x.id === e.id) && existsSync(join(e.folder, DATA_DIR)) ? films.openFolder(e.folder, false) : undefined)
       if (kept) owner.changed(kept.id)
     } catch (err) {
       console.warn('Conduit Studio: a film’s copy on Hermes was not brought up to date:', (err as Error).message)
     }
     setImmediate(() => next(rest))
   }
-  next(catchUpFilms(readRegistry(), Date.now()))
+  next(catchUpFilms(films.list(), Date.now()))
 }
 
 /** A film as its copy on Hermes needs it: its view, its bots' hosts and the person's acts. */
@@ -276,59 +252,6 @@ function turnChanged(host: string, id: string, ended: boolean): void {
     if (ended && a.sessionId) p.turnEnded(a.sessionId)
     p.changed()
   }
-}
-
-function byId(id: string): Production | undefined {
-  if (productions.has(id)) return productions.get(id)
-  const e = readRegistry().find(x => x.id === id)
-  return e && existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder) : undefined
-}
-
-function forAgent(info: AgentInfo): Production | undefined {
-  // a bot: the production it last worked on here, else the one the person has open
-  if (info.kind === 'hermes') {
-    const filmOf = info.sessionId ? [...productions.values()].find(p => p.hermesAgent(info.host ?? '', info.profile ?? '')?.chat === info.sessionId) : undefined
-    if (filmOf) return filmOf
-    const mine = [...productions.values()]
-      .map(p => ({ p, a: p.hermesAgent(info.host ?? '', info.profile ?? '') }))
-      .filter(x => x.a)
-      .sort((x, y) => (y.a!.lastCall || 0) - (x.a!.lastCall || 0))[0]
-    return mine?.p ?? (lastUsed ? productions.get(lastUsed) : undefined)
-  }
-  const norm = (f: string) => (process.platform === 'win32' ? f.toLowerCase() : f).replace(/[\\/]+$/, '')
-  const cwd = info.cwd ? norm(info.cwd) : null
-  if (cwd) {
-    const open = [...productions.values()].find(p => cwd === norm(p.folder) || cwd.startsWith(norm(p.folder) + (process.platform === 'win32' ? '\\' : '/')))
-    if (open) return open
-    const known = readRegistry().find(e => cwd === norm(e.folder) || cwd.startsWith(norm(e.folder) + (process.platform === 'win32' ? '\\' : '/')))
-    if (known) return byId(known.id)
-  }
-  return lastUsed ? productions.get(lastUsed) : undefined
-}
-
-function byTitle(title: string): Production | undefined {
-  const want = title.trim().toLowerCase()
-  for (const p of productions.values()) if (p.title.trim().toLowerCase() === want) return p
-  const e = readRegistry().find(x => x.title.trim().toLowerCase() === want && existsSync(join(x.folder, DATA_DIR)))
-  return e ? byId(e.id) : undefined
-}
-
-function startProduction(folder: string, title?: string): Production {
-  const p = openProduction(folder)
-  if (title) p.configure({ title })
-  remember(p)
-  lastUsed = p.id
-  studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
-  return p
-}
-
-/** A folder of its own in Studio's home, named after the production; numbered when the name is taken. */
-function startRemote(title: string): Production {
-  const base = title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 80) || 'Production'
-  let folder = join(studioHome(), base)
-  for (let i = 2; existsSync(folder); i++) folder = join(studioHome(), `${base} ${i}`)
-  mkdirSync(folder, { recursive: true })
-  return startProduction(folder, title.slice(0, 120))
 }
 
 /**
@@ -424,7 +347,7 @@ export async function studioBesideNote(id: string, note: { frame: number; text: 
 
 export function openStudioWindow(productionId?: string): void {
   if (!server) return
-  if (productionId) lastUsed = productionId
+  if (productionId) films.lastUsed = productionId
   if (studioWindow && !studioWindow.isDestroyed()) {
     if (productionId) studioWindow.webContents.send(STUDIO_IPC.show, productionId)
     if (studioWindow.isMinimized()) studioWindow.restore()
@@ -486,124 +409,32 @@ function card(r: ProductionEntry): ProductionCard {
 }
 
 function view(id: string): StudioView | null {
-  const p = byId(id)
+  const p = films.byId(id)
   if (!p || !server) return null
-  lastUsed = id
+  films.lastUsed = id
   return p.view(server.filesBase(id), toolsProblem)
 }
 
-type Act =
-  | { op: 'configure'; title?: string; sceneUrl?: string }
-  | { op: 'plan'; plan: Plan }
-  | { op: 'stage'; scene?: string; w?: number; h?: number; dur?: number }
-  | { op: 'change'; where: 'stage' | 'cut' | 'shelf' | 'source' | 'board' | 'film'; cutKey?: string; mark?: FrameMark; overlay?: string; join?: number; beat?: string; source?: string; seconds?: [number, number]; scene?: string; kind?: ChangeKind; text?: string; t?: number; box?: number[] | null; object?: string | null; moves?: number[][] | null; inside?: { object: string; moves: number[][] }[] | null; cut?: string; frame?: number; range?: [number, number] | null; track?: Track; asset?: string; now?: boolean; to?: string; marks?: unknown }
-  | { op: 'change-edit'; id: string; text?: string; kind?: ChangeKind }
-  | { op: 'change-remove'; id: string }
-  | { op: 'submit'; ids: string[] | null; to: string | null }
-  | { op: 'approve-scene'; id: string; hash: string }
-  | { op: 'approve-cut'; key?: string }
-  | { op: 'save-pass'; name: string }
-  | { op: 'approve-asset'; id: string }
-  | { op: 'command'; key: string; allow: boolean }
-  | { op: 'reassign'; note: string; to: string }
-  | { op: 'answer'; note: string; text: string }
-  | { op: 'decline-asset'; id: string; why?: string }
-  | { op: 'try-suggestion'; note: string }
-  | { op: 'keep-suggestion'; note: string }
-  | { op: 'dismiss-suggestion'; note: string; why?: string }
-  | { op: 'confirm-said' }
-  | { op: 'forget-agent'; agent: string }
-  | { op: 'peaks'; cut: string }
-  | { op: 'hold'; t: number }
-  | { op: 'showing'; file: string | null }
-  | { op: 'rhythm'; cut?: string }
-  | { op: 'reveal' }
-  | { op: 'save-cut'; file: string; name: string }
-  | { op: 'export-cut'; cut: 'working' | 'approved' }
-  | { op: 'export-stop' }
-  | { op: 'add-clips' }
-  | { op: 'add-own'; paths?: string[]; need?: string }
-  | { op: 'add-own-bytes'; name: string; bytes: Uint8Array; need?: string }
-  | { op: 'inbox' }
-  | { op: 'drop-need'; id: string }
-  | { op: 'need-edit'; id: string; prompt: string }
-  | { op: 'music' }
-  | { op: 'no-music' }
-  | { op: 'transcript'; source: string }
-  | { op: 'codex-check' }
-  | { op: 'codex-start'; text?: string }
-  | { op: 'codex-stop' }
-  | { op: 'claude-check' }
-  | { op: 'claude-start'; text?: string }
-  | { op: 'chat-open'; agent: string }
-  | { op: 'chat-say'; agent: string; text: string }
-  | { op: 'page-save'; name: string; text: string; base?: string }
-  | { op: 'page-restore'; name: string; at: number }
-  | { op: 'page-version'; name: string; at: number }
-  | { op: 'page-folder' }
-  | { op: 'agent-looks'; fresh?: boolean }
+/** What the window's acts need from Conduit around the film (acts.ts). */
+const hooks: ActHooks = {
+  retitled: p => films.retitle(p),
+  cutApproved: (p, key, n) => void filmChats?.approved(p, key, n),
+  agentForgotten: (p, id) => {
+    // forgetting the Codex or Claude Code Studio started stops it too
+    const agent = p.agentById(id)
+    if (agent?.kind === 'codex' && agent.sessionId && savedThread(p.data)?.key === agent.sessionId) codex?.stop(p.id)
+    if (agent?.kind === 'claude-code' && agent.sessionId && savedClaude(p.data)?.key === agent.sessionId) claude?.stop(p.id)
+  }
+}
 
 async function act(id: string, a: Act): Promise<unknown> {
-  const p = byId(id)
+  const p = films.byId(id)
   if (!p) throw new Error('That production is no longer open.')
-  lastUsed = id
+  films.lastUsed = id
+  const done = await actOn(p, a, hooks)
+  if (done !== NOT_HERE) return done
+  // what only the window does: a dialog, the folder, Codex and Claude Code, the Room's docked chat
   switch (a.op) {
-    case 'configure': {
-      const done = p.configure(a)
-      retitle(p)
-      return done
-    }
-    case 'plan':
-      return p.setPlan(a.plan)
-    case 'stage':
-      return p.setStage(a)
-    case 'change': {
-      const { op: _op, ...b } = a
-      return p.addChange(b)
-    }
-    case 'change-edit':
-      return p.editChange(a.id, a)
-    case 'change-remove':
-      return p.removeChange(a.id)
-    case 'submit':
-      return p.submit(a.ids, a.to)
-    case 'approve-scene':
-      return p.approveScene(a.id, a.hash)
-    case 'approve-cut': {
-      const key = typeof a.key === 'string' ? a.key : undefined
-      const n = p.approveCut(key)
-      // the bots' Bot Chats say where the film stands
-      if (n && filmChats) void filmChats.approved(p, key ?? String(Date.now()), n)
-      return n
-    }
-    case 'save-pass':
-      return p.savePass(a.name)
-    case 'approve-asset':
-      return p.approveAsset(a.id)
-    case 'command':
-      // only the person answers, here in Studio's window: an agent can't allow its own command
-      return p.answerCommand(String(a.key), a.allow === true)
-    case 'reassign':
-      return p.reassign(a.note, a.to)
-    case 'decline-asset':
-      return p.declineAsset(String(a.id), typeof a.why === 'string' ? a.why.slice(0, 2000) : undefined)
-    case 'try-suggestion':
-      return p.trySuggestion(String(a.note))
-    case 'keep-suggestion':
-      return p.keepSuggestion(String(a.note))
-    case 'dismiss-suggestion':
-      return p.dismissSuggestion(String(a.note), typeof a.why === 'string' ? a.why.slice(0, 2000) : undefined)
-    case 'confirm-said':
-      return p.confirmSaid()
-    case 'answer':
-      return p.answerNote(String(a.note), String(a.text ?? ''))
-    case 'forget-agent': {
-      // forgetting the Codex Studio started stops it too
-      const agent = p.agentById(a.agent)
-      if (agent?.kind === 'codex' && agent.sessionId && savedThread(p.data)?.key === agent.sessionId) codex?.stop(p.id)
-      if (agent?.kind === 'claude-code' && agent.sessionId && savedClaude(p.data)?.key === agent.sessionId) claude?.stop(p.id)
-      return p.forget(a.agent)
-    }
     case 'codex-check':
       return codex ? codex.availability() : { ok: false, why: 'Conduit Studio is off' }
     case 'codex-start': {
@@ -633,16 +464,6 @@ async function act(id: string, a: Act): Promise<unknown> {
       if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
       return { url }
     }
-    case 'chat-say':
-      // the person's words to an agent Studio runs, in the Room's conversation with it
-      return p.chatSay(String(a.agent), String(a.text ?? ''))
-    case 'page-save':
-      // the person's edit of a Plan page, refused when the page changed since they opened it (base)
-      return p.writePage('you', String(a.name ?? ''), String(a.text ?? ''), { base: typeof a.base === 'string' ? a.base : undefined })
-    case 'page-restore':
-      return p.restorePage(String(a.name ?? ''), Number(a.at))
-    case 'page-version':
-      return p.pageVersion(String(a.name ?? ''), Number(a.at))
     case 'page-folder': {
       mkdirSync(p.pages.folder, { recursive: true })
       return shell.openPath(p.pages.folder)
@@ -653,14 +474,6 @@ async function act(id: string, a: Act): Promise<unknown> {
       codex?.stop(p.id)
       p.changed()
       return { ok: true }
-    case 'peaks':
-      return p.peaksOf(a.cut)
-    case 'hold':
-      return p.holdFrame(a.t)
-    case 'showing':
-      return p.showing(a.file)
-    case 'rhythm':
-      return p.rhythmFrames(a.cut)
     case 'reveal':
       return shell.openPath(p.folder)
     case 'export-cut': {
@@ -677,8 +490,6 @@ async function act(id: string, a: Act): Promise<unknown> {
       void p.exportCut(kind, r.filePath).catch(e => p.log(`Export failed: ${(e as Error).message}`))
       return { started: r.filePath }
     }
-    case 'export-stop':
-      return p.cancelExport()
     case 'save-cut': {
       // a copy of the Cut the person is watching, as Studio plays it, wherever they pick
       const from = p.cutFileFor(String(a.file))
@@ -698,54 +509,25 @@ async function act(id: string, a: Act): Promise<unknown> {
       return r.canceled ? null : p.addClips(r.filePaths)
     }
     case 'add-own': {
-      // the person's own files: dropped on the window (their paths come from the drop) or picked here
-      let paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === 'string') : null
-      if (!paths) {
-        if (!studioWindow) return null
-        // one file of the kind asked for fills a need
-        const need = typeof a.need === 'string' ? p.needs().find(n => n.id === a.need && !n.filled && !n.dropped) : undefined
-        const r = await dialog.showOpenDialog(studioWindow, {
-          properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
-          filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
-        })
-        if (r.canceled) return null
-        paths = r.filePaths
-      }
-      const added: string[] = []
-      const failed: string[] = []
-      if (!a.need && paths.length > 50) failed.push(t('{n} more were left out; add up to 50 at a time.', { n: paths.length - 50 }))
-      for (const f of paths.slice(0, 50)) {
-        try {
-          added.push((await p.addOwn(f, { need: typeof a.need === 'string' ? a.need : undefined })).id)
-        } catch (e) {
-          failed.push(`${basename(f)}: ${(e as Error).message}`)
-        }
-        // one file fills a need
-        if (a.need) break
-      }
-      if (!added.length && failed.length) throw new Error(failed.join('\n'))
-      return { added, ...(failed.length ? { failed } : {}) }
+      // picked here (dropped paths are actOn's): one file of the kind asked for fills a need
+      if (!studioWindow) return null
+      const need = typeof a.need === 'string' ? p.needs().find(n => n.id === a.need && !n.filled && !n.dropped) : undefined
+      const r = await dialog.showOpenDialog(studioWindow, {
+        properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
+        filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
+      })
+      if (r.canceled) return null
+      return actOn(p, { ...a, paths: r.filePaths }, hooks)
     }
-    case 'add-own-bytes':
-      return { added: [(await p.addOwnBytes(String(a.name), a.bytes, { need: typeof a.need === 'string' ? a.need : undefined })).id] }
     case 'inbox':
       return shell.openPath(p.inbox())
-    case 'drop-need':
-      return p.dropNeed(String(a.id))
-    case 'need-edit':
-      // the person rewrites what an agent asked them to make, before making it
-      return p.editNeed(String(a.id), String(a.prompt ?? ''))
     case 'music': {
       if (!studioWindow) return null
       const r = await dialog.showOpenDialog(studioWindow, { defaultPath: p.folder, properties: ['openFile'], filters: [{ name: t('Music'), extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }] })
       return r.canceled ? null : p.setMusic(r.filePaths[0])
     }
-    case 'no-music':
-      return p.setMusic(null)
-    case 'transcript':
-      // a transcript that can't be read says why in the window, never "Reading the transcript…" for good
-      return p.transcript(a.source, undefined, { files: true, by: '' }).segments
   }
+  return null
 }
 
 const looks = new LooksCache()
@@ -773,7 +555,7 @@ let ipcReady = false
 /** Starts Studio's server and services; only while the opt-in is on (Settings › Browser & this computer). */
 export function startStudio(): Promise<void> {
   return (starting ??= (async () => {
-    const s = new StudioServer({ byId, forAgent, start: startProduction, byTitle, startRemote })
+    const s = new StudioServer(films)
     await s.start([endpointFile(), homeEndpointFile()])
     server = s
     relay = new HermesRelay({
@@ -805,7 +587,7 @@ export function startStudio(): Promise<void> {
       computer: () => ({ id: pcControlState().id }),
       serves: host => filmsRelay.has(host, FILMS_CAPABILITY),
       film: id => {
-        const p = byId(id)
+        const p = films.byId(id)
         return p && mirrorFilm(p)
       },
       tools: () => tools,
@@ -847,8 +629,7 @@ export async function stopStudio(): Promise<void> {
   await starting?.catch(() => {})
   starting = null
   if (studioWindow && !studioWindow.isDestroyed()) studioWindow.close()
-  for (const p of productions.values()) p.close()
-  productions.clear()
+  films.closeAll()
   if (repokeTimer) clearInterval(repokeTimer)
   repokeTimer = null
   probeNode(false)
@@ -884,10 +665,10 @@ function registerStudioIpc(): void {
   ipcReady = true
   // registered once; while Studio is off there is no window to ask, and each answers nothing
   const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
-  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? readRegistry().map(card) : []))
+  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? films.list().map(card) : []))
   // a poster as a data address: Home shows productions that aren't open, which have no address on Studio's server
   ipcMain.handle(STUDIO_IPC.poster, (e, id: string) => {
-    const r = live(e) ? readRegistry().find(x => x.id === id) : undefined
+    const r = live(e) ? films.list().find(x => x.id === id) : undefined
     if (!r) return null
     try {
       return `data:image/jpeg;base64,${readFileSync(join(r.folder, DATA_DIR, POSTER)).toString('base64')}`
@@ -899,12 +680,12 @@ function registerStudioIpc(): void {
     if (!live(e) || !studioWindow) return null
     const r = await dialog.showOpenDialog(studioWindow, { properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
-    return openProduction(r.filePaths[0]).id
+    return films.openFolder(r.filePaths[0]).id
   })
   ipcMain.handle(STUDIO_IPC.open, (e, id: string) => {
-    const p = live(e) ? byId(id) : undefined
+    const p = live(e) ? films.byId(id) : undefined
     // opened from Home: it moves to the top, so Home leads with what the person last worked on
-    if (p) remember(p)
+    if (p) films.remember(p)
     return p?.id ?? null
   })
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
@@ -912,16 +693,11 @@ function registerStudioIpc(): void {
     // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
     codex?.stop(id)
     claude?.stop(id)
-    productions.get(id)?.close()
-    productions.delete(id)
-    const all = readRegistry()
-    for (const r of all)
-      if (r.id === id) {
-        forgetGlance(r.folder)
-        // its copy on Hermes goes too, so the phone stops showing it
-        void mirror?.forget(id, join(r.folder, DATA_DIR)).catch(() => {})
-      }
-    writeRegistry(all.filter(x => x.id !== id))
+    for (const r of films.forget(id)) {
+      forgetGlance(r.folder)
+      // its copy on Hermes goes too, so the phone stops showing it
+      void mirror?.forget(id, join(r.folder, DATA_DIR)).catch(() => {})
+    }
   })
   ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
   ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
