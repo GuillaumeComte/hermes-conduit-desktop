@@ -217,7 +217,7 @@ export function Film({ v, to, focus, onHere, onShown, toggle }: { v: StudioView;
   return (
     <section className="studio-view film-view">
       <div className="stage-wrap" ref={wrap}>
-        <div className="film-box" style={{ width: box.w, height: box.h }}>
+        <div className={paused ? 'film-box' : 'film-box playing'} style={{ width: box.w, height: box.h }}>
           <video
             ref={video}
             playsInline

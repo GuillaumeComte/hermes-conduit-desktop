@@ -13,7 +13,7 @@ import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { t } from '../../shared/i18n'
-import { NEED_FILE, cutCopyName, filmChatTitle, shownState, type ProductionCard, type ProductionEntry, type StudioView } from '../../shared/studio'
+import { NEED_FILE, cutCopyName, filmChatTitle, type ProductionCard, type ProductionEntry, type StudioView } from '../../shared/studio'
 import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
@@ -387,13 +387,13 @@ const fromStudio = (e: IpcMainInvokeEvent) => !!studioWindow && e.sender === stu
 function card(r: ProductionEntry): ProductionCard {
   const missing = !existsSync(r.folder)
   const p = productions.get(r.id)
-  const v = p && server ? p.view(server.filesBase(r.id), toolsProblem) : null
+  // a card draws its render and who is at work, never the whole view (Home asks again on every change)
   return {
     ...r,
     open: !!p,
     missing,
     glance: missing ? null : glanceOf(r.folder),
-    ...(v ? { rendering: v.rendering, working: v.agents.filter(a => shownState(a) === 'working').map(a => ({ id: a.id, name: a.name, ...(a.status ? { doing: a.status } : {}) })) } : {})
+    ...(p ? p.glance() : {})
   }
 }
 

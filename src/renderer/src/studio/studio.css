@@ -2420,6 +2420,13 @@ button.link-inline {
   overflow: hidden;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.06);
 }
+/* while the film plays, the chips over it go without their blur: Chromium would blur the video again every frame,
+   behind a pill that's mostly opaque anyway */
+.film-box.playing .film-chip,
+.film-box.playing .newer-pill {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 .film-box video {
   position: absolute;
   inset: 0;
