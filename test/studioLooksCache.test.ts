@@ -87,5 +87,15 @@ describe('Studio bot looks, per dashboard', () => {
     land(later)
     expect(await slowOne).toMatchObject({ profiles: later })
     expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: later })
+    // and a read two newer ones replaced, one of them good, never puts its faces over that good one
+    const oldest = { profiles: [{ name: 'oldest', has_avatar: false }] }
+    let land2: (v: unknown) => void = () => undefined
+    const stuck = c.forHost('h', link(() => new Promise(r => (land2 = r))), true)
+    const good = { profiles: [{ name: 'good', has_avatar: false }] }
+    expect(await c.forHost('h', link(async () => good), true)).toMatchObject({ profiles: good })
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: good })
+    land2(oldest)
+    await stuck
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: good })
   })
 })
