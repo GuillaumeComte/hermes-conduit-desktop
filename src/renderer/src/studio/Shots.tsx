@@ -328,6 +328,7 @@ export function ShotDetail({ v, shot, to, onBack, onShot, onScene }: { v: Studio
 /** Every prompt waiting on the person, by shot; what's given or not needed folded under them. */
 export function ForYou({ v, onShot }: { v: StudioView; onShot: (key: string) => void }) {
   const [folded, setFolded] = useState(true)
+  const rows = useMemo(() => shotRows(v), [v])
   const { open, done, groups } = useMemo(() => {
     const open = v.needs.filter(n => !n.filled && !n.dropped)
     const done = v.needs.filter(n => n.filled || n.dropped)
@@ -349,11 +350,12 @@ export function ForYou({ v, onShot }: { v: StudioView; onShot: (key: string) => 
       {!open.length ? <p className="dim">{t('Nothing waiting on you.')}</p> : null}
       {groups.map(([beat, needs]) => {
         const b = v.board.find(x => x.id === beat)
-        const n = beat ? v.board.findIndex(x => x.id === beat) + 1 : 0
+        // the film's shots it is, as the shot list numbers it; a shot only planned goes by its name
+        const n = beat ? rowNumber(rows.find(r => r.key === beat) ?? { shots: [] }) : ''
         return (
           <div key={beat || 'none'} className="fy-group">
             <div className="fy-cap">
-              <b>{b ? t('Shot {n} · {title}', { n, title: b.title }) : t('Not tied to a shot')}</b>
+              <b>{b ? (n ? t('Shot {n} · {title}', { n, title: b.title }) : b.title) : t('Not tied to a shot')}</b>
               {b ? (
                 <button className="link small" onClick={() => onShot(beat)}>
                   {t('Open the shot')}

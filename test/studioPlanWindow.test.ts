@@ -189,10 +189,10 @@ describe('the shot list', () => {
     expect(acts.at(-1)).toMatchObject({ op: 'change', where: 'board', beat: 'platform', now: true, to: 'hermes-nahida' })
   })
 
-  it('gathers the prompts waiting on the person by shot, those tied to none last', () => {
+  it('gathers the prompts waiting on the person by shot (a shot only planned by its name), those tied to none last', () => {
     draw(view({ board, needs } as unknown as Partial<StudioView>))
     act(() => button('For you to generate2').click())
-    expect([...el.querySelectorAll('.fy-cap b')].map(b => b.textContent)).toEqual(['Shot 2 · Inside the carriage', 'Not tied to a shot'])
+    expect([...el.querySelectorAll('.fy-cap b')].map(b => b.textContent)).toEqual(['Inside the carriage', 'Not tied to a shot'])
     act(() => button('Open the shot').click())
     expect(el.querySelector('.shot-detail h2')?.textContent).toBe('Inside the carriage')
   })
