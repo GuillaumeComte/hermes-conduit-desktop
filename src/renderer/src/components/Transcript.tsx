@@ -325,6 +325,8 @@ function paintQuoteMarks() {
 function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark[]; scroller: RefObject<HTMLDivElement | null>; inner: RefObject<HTMLDivElement | null>; rows: unknown; onEdit: (n: number) => void }) {
   const [spots, setSpots] = useState<{ n: number; x: number; y: number }[]>([])
   const owner = useRef({})
+  // What a resize re-runs: the latest placement, so the observer outlives each streamed row.
+  const placeRef = useRef<() => void>(() => {})
   useLayoutEffect(() => {
     const container = scroller.current
     const frame = inner.current
@@ -351,12 +353,17 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
       paintQuoteMarks()
       setSpots(was => (was.length === next.length && was.every((s, i) => s.n === next[i]!.n && Math.abs(s.x - next[i]!.x) < 0.5 && Math.abs(s.y - next[i]!.y) < 0.5) ? was : next))
     }
+    placeRef.current = place
     place()
-    if (!marks.length) return
-    const observer = new ResizeObserver(place)
+  }, [marks, rows, scroller, inner])
+  const marking = marks.length > 0
+  useLayoutEffect(() => {
+    const frame = inner.current
+    if (!frame || !marking) return
+    const observer = new ResizeObserver(() => placeRef.current())
     observer.observe(frame)
     return () => observer.disconnect()
-  }, [marks, rows, scroller, inner])
+  }, [marking, inner])
   useEffect(
     () => () => {
       quoteMarkRanges.delete(owner.current)
