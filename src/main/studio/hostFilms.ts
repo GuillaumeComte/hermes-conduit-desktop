@@ -44,7 +44,7 @@ const MAX_FILE_BYTES = 4 * 1024 ** 3
 const MAX_OWN_BYTES = 1024 ** 3
 const OWN_AT_ONCE = 50
 /** What the window asks of a film as it draws it: nothing to do on the host, so nothing is said. */
-const QUIET_OPS = new Set(['showing', 'hold', 'confirm-said', 'peaks', 'rhythm', 'inbox'])
+const QUIET_OPS = new Set(['showing', 'hold', 'confirm-said', 'peaks', 'rhythm', 'inbox', 'stage'])
 
 /** Where a host film's files seem to be, so the window's players ask Studio's server for them. */
 export const hostFolder = (id: string): string => `/hermes-host/${id}`
@@ -311,7 +311,8 @@ export class HostFilms {
       const before = this.shelfIds(f.id)
       const entry = await this.upload(f, link, String(a.name || 'pasted.png'), new Uint8Array(a.bytes), a.need)
       const r = await this.settled(f, link, entry)
-      return { added: this.addedSince(f.id, before), ...(r ? { waiting: true } : {}) }
+      // `landed`: taken by the engine, a file the shelf already had among them (it adds no new id)
+      return { added: this.addedSince(f.id, before), landed: entry && !r ? 1 : 0, ...(r ? { waiting: true } : {}) }
     }
     if (!PHONE_OPS.has(a.op) || a.op === 'add-own') throw new Error(t('This film lives on your Hermes host, where Studio does what your phone does. The rest works on films on this computer.'))
     const seen = this.records.get(id)?.updated
@@ -322,6 +323,7 @@ export class HostFilms {
   private async addOwn(f: HostFilm, link: HermesLink, paths: string[], need: unknown): Promise<unknown> {
     const before = this.shelfIds(f.id)
     let sent = 0
+    let landed = 0
     let waiting = false
     const failed: string[] = []
     for (const file of paths.slice(0, need ? 1 : OWN_AT_ONCE)) {
@@ -329,6 +331,7 @@ export class HostFilms {
         if (statSync(file).size > MAX_OWN_BYTES) throw new Error(t('That file is too large for the shelf.'))
         const entry = await this.upload(f, link, basename(file), new Uint8Array(await readFile(file)), need)
         if (await this.settled(f, link, entry)) waiting = true
+        else if (entry) landed++
         if (entry) sent++
       } catch (e) {
         failed.push(`${basename(file)}: ${(e as Error).message}`)
@@ -336,7 +339,7 @@ export class HostFilms {
     }
     if (!sent && failed.length) throw new Error(failed.join('\n'))
     // the shelf's own ids, as the window opens them; a file the engine hasn't taken yet shows once it has
-    return { added: this.addedSince(f.id, before), ...(waiting ? { waiting: true } : {}), ...(failed.length ? { failed } : {}) }
+    return { added: this.addedSince(f.id, before), landed, ...(waiting ? { waiting: true } : {}), ...(failed.length ? { failed } : {}) }
   }
 
   private async upload(f: HostFilm, link: HermesLink, name: string, bytes: Uint8Array<ArrayBuffer>, need: unknown): Promise<string | undefined> {
