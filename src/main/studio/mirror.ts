@@ -130,7 +130,7 @@ export function actRefusal(op: string, answer: unknown): string | null {
   }
   if (answer === null && (op === 'answer' || op === 'change-edit' || op === 'decline-asset')) return 'That’s no longer in the film.'
   if (answer === null && op === 'submit') return 'Nothing was waiting to be sent.'
-  if (answer === 0 && op === 'approve-cut') return 'There’s no Working Cut to approve yet.'
+  if (answer === 0 && op === 'approve-cut') return 'Nothing in the Working Cut was left to approve.'
   return null
 }
 
@@ -204,6 +204,8 @@ interface FilmTimer {
   running: boolean
   dirty: boolean
   last: number
+  /** The waiting timer is a retry after a failed push, which a new change replaces. */
+  retry?: boolean
 }
 
 export class FilmMirror {
@@ -233,7 +235,11 @@ export class FilmMirror {
     const t = this.timers.get(id) ?? { timer: null, running: false, dirty: false, last: 0 }
     this.timers.set(id, t)
     t.dirty = true
-    if (t.timer || t.running) return
+    if (t.running) return
+    // a retry waiting after a failed push gives way to the change's own, a couple of seconds after it
+    if (t.timer && !t.retry) return
+    if (t.timer) clearTimeout(t.timer)
+    t.retry = false
     const wait = Math.max(0, t.last + PUSH_EVERY_MS - this.now())
     t.timer = setTimeout(() => void this.flush(id), wait)
     t.timer.unref?.()
@@ -243,6 +249,7 @@ export class FilmMirror {
     const t = this.timers.get(id)
     if (!t || this.stopped) return
     t.timer = null
+    t.retry = false
     t.running = true
     t.dirty = false
     t.last = this.now()
@@ -257,6 +264,7 @@ export class FilmMirror {
       // no Hermes to take it yet (still connecting, its plugin not read, refused for a while) or the PUT failed: try again
       else if (!placed && !this.stopped && this.deps.film(id)) {
         t.dirty = true
+        t.retry = true
         t.timer = setTimeout(() => void this.flush(id), RETRY_MS)
         t.timer.unref?.()
       }
