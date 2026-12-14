@@ -274,23 +274,30 @@ export class HermesRelay {
    * that has it (a plugin updated in place, without a restart, lists what it gained): one that doesn't answer keeps
    * what it listed, so a blip never stops the poll.
    */
-  private async serves(host: string, link: HermesLink, again = false): Promise<boolean> {
+  private async serves(host: string, link: HermesLink, again = false, signal?: AbortSignal): Promise<boolean> {
     const until = this.without.get(host)
     if (!again && until && Date.now() < until) return false
+    let caps: unknown[] = []
     try {
-      const status = await link.http<{ capabilities?: unknown }>('GET', `${BASE}/capabilities`, undefined, 15_000)
-      const caps = Array.isArray(status?.capabilities) ? status.capabilities : []
-      if (caps.includes(STUDIO_CAPABILITY)) {
-        this.without.delete(host)
-        const before = this.caps.get(host) ?? []
-        const now = caps.filter((c): c is string => typeof c === 'string')
-        this.caps.set(host, now)
-        this.deps.listed?.(host, now, before)
-        return true
-      }
+      const status = await link.http<{ capabilities?: unknown }>('GET', `${BASE}/capabilities`, undefined, 15_000, signal)
+      caps = Array.isArray(status?.capabilities) ? status.capabilities : []
     } catch {
       /* no plugin, or it didn't answer: asked again later */
-      if (again) return true
+      if (again || signal?.aborted) return again
+    }
+    if (signal?.aborted) return false
+    if (caps.includes(STUDIO_CAPABILITY)) {
+      this.without.delete(host)
+      const before = this.caps.get(host) ?? []
+      const now = caps.filter((c): c is string => typeof c === 'string')
+      this.caps.set(host, now)
+      // what the listener does with it is its own: a throw there never reads as a plugin without Studio
+      try {
+        this.deps.listed?.(host, now, before)
+      } catch (e) {
+        console.warn('Conduit Studio: a host’s capabilities listener failed:', (e as Error).message)
+      }
+      return true
     }
     this.caps.delete(host)
     this.without.set(host, Date.now() + RECHECK_MS)
@@ -311,7 +318,7 @@ export class HermesRelay {
         continue
       }
       if (!checked || Date.now() - checkedAt >= RECHECK_MS) {
-        if (!(await this.serves(host, link, checked))) {
+        if (!(await this.serves(host, link, checked, signal))) {
           checked = false
           await wait(RECHECK_MS, signal)
           continue

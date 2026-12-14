@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STUDIO_PHONE_FILE_PATH, STUDIO_PREVIEW_PATH } from '../src/main/connection'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { actRefusal, CATCH_UP_DAYS, CATCH_UP_FILMS, catchUpFilms, FilmMirror, mirrorView, pageIsLocal, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, CATCH_UP_DAYS, catchUpFilms, FilmMirror, mirrorView, pageIsLocal, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -453,6 +453,39 @@ describe('HermesRelay capabilities', () => {
   })
 })
 
+describe('HermesRelay listener', () => {
+  it('keeps a host that keeps films when what it does with the list throws', async () => {
+    const link = {
+      isOpen: () => true,
+      http: async (_m: string, path: string) => {
+        if (path.endsWith('/capabilities')) return { capabilities: ['studio', 'studio-films'] }
+        await new Promise(r => setTimeout(r, 20))
+        return { requests: [], films: [] }
+      },
+      rpc: async () => ({}),
+      studioFile: async () => new Response(''),
+      upload: async () => ({})
+    } as unknown as HermesLink
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const relay = new HermesRelay({
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: async () => ({ production: { title: 'x' }, out: {} }),
+      incoming: () => folder(),
+      listed: () => {
+        throw new Error('EPERM')
+      }
+    })
+    relay.start()
+    await new Promise(r => setTimeout(r, 60))
+    expect(relay.has('https://h', 'studio-films')).toBe(true)
+    expect(warn).toHaveBeenCalled()
+    relay.stop()
+    warn.mockRestore()
+  })
+})
+
 describe('catchUpFilms', () => {
   it('takes the films opened lately, newest first, five at most', () => {
     const day = 24 * 60 * 60_000
@@ -461,7 +494,6 @@ describe('catchUpFilms', () => {
     list.push({ id: 'old', title: 'Old', folder: '/old', opened: now - (CATCH_UP_DAYS + 1) * day })
     const picked = catchUpFilms([...list].reverse(), now)
     expect(picked.map(e => e.id)).toEqual(['f0', 'f1', 'f2', 'f3', 'f4'])
-    expect(CATCH_UP_FILMS).toBe(5)
     expect(catchUpFilms([list[8]], now)).toEqual([])
   })
 })
