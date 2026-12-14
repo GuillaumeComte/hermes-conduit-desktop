@@ -338,6 +338,9 @@ export function closePcAsk(session: string) {
 
 const stopLabel = () => (process.platform === 'darwin' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S')
 
+/** Executor codes for an action refused before it called the driver. */
+const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action'])
+
 /** Runs one action the plugin handed over. The renderer asked first (askPc, and the phone) when it needed asking. */
 export async function runPcRequest(request: PcRequest): Promise<Record<string, unknown>> {
   // Stop since the renderer fetched it (or since it got here) stops it, the rest of its batch too.
@@ -363,11 +366,20 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
       return { ok: false, ...(grant ? { grant } : {}), code: 'failed', message: 'Conduit couldn’t show its control bar.' }
     }
     executor ??= new Executor(await driver())
+    // Stop pressed while the driver started: the action doesn't run after it.
+    if (stops !== stopsAtStart) return { ok: false, ...(grant ? { grant } : {}), code: 'stopped' }
     // Linux can't keep the bar out of a whole-screen capture, so it steps aside for one (issue 1394).
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     // Counted as on the screen once it acts, or tries to, there: a bar or driver that failed first ran nothing.
-    controlUsed.set(pcAllowKey(request.host, request.profile), Date.now())
+    const key = pcAllowKey(request.host, request.profile)
+    const before = controlUsed.get(key)
+    controlUsed.set(key, Date.now())
     const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
+    // Refused here before it reached the screen (no capture yet, a stale element, an action this computer lacks): not counted.
+    if (!result.ok && LOCAL_REFUSALS.has(String(result.code))) {
+      if (before === undefined) controlUsed.delete(key)
+      else controlUsed.set(key, before)
+    }
     return { ...result, ...(grant ? { grant } : {}) }
   } catch (error) {
     // A driver that died starts again at the next action.
