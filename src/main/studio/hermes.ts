@@ -107,9 +107,11 @@ export class ChatTurns {
     }
     // a turn ends as Conduit's chats know it does (an error event mid-turn doesn't end it; message.complete carries one)
     if (ev.type && TURN_END_EVENTS.has(ev.type)) return this.running.delete(k)
-    // anything else from a running turn says it's still going
-    if (this.running.has(k)) this.running.set(k, this.now())
-    return false
+    // anything else from a running turn says it's still going; one past the limit (drawn idle) starts again
+    if (!this.running.has(k)) return false
+    const had = this.has(host, ev.session_id)
+    this.running.set(k, this.now())
+    return !had
   }
 
   /** The turns past the limit, now taken as over: each for its bot to show idle again. */
