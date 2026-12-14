@@ -2,9 +2,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { STUDIO_PHONE_FILE_PATH, STUDIO_PREVIEW_PATH } from '../src/main/connection'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { actRefusal, FilmMirror, mirrorView, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, FilmMirror, mirrorView, phoneFileName, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -353,5 +354,35 @@ describe('HermesRelay films', () => {
     expect(relay.has('https://h', 'studio-films')).toBe(true)
     expect(relay.has('https://other', 'studio-films')).toBe(false)
     relay.stop()
+  })
+})
+
+describe('phoneFileName', () => {
+  it('keeps the phone’s own name, less what a folder can’t hold', () => {
+    expect(phoneFileName('IMG_0001.MOV')).toBe('IMG_0001.MOV')
+    expect(phoneFileName('..\\..\\evil:name?.png')).toBe('evil-name-.png')
+    expect(phoneFileName('take. ')).toBe('take')
+    expect(phoneFileName('')).toBe('From the phone')
+  })
+
+  it('gives a Windows device name a word after it', () => {
+    expect(phoneFileName('CON.mov')).toBe('CON file.mov')
+    expect(phoneFileName('nul')).toBe('nul file')
+    expect(phoneFileName('com1.txt')).toBe('com1 file.txt')
+    expect(phoneFileName('console.mov')).toBe('console.mov')
+  })
+})
+
+describe('Studio file routes', () => {
+  const base = '/api/plugins/conduit_push/studio/films'
+  it('lets only a film’s preview and the phone’s files through', () => {
+    expect(STUDIO_PREVIEW_PATH.test(`${base}/a1b2c3d4e5/preview?computer=pc&f=cuts%2Fa.mp4`)).toBe(true)
+    expect(STUDIO_PHONE_FILE_PATH.test(`${base}/a1b2c3d4e5/upload/e1e2e3e4e5?computer=pc`)).toBe(true)
+    for (const near of [`${base}/a1b2/preview?f=x`, `${base}/a1b2c3d4e5/x/preview?f=x`, `${base}/a1b2c3d4e5/preview`, `${base}/../a1b2c3d4e5/preview?f=x`, `/api/plugins/other/studio/films/a1b2c3d4e5/preview?f=x`]) {
+      expect(STUDIO_PREVIEW_PATH.test(near)).toBe(false)
+    }
+    for (const near of [`${base}/a1b2c3d4e5/upload/e1?computer=pc`, `${base}/a1b2c3d4e5/upload/e1e2e3e4e5/x?computer=pc`, `${base}/a1b2c3d4e5/act?x`, `${base}/a1b2c3d4e5/upload/e1e2e3e4e5`]) {
+      expect(STUDIO_PHONE_FILE_PATH.test(near)).toBe(false)
+    }
   })
 })

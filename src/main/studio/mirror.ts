@@ -119,7 +119,23 @@ export function pruneProxies(dir: string, current: Set<string>): void {
   } catch {
     return
   }
-  for (const name of names) if (!current.has(name)) rmSync(join(dir, name), { force: true })
+  for (const name of names) {
+    if (current.has(name)) continue
+    try {
+      rmSync(join(dir, name), { force: true })
+    } catch {
+      // still open elsewhere (Windows): the next sweep takes it
+    }
+  }
+}
+
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i
+
+/** The name a file from the phone keeps on the computer: its own, less what a folder can't hold (a Windows device name gets a word after it). */
+export function phoneFileName(raw: unknown): string {
+  const name = basename(String(raw ?? '').replace(/\\/g, '/')).replace(/[^\w. -]+/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
+  if (!name) return 'From the phone'
+  return RESERVED_NAME.test(name) ? name.replace(/^[^.]+/, (device) => `${device} file`) : name
 }
 
 /** Why a phone act Studio answered without doing is not done, else null: `{ok: false, why}` (a Room message that couldn't go), nothing to act on (the note, change or file is gone), nothing to send or approve. */
@@ -409,7 +425,7 @@ export class FilmMirror {
         // the person's file from the phone, under its own name, for the Shelf (or the need it fills)
         dir = join(this.deps.incoming(), `phone-${entry.id.replace(/[^\w-]/g, '')}`)
         mkdirSync(dir, { recursive: true })
-        const name = basename(String(act.name ?? '')).replace(/[^\w. -]+/g, '-').replace(/^\.+/, '') || 'From the phone'
+        const name = phoneFileName(act.name)
         const file = join(dir, name)
         const response = await link.studioFile(`${at}/upload/${encodeURIComponent(entry.id)}?computer=${computer}`)
         if (!response.body) throw new Error('The file did not arrive.')
