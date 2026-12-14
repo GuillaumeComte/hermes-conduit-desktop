@@ -25,6 +25,8 @@ const BASE = '/api/plugins/conduit_push'
 export const FILMS_CAPABILITY = 'studio-films'
 /** A film's record goes up at most this often while it keeps changing (a render's progress). */
 export const PUSH_EVERY_MS = 2_000
+/** A film's record that found no Hermes to take it, or whose PUT failed, is sent again after this. */
+export const RETRY_MS = 30_000
 /** A host that refused films (a hosted Hermes) is asked again after this. */
 const REFUSED_MS = 10 * 60_000
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
@@ -54,6 +56,11 @@ export function relOf(dataDir: string, file: string | null | undefined): string 
 export function mirrorView(v: StudioView, dataDir: string, roots: string[] = [homedir()]): Record<string, unknown> {
   const out: Record<string, unknown> = { ...v }
   for (const k of LOCAL_ONLY) delete out[k]
+  // the plan names the scene page's address too
+  if (v.plan && typeof v.plan === 'object') {
+    const { page: _page, ...plan } = v.plan
+    out.plan = plan
+  }
   const named = (value: unknown): unknown => {
     if (typeof value === 'string') return relOf(dataDir, value) ?? value
     if (Array.isArray(value)) return value.map(named)
@@ -113,6 +120,18 @@ export function pruneProxies(dir: string, current: Set<string>): void {
     return
   }
   for (const name of names) if (!current.has(name)) rmSync(join(dir, name), { force: true })
+}
+
+/** Why a phone act Studio answered without doing is not done, else null: `{ok: false, why}` (a Room message that couldn't go), nothing to act on (the note, change or file is gone), nothing to send or approve. */
+export function actRefusal(op: string, answer: unknown): string | null {
+  if (answer && typeof answer === 'object' && (answer as { ok?: unknown }).ok === false) {
+    const why = (answer as { why?: unknown }).why
+    return typeof why === 'string' && why ? why : 'Studio on the computer couldn’t do that.'
+  }
+  if (answer === null && (op === 'answer' || op === 'change-edit' || op === 'decline-asset')) return 'That’s no longer in the film.'
+  if (answer === null && op === 'submit') return 'Nothing was waiting to be sent.'
+  if (answer === 0 && op === 'approve-cut') return 'There’s no Working Cut to approve yet.'
+  return null
 }
 
 /** What this computer keeps about a film's copy, in its `.conduit-studio/mirror.json`. */
@@ -227,13 +246,20 @@ export class FilmMirror {
     t.running = true
     t.dirty = false
     t.last = this.now()
+    let placed = false
     try {
-      await this.push(id)
+      placed = await this.push(id)
     } catch (e) {
       console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
     } finally {
       t.running = false
       if (t.dirty) this.changed(id)
+      // no Hermes to take it yet (still connecting, its plugin not read, refused for a while) or the PUT failed: try again
+      else if (!placed && !this.stopped && this.deps.film(id)) {
+        t.dirty = true
+        t.timer = setTimeout(() => void this.flush(id), RETRY_MS)
+        t.timer.unref?.()
+      }
     }
   }
 
@@ -245,15 +271,16 @@ export class FilmMirror {
     return [...film.botHosts().filter(h => connected.includes(h)), ...connected].find(ok) ?? null
   }
 
-  /** Sends the film's record, then brings its previews on the host in line. */
-  async push(id: string): Promise<void> {
+  /** Sends the film's record, then brings its previews on the host in line; false when no Hermes takes it now. */
+  async push(id: string): Promise<boolean> {
     const film = this.deps.film(id)
     const v = film?.view()
-    if (!film || !v) return
+    // a film no longer open has nothing to send, and nothing to try again
+    if (!film || !v) return true
     const state = readMirror(film.data)
     const host = this.hostFor(film, state)
     const link = host ? this.deps.link(host) : null
-    if (!host || !link) return
+    if (!host || !link) return false
     const computer = encodeURIComponent(this.deps.computer().id)
     try {
       await link.http('PUT', `${BASE}/studio/films/${encodeURIComponent(film.id)}?computer=${computer}`, { title: film.title, view: mirrorView(v, film.data, [homedir()]) }, 60_000)
@@ -264,11 +291,12 @@ export class FilmMirror {
       throw e
     }
     // Studio was turned off meanwhile: nothing more goes up
-    if (this.stopped) return
+    if (this.stopped) return true
     // read again: an inbox entry done during the PUT wrote its done id
     if (state.host !== host) writeMirror(film.data, { ...readMirror(film.data), host })
     const tools = this.deps.tools()
     if (tools) this.previewQueue = this.previewQueue.then(() => this.previews(film, v, link, tools)).catch(e => console.warn('Conduit Studio: a preview for the phone did not go up:', (e as Error).message))
+    return true
   }
 
   private async previews(film: MirrorFilm, v: StudioView, link: HermesLink, tools: Tools): Promise<void> {
@@ -379,7 +407,11 @@ export class FilmMirror {
         if (!response.body) throw new Error('The file did not arrive.')
         await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_UPLOAD_BYTES), file)
         await film.act({ op: 'add-own', paths: [file], ...(typeof act.need === 'string' && act.need ? { need: act.need } : {}) })
-      } else await film.act(act)
+      } else {
+        // an act that refuses by its answer, as Studio's window shows it, is not done
+        const why = actRefusal(act.op, await film.act(act))
+        if (why) return { id: entry.id, ok: false, why: remoteMessage(why, [film.folder, homedir()]).slice(0, 500) }
+      }
       return { id: entry.id, ok: true }
     } catch (e) {
       return { id: entry.id, ok: false, why: remoteMessage(String((e as Error)?.message ?? e), [film.folder, homedir()]).slice(0, 500) }

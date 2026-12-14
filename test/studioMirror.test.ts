@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { FilmMirror, mirrorView, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, FilmMirror, mirrorView, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -74,6 +74,14 @@ describe('mirrorView', () => {
     expect((m.sources as StudioView['sources'])[0].file).toBe('take 1.mov')
     expect(JSON.stringify(m)).not.toContain(root)
     expect(JSON.stringify(m)).not.toContain('127.0.0.1')
+  })
+
+  it('leaves out the scene page’s address the plan names, even on the local network', () => {
+    const root = folder()
+    const v = viewOf(root)
+    const m = mirrorView({ ...v, plan: { ...v.plan, page: 'http://192.168.1.10:5173/' } }, join(root, '.conduit-studio'))
+    expect(m.plan).not.toHaveProperty('page')
+    expect(JSON.stringify(m)).not.toContain('192.168.1.10')
   })
 
   it('never names a path that leaves Studio’s folder', () => {
@@ -268,6 +276,24 @@ describe('FilmMirror', () => {
     const host = hostLink({ entries: [{ id: 'entry-0005', at: 1, act: { op: 'approve-cut' }, state: 'waiting' }] })
     await mirrorWith({ 'https://h': host.link }, undefined).inbox('https://h', ['a1b2c3d4e5'])
     expect(host.sent.find(s => s.method === 'POST')!.body).toEqual({ ok: false, why: 'That film isn’t in Studio on the computer any more.' })
+  })
+
+  it('tells an act Studio answered without doing from one it did', () => {
+    expect(actRefusal('chat-say', { ok: false, why: 'That agent has no conversation in the Room.' })).toBe('That agent has no conversation in the Room.')
+    expect(actRefusal('chat-say', { ok: true })).toBeNull()
+    expect(actRefusal('answer', null)).toBe('That’s no longer in the film.')
+    expect(actRefusal('decline-asset', null)).toBe('That’s no longer in the film.')
+    expect(actRefusal('submit', null)).toBe('Nothing was waiting to be sent.')
+    expect(actRefusal('approve-cut', 0)).toBe('There’s no Working Cut to approve yet.')
+    expect(actRefusal('approve-cut', 3)).toBeNull()
+    expect(actRefusal('change-remove', undefined)).toBeNull()
+  })
+
+  it('says when no Hermes takes the record yet, so it is sent again', async () => {
+    const root = folder()
+    const { f } = film(root)
+    expect(await mirrorWith({}, f).push(f.id)).toBe(false)
+    expect(await mirrorWith({ 'https://h': hostLink().link }, f).push(f.id)).toBe(true)
   })
 
   it('removes the small copies no file of the film has now', () => {
