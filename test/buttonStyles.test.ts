@@ -16,7 +16,8 @@ function files(dir: string, ext: string): string[] {
 const css = ['theme.css', 'app.css', 'plugins.css'].map(name => readFileSync(join(renderer, 'styles', name), 'utf8')).join('\n')
 const mainWindow = files(renderer, '.tsx').filter(path => !path.startsWith(join(renderer, 'studio') + sep))
 const named = (path: string) => relative(renderer, path).split(sep).join('/')
-const defined = new Set([...css.matchAll(/\.([A-Za-z_][\w-]*)/g)].map(match => match[1]))
+// A class that leads a compound selector (.link of .link.danger) or qualifies a button (button.ghost), not one that only qualifies another class (the danger of .link.danger).
+const defined = new Set([...css.matchAll(/(?:^|[\s,>+~(]|\bbutton)\.([A-Za-z_][\w-]*)/gm)].map(match => match[1]))
 
 function rule(selector: string): string {
   const at = css.indexOf(`\n${selector} {`)
@@ -30,9 +31,26 @@ describe('buttons draw in the app’s styles', () => {
     const bare: string[] = []
     for (const path of mainWindow) {
       const source = readFileSync(path, 'utf8')
-      for (const match of source.matchAll(/<button\b[^>]*?\sclassName="([^"]+)"/gs)) {
+      for (const match of source.matchAll(/<button\b(?:[^>]|=>)*?\sclassName="([^"]+)"/gs)) {
         const classes = match[1].split(/\s+/).filter(Boolean)
         if (!classes.some(name => defined.has(name))) bare.push(`${named(path)}: ${match[1]}`)
+      }
+    }
+    expect(bare).toEqual([])
+  })
+
+  it('gives a button whose classes are worked out a defined class in what it can be', () => {
+    const bare: string[] = []
+    for (const path of mainWindow) {
+      const source = readFileSync(path, 'utf8')
+      for (const match of source.matchAll(/<button\b(?:[^>]|=>)*?\sclassName=\{((?:[^{}]|\{[^{}]*\})*)\}/gs)) {
+        // A class passed in from outside (className={className}) is the caller's to check.
+        if (/\bclassName\b/.test(match[1])) continue
+        const written = [...match[1].matchAll(/'([^']*)'|"([^"]*)"|`((?:[^`$]|\$\{[^}]*\})*)`/g)].flatMap(literal =>
+          (literal[1] ?? literal[2] ?? literal[3].replace(/\$\{[^}]*\}/g, ' ')).split(/\s+/)
+        )
+        if (!written.some(Boolean)) continue
+        if (!written.some(name => defined.has(name))) bare.push(`${named(path)}: ${match[1]}`)
       }
     }
     expect(bare).toEqual([])
