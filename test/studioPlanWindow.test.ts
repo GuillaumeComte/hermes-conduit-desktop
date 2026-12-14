@@ -197,6 +197,19 @@ describe('the shot list', () => {
     expect(el.querySelector('.shot-detail h2')?.textContent).toBe('Inside the carriage')
   })
 
+  it('names a shot in the film by its shots there, as the shot list numbers it', () => {
+    const scenes = { p: { hash: 'h1', renders: [], version: 1 }, c: { hash: 'h2', renders: [], version: 1 } }
+    const items = [
+      { id: 'p', hash: 'h1', in: 0, out: 24, version: 1 },
+      { id: 'c', hash: 'h2', in: 0, out: 24, version: 1 },
+      { id: 'c', hash: 'h2', in: 24, out: 48, version: 1 }
+    ]
+    const inFilm = board.map(b => ({ ...b, scene: b.id === 'platform' ? 'p' : 'c' }))
+    draw(view({ board: inFilm, needs, scenes, cuts: { working: { items, fps: 24, starts: [0, 24, 48], frames: 72 } } } as unknown as Partial<StudioView>))
+    act(() => [...el.querySelectorAll('button')].find(b => b.textContent?.startsWith('For you to generate'))!.click())
+    expect([...el.querySelectorAll('.fy-cap b')].map(b => b.textContent)).toEqual(['Shot 2–3 · Inside the carriage', 'Not tied to a shot'])
+  })
+
   it('shows what the person gave a shot beside the prompt it answers, when the shot is opened', () => {
     const given = [{ ...needs[0], filled: 'A-c1', earlier: undefined }]
     const shelf = [{ id: 'A-c1', sha: 'c1', slot: 'Carriage still', version: 1, kind: 'png', file: '/films/anime/.conduit-studio/shelf/c1.png', title: 'Carriage still', by: 'You', mine: true, approved: true, created: 3 }]
