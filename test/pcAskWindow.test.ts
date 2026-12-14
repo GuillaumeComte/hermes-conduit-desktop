@@ -571,6 +571,7 @@ describe('the bar for Run on this computer', () => {
     const run = runPcRequest(request('s43', { needs_ok: false }))
     await tick()
     stopControl(false)
+    expect(started).toBeDefined()
     started()
     expect(await run).toMatchObject({ ok: false, code: 'stopped' })
     expect(drive.runs).toHaveLength(0)
@@ -611,13 +612,31 @@ describe('the bar for Run on this computer', () => {
       stopControl(false)
       expect(screenStopped).toHaveBeenLastCalledWith([])
       clock.mockRestore()
-      // Refused here before it reached the screen: not named.
-      const refused = runPcRequest(request('s42', { needs_ok: false }))
+      // Refused without acting on the screen: not named.
+      for (const code of ['no_target', 'stale', 'unsupported_action']) {
+        const refused = runPcRequest(request(`s42-${code}`, { needs_ok: false }))
+        await tick()
+        drive.runs.at(-1)!.done({ ok: false, code })
+        await refused
+        stopControl(false)
+        expect(screenStopped).toHaveBeenLastCalledWith([])
+      }
+      // A refusal leaves alone the mark another action for the bot set meanwhile.
+      const at = Date.now()
+      const later = vi.spyOn(Date, 'now').mockReturnValue(at)
+      const first = runPcRequest(request('s45', { needs_ok: false }))
       await tick()
-      drive.runs.at(-1)!.done({ ok: false, code: 'no_target' })
-      await refused
+      const firstRun = drive.runs.at(-1)!
+      later.mockReturnValue(at + 1_000)
+      const second = runPcRequest(request('s46', { needs_ok: false }))
+      await tick()
+      drive.runs.at(-1)!.done()
+      await second
+      firstRun.done({ ok: false, code: 'stale' })
+      await first
       stopControl(false)
-      expect(screenStopped).toHaveBeenLastCalledWith([])
+      expect(screenStopped).toHaveBeenLastCalledWith(['https://a.example\ndefault'])
+      later.mockRestore()
     } finally {
       initPcControl({ notify: () => undefined, stopped: () => undefined })
     }
