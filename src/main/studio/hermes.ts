@@ -96,7 +96,7 @@ export class ChatTurns {
 
   constructor(private now: () => number = Date.now) {}
 
-  /** Notes a gateway event; true when it started or ended a turn (an event naming no session never does). */
+  /** Notes a gateway event; true when it started or ended a turn, or woke one drawn idle past the limit (an event naming no session never does). */
   note(host: string, ev: { type?: string; session_id?: string }): boolean {
     if (!ev.session_id) return false
     const k = `${host}\n${ev.session_id}`

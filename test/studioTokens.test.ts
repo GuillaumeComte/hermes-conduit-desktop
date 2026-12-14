@@ -55,4 +55,10 @@ describe('Studio colours', () => {
     const rule = /\n\.strip \{[^}]*\}/.exec(css)?.[0] ?? ''
     expect(rule).toContain(`height: ${STRIP_PX_H}px`)
   })
+
+  it('rings a pictured face in its full glow colour, so it shows on a picture of the same colour', () => {
+    // at 25%, as the main window draws it, Nahida's ring vanished into her green picture
+    const rule = /\n\.face\.pictured::before \{[^}]*\}/.exec(css)?.[0] ?? ''
+    expect(rule).toMatch(/box-shadow: inset 0 0 0 2px var\(--face\)[,;]/)
+  })
 })
