@@ -2648,8 +2648,16 @@ describe('Hermes bots through their plugin', () => {
     expect(turns.note(HOST, { type: 'message.delta', session_id: a.sessionId! })).toBe(false)
     now += TURN_MAX_MS - 1
     expect(r.capabilities(a).busy).toBe(true)
+    // an error mid-turn doesn't end it; the turn's end does, however it ends
+    expect(turns.note(HOST, { type: 'error', session_id: a.sessionId! })).toBe(false)
+    expect(r.capabilities(a).busy).toBe(true)
     expect(turns.note(HOST, { type: 'message.complete', session_id: a.sessionId! })).toBe(true)
     expect(r.capabilities(a).busy).toBeUndefined()
+    for (const end of ['message.interrupted', 'session.interrupted']) {
+      turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })
+      expect(turns.note(HOST, { type: end, session_id: a.sessionId! })).toBe(true)
+      expect(r.capabilities(a).busy).toBeUndefined()
+    }
     // a turn whose end never came is over after the limit, and the sweep names it so its bot shows idle again
     turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })
     now += TURN_MAX_MS + 1

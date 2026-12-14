@@ -18,6 +18,7 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { STUDIO_CLAUDE, type Agent } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
+import { TURN_END_EVENTS } from '../sharedBrowserBot'
 import type { AgentReach, Image } from './production'
 import type { AgentInfo } from './server'
 
@@ -104,7 +105,8 @@ export class ChatTurns {
       this.running.set(k, this.now())
       return !had
     }
-    if (ev.type === 'message.complete' || ev.type === 'error') return this.running.delete(k)
+    // a turn ends as Conduit's chats know it does (an error event mid-turn doesn't end it; message.complete carries one)
+    if (ev.type && TURN_END_EVENTS.has(ev.type)) return this.running.delete(k)
     // anything else from a running turn says it's still going
     if (this.running.has(k)) this.running.set(k, this.now())
     return false
