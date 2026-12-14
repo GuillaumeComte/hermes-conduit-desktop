@@ -70453,5 +70453,35 @@
     "tr": "Bu zaten rafta.",
     "zh-Hans": "它已经在货架上了。",
     "zh-Hant": "它已經在架上了。"
+  },
+  "That film is moving already.": {
+    "de": "Dieser Film wird schon verschoben.",
+    "es": "Esa película ya se está moviendo.",
+    "fr": "Ce film est déjà en cours de déplacement.",
+    "id": "Film itu sedang dipindahkan.",
+    "it": "Quel film si sta già spostando.",
+    "ja": "その映画はすでに移動中です。",
+    "ko": "그 영화는 이미 옮기는 중입니다.",
+    "pl": "Ten film jest już przenoszony.",
+    "pt-BR": "Esse filme já está sendo movido.",
+    "ru": "Этот фильм уже перемещается.",
+    "tr": "Bu film zaten taşınıyor.",
+    "zh-Hans": "这部影片已在移动中。",
+    "zh-Hant": "這部影片已在移動中。"
+  },
+  "Your Hermes host sent a list of the film’s files Conduit can’t read.": {
+    "de": "Dein Hermes-Host hat eine Liste der Filmdateien geschickt, die Conduit nicht lesen kann.",
+    "es": "Tu host de Hermes envió una lista de los archivos de la película que Conduit no puede leer.",
+    "fr": "Ton hôte Hermes a envoyé une liste des fichiers du film que Conduit ne peut pas lire.",
+    "id": "Host Hermes kamu mengirim daftar file film yang tidak bisa dibaca Conduit.",
+    "it": "Il tuo host Hermes ha inviato un elenco dei file del film che Conduit non riesce a leggere.",
+    "ja": "Hermes ホストから届いた映画のファイル一覧を Conduit が読み取れません。",
+    "ko": "Hermes 호스트가 보낸 영화 파일 목록을 Conduit이 읽을 수 없습니다.",
+    "pl": "Twój host Hermes wysłał listę plików filmu, której Conduit nie potrafi odczytać.",
+    "pt-BR": "Seu host do Hermes enviou uma lista dos arquivos do filme que o Conduit não consegue ler.",
+    "ru": "Ваш хост Hermes прислал список файлов фильма, который Conduit не может прочитать.",
+    "tr": "Hermes ana makinen, Conduit'in okuyamadığı bir film dosyası listesi gönderdi.",
+    "zh-Hans": "你的 Hermes 主机发来的影片文件列表，Conduit 无法读取。",
+    "zh-Hant": "你的 Hermes 主機傳來的影片檔案列表，Conduit 無法讀取。"
   }
 }

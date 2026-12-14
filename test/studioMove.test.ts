@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -27,6 +27,15 @@ function film(): string {
 describe('moving a film', () => {
   it('takes its folder without tools’ files, the phone’s small copies or where its copy for the phone went', () => {
     expect(filmFiles(film()).map(f => f.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov'])
+  })
+
+  it.skipIf(process.platform === 'win32')('never follows a link out of the film, nor round in a loop', () => {
+    const f = film()
+    const outside = tmp()
+    writeFileSync(join(outside, 'secret.txt'), 'x')
+    symlinkSync(join(outside, 'secret.txt'), join(f, 'linked.txt'))
+    symlinkSync(f, join(f, 'loop'))
+    expect(filmFiles(f).map(x => x.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov'])
   })
 
   it('fits its record to the new place: the folder’s paths, with that system’s separators, and the Hermes its bots are on', () => {
@@ -64,13 +73,13 @@ describe('moving a film', () => {
     expect(JSON.parse(readFileSync(join(moves, a.move, 'adopted.json'), 'utf8'))).toEqual({ film: 'a1b2c3d4e5' })
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
     expect(freeFolder(join(root, 'films'), 'A/B:C')).toBe(join(root, 'films', 'A-B-C'))
-    // the same film sent again is refused, and the first stays the only one
+    // the same film sent again: the first stays the only one, and the sender hears the film is there
     const again = join(moves, 'fedcba9876543210fedc')
     mkdirSync(join(again, 'staging'), { recursive: true })
     writeFileSync(join(again, 'manifest.json'), JSON.stringify({ film: 'a1b2c3d4e5', folder: 'Anime' }))
     writeFileSync(join(again, 'ready.json'), JSON.stringify({ from: 'C:\\PC\\Anime' }))
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'a1b2c3d4e5')).toEqual([])
-    expect(JSON.parse(readFileSync(join(again, 'failed.json'), 'utf8')).why).toMatch(/already/)
+    expect(JSON.parse(readFileSync(join(again, 'adopted.json'), 'utf8'))).toEqual({ film: 'a1b2c3d4e5' })
     expect(existsSync(join(root, 'films', 'Anime 3'))).toBe(false)
     // two sends ready in the same pass, the engine down for the first: one film
     const two = tmp()
@@ -80,7 +89,7 @@ describe('moving a film', () => {
       writeFileSync(join(two, m, 'ready.json'), JSON.stringify({ from: '/pc/Duel' }))
     }
     expect(takeArrivals(two, join(root, 'films'), 'hermes-host')).toHaveLength(1)
-    expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'failed.json')))).toHaveLength(1)
+    expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'adopted.json')))).toHaveLength(1)
     // a record that can't be read fails the move and leaves nothing among the films
     const bad = tmp()
     mkdirSync(join(bad, 'cccccccccccccccccccc', 'staging', '.conduit-studio'), { recursive: true })
@@ -171,5 +180,17 @@ describe('moving a film', () => {
     // no room: nothing comes, nothing is let go
     expect(await bringHere({ link, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 100, confirm: async s => !s.fits && false })).toBeNull()
     expect(existsSync(join(home, 'Duel 2'))).toBe(false)
+    // a file that comes short, or longer than listed, fails the move before the host lets go of anything
+    for (const body of ['cu', 'cutcutcut']) {
+      posted.length = 0
+      const odd: MoveLink = { ...link, studioFile: async path => new Response(new URL(path, 'http://x').searchParams.get('path')!.endsWith('w.mp4') ? body : files['.conduit-studio/state.json']) }
+      await expect(bringHere({ link: odd, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow()
+      expect(posted).toEqual([])
+      expect(existsSync(join(home, 'Duel 2'))).toBe(false)
+    }
+    // the space asked about is what the files add up to, whatever total the host gives
+    const asked: number[] = []
+    await bringHere({ link, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async s => (asked.push(s.send), false) })
+    expect(asked).toEqual([files['.conduit-studio/state.json'].length + 3])
   })
 })

@@ -5,11 +5,12 @@
  * Hermes its bots are reached on), so it opens there as it was.
  */
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { t } from '../../shared/i18n'
 import { streamToFile } from '../hostFiles'
+import { capped } from './hermes'
 
 /** Folders of a production that don't go: tools' own, and Studio's small copies for the phone (made again). */
 const STAYS = /^(node_modules|\.git|\.vite|\.next|\.cache|dist|out)$/
@@ -36,11 +37,12 @@ export function filmFiles(folder: string): MoveFile[] {
       const f = join(dir, name)
       let st
       try {
-        st = statSync(f, { throwIfNoEntry: false })
+        // a link is never followed: what moves is the film's own files, as Studio's own walk sees them
+        st = lstatSync(f, { throwIfNoEntry: false })
       } catch {
         continue
       }
-      if (!st) continue
+      if (!st || st.isSymbolicLink()) continue
       const rel = relative(folder, f).split(sep).join('/')
       if (st.isDirectory()) {
         // tools' folders at the top of the film's folder; one deeper (footage in a dist folder) is the film's
@@ -129,9 +131,10 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film: string; folder: string }
       const { from } = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8')) as { from: string }
-      // sent twice (a retry after a slow engine): the film the first one brought stays the only one
+      // sent twice (a retry after a slow engine): the film the first one brought stays the only one, and the
+      // sender hears it's here, so it lets its own copy go as after the first
       if (here(manifest.film) || taken.has(manifest.film)) {
-        settleMove(moves, move, { why: 'That film is already on your Hermes host.' })
+        settleMove(moves, move, { film: manifest.film })
         continue
       }
       mkdirSync(films, { recursive: true })
@@ -235,7 +238,7 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     await sleep(1000)
     const s = await link.http<{ state: string; why?: string }>('GET', `${BASE}/studio/moves/${r.move}`).catch(() => null)
     if (s?.state === 'adopted') return 'moved'
-    if (s?.state === 'failed') throw new Error(s.why || t('Studio on your Hermes host couldn’t take that film.'))
+    if (s?.state === 'failed') throw new Error(s.why ? t(s.why) : t('Studio on your Hermes host couldn’t take that film.'))
   }
   throw new Error(t('Studio on your Hermes host hasn’t taken the film yet. It will once its engine is running; try again in a minute.'))
 }
@@ -250,10 +253,13 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
   const r = await link.http<{ folder: string; from: string; files: MoveFile[]; bytes: number }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
   // every file lands inside the new folder, whatever the host names
   if (!Array.isArray(r.files) || r.files.some(f => !insideFilm(f?.path))) throw new Error(t('Your Hermes host named a file outside the film.'))
+  if (r.files.some(f => !Number.isSafeInteger(f.size) || f.size < 0)) throw new Error(t('Your Hermes host sent a list of the film’s files Conduit can’t read.'))
+  // what fits is judged on the files' own sizes, and each is held to its size as it lands
+  const bytes = r.files.reduce((n, f) => n + f.size, 0)
   mkdirSync(o.home, { recursive: true })
   const free = o.free(o.home)
-  const fits = r.bytes + 2 * 1024 ** 3 <= free
-  if (!(await o.confirm({ send: r.bytes, reused: 0, free, fits })) || !fits) return null
+  const fits = bytes + 2 * 1024 ** 3 <= free
+  if (!(await o.confirm({ send: bytes, reused: 0, free, fits })) || !fits) return null
   const target = freeFolder(o.home, r.folder)
   try {
     let done = 0
@@ -262,9 +268,10 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
       mkdirSync(join(path, '..'), { recursive: true })
       const response = await link.studioFile(`${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/file?${new URLSearchParams({ path: f.path })}`, undefined, FILE_MS)
       if (!response.body) throw new Error(t('{file} didn’t arrive.', { file: f.path }))
-      await streamToFile(response.body as import('node:stream/web').ReadableStream<Uint8Array>, path)
+      await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, f.size), path)
+      if (statSync(path).size !== f.size) throw new Error(t('{file} didn’t arrive.', { file: f.path }))
       done += f.size
-      o.progress?.(done, r.bytes)
+      o.progress?.(done, bytes)
     }
     const state = join(target, '.conduit-studio', 'state.json')
     if (existsSync(state)) writeFileSync(state, movedState(readFileSync(state, 'utf8'), r.from, target, o.hermes))
