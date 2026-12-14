@@ -648,6 +648,41 @@ describe('FilmMirror forget', () => {
   })
 })
 
+describe('FilmMirror forget during a push', () => {
+  it('takes the copy a PUT still out made when the film was forgotten', async () => {
+    const dir = folder()
+    const data = join(dir, '.conduit-studio')
+    writeMirror(data, { host: 'https://h', done: [], previews: {} })
+    const calls: string[] = []
+    let release: () => void = () => {}
+    const link = {
+      isOpen: () => true,
+      http: async (m: string, path: string) => {
+        calls.push(`${m} ${path.split('?')[0]}`)
+        if (m === 'PUT') await new Promise<void>(r => (release = r))
+        return {}
+      }
+    } as unknown as HermesLink
+    const mirror = new FilmMirror({
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1' }),
+      serves: () => true,
+      film: (id: string) => ({ id, title: 'T', folder: dir, data, view: () => ({ plan: {}, cuts: {}, scenes: {} }) }) as unknown as MirrorFilm,
+      tools: () => null,
+      incoming: () => dir,
+      forgottenFile: () => join(dir, 'forgotten-films.json')
+    })
+    const pushing = mirror.push('f1')
+    await new Promise(r => setTimeout(r, 10))
+    await mirror.forget('f1', data)
+    release()
+    await pushing
+    expect(calls).toEqual(['PUT /api/plugins/conduit_push/studio/films/f1', 'DELETE /api/plugins/conduit_push/studio/films/f1', 'DELETE /api/plugins/conduit_push/studio/films/f1'])
+    mirror.stop()
+  })
+})
+
 describe('FilmMirror pacing', () => {
   it('lets a change go up a couple of seconds after it, not after a waiting retry', async () => {
     vi.useFakeTimers()

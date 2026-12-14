@@ -277,6 +277,7 @@ export class FilmMirror {
   private stopped = false
   /** Films forgotten here: nothing of theirs goes up again, and their copy goes from the host. */
   private gone = new Set<string>()
+  private forgetRetry: ReturnType<typeof setTimeout> | null = null
 
   constructor(private deps: MirrorDeps) {
     for (const f of this.readForgotten()) this.gone.add(f.id)
@@ -287,7 +288,9 @@ export class FilmMirror {
     if (!file) return []
     try {
       const list = JSON.parse(readFileSync(file, 'utf8')) as unknown
-      return Array.isArray(list) ? list.filter((f): f is Forgotten => !!f && typeof (f as Forgotten).id === 'string') : []
+      return Array.isArray(list)
+        ? list.filter((f): f is Forgotten => !!f && typeof (f as Forgotten).id === 'string' && ((f as Forgotten).host === undefined || typeof (f as Forgotten).host === 'string'))
+        : []
     } catch {
       return []
     }
@@ -297,7 +300,9 @@ export class FilmMirror {
     const file = this.deps.forgottenFile?.()
     if (!file) return
     try {
-      writeFileSync(file, JSON.stringify(list.slice(-200)))
+      const tmp = `${file}.${process.pid}.tmp`
+      writeFileSync(tmp, JSON.stringify(list.slice(-200)))
+      renameSync(tmp, file)
     } catch (e) {
       console.warn('Conduit Studio: the films forgotten here were not kept:', (e as Error).message)
     }
@@ -351,6 +356,14 @@ export class FilmMirror {
     // read again: another film may have been forgotten meanwhile
     const tried = new Set(list.map(f => f.id))
     this.writeForgotten([...left, ...this.readForgotten().filter(f => !tried.has(f.id))])
+    // a host that is there but didn't take it (a timeout, a 5xx) is asked again, as a failed push is
+    if (left.length && !this.stopped && !this.forgetRetry) {
+      this.forgetRetry = setTimeout(() => {
+        this.forgetRetry = null
+        void this.tryForgotten()
+      }, RETRY_MS)
+      this.forgetRetry.unref?.()
+    }
   }
 
   private now(): number {
@@ -361,6 +374,8 @@ export class FilmMirror {
     this.stopped = true
     for (const t of this.timers.values()) if (t.timer) clearTimeout(t.timer)
     this.timers.clear()
+    if (this.forgetRetry) clearTimeout(this.forgetRetry)
+    this.forgetRetry = null
   }
 
   /** The film changed here: its record goes up within PUSH_EVERY_MS, and at most that often while it keeps changing. */
@@ -432,9 +447,14 @@ export class FilmMirror {
       if (code === 403 || code === 404) this.refused.set(host, this.now() + REFUSED_MS)
       throw e
     }
-    // forgotten during the PUT: the copy it made goes too
+    // forgotten during the PUT: the host may have taken the PUT after the forget's DELETE, so its copy goes now,
+    // from the host that just took it (a DELETE sent after the PUT's answer lands after it)
     if (this.gone.has(id)) {
-      void this.tryForgotten()
+      await link.http('DELETE', `${BASE}/studio/films/${encodeURIComponent(film.id)}?computer=${computer}`, undefined, 30_000).catch(e => {
+        console.warn('Conduit Studio: a forgotten film’s copy on Hermes did not go:', (e as Error).message)
+        this.writeForgotten([...this.readForgotten().filter(f => f.id !== id), { id, host }])
+        void this.tryForgotten()
+      })
       return true
     }
     // Studio was turned off meanwhile: nothing more goes up
