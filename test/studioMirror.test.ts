@@ -111,6 +111,8 @@ describe('mirrorView', () => {
     expect(pageIsLocal(film, 'Look', [])).toBe(true)
     expect(pageIsLocal(film, 'Cast', [])).toBe(false)
     expect(pageIsLocal(film, 'Gone', [])).toBe(false)
+    // named however the save would still find it
+    expect(pageIsLocal(film, ' look.MD', [])).toBe(true)
   })
 
   it('never names a path that leaves Studio’s folder', () => {
@@ -183,14 +185,14 @@ function hostLink(o: { entries?: unknown[]; refuse?: number; settleFails?: numbe
   return { link, sent }
 }
 
-function film(root: string, o: { hosts?: string[]; fail?: string } = {}) {
+function film(root: string, o: { hosts?: string[]; fail?: string; pages?: StudioView['pages'] } = {}) {
   const acts: Record<string, unknown>[] = []
   const f: MirrorFilm = {
     id: 'a1b2c3d4e5',
     title: 'Anime',
     folder: root,
     data: join(root, '.conduit-studio'),
-    view: () => viewOf(root),
+    view: () => viewOf(root, o.pages ? { pages: o.pages } : {}),
     botHosts: () => o.hosts ?? [],
     act: async a => {
       if (a.op === 'add-own') {
@@ -279,6 +281,21 @@ describe('FilmMirror', () => {
       ['entry-0001', { ok: true }],
       ['entry-0002', { ok: false, why: 'Studio on the computer doesn’t take that from the phone.' }]
     ])
+  })
+
+  it('refuses a phone save of a page whose folders the phone never saw, once, and leaves the page alone', async () => {
+    const root = folder()
+    const host = hostLink({ entries: [{ id: 'entry-0005', at: 1, act: { op: 'page-save', name: 'look', text: 'Grade like …/refs', base: 'Grade like …/refs' }, state: 'waiting' }] })
+    const { f, acts } = film(root, { pages: [{ name: 'Look', text: `Grade like ${root}/refs`, edited: 1, versions: [] }] })
+    const m = mirrorWith({ 'https://h': host.link }, f)
+    await m.inbox('https://h', [f.id])
+    await m.inbox('https://h', [f.id])
+    expect(acts).toEqual([])
+    // done once; a host still listing it hears the same answer again
+    expect(readMirror(f.data).done.map(d => d.id)).toEqual(['entry-0005'])
+    const settled = host.sent.filter(s => s.method === 'POST').map(s => s.body)
+    expect(settled.length).toBeGreaterThan(0)
+    for (const body of settled) expect(body).toEqual({ ok: false, why: 'That page names folders on this computer, so it’s changed in Studio there.' })
   })
 
   it('says why Studio refused an entry, without this computer’s paths', async () => {
