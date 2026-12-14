@@ -8,7 +8,7 @@
  * folder and nothing is uploaded anywhere.
  */
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -25,6 +25,9 @@ import { fileTrust } from './trust'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { ClaudeHost, savedClaude } from './claude'
 import { FilmChats } from './filmChat'
+import { HOST_CAPABILITY, HostFilms, relOfHost } from './hostFilms'
+import { bringHere, sendToHost, type MoveSizes } from './move'
+import { sizeWords } from './hermes'
 import { Films } from './films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from './acts'
 import { LooksCache, type HostLooks } from './looks'
@@ -150,6 +153,8 @@ let claude: ClaudeHost | null = null
 let filmChats: FilmChats | null = null
 /** Each open film's copy on the person's Hermes host, for the phone (mirror.ts). */
 let mirror: FilmMirror | null = null
+/** The films whose home is the person's Hermes host, which the window opens through the plugin (hostFilms.ts). */
+let hostFilms: HostFilms | null = null
 /** The open production an agent object belongs to (a production pokes its own agents). */
 const holderOf = (a: { id: string }) => [...productions.values()].find(p => p.agentById(a.id) === a)
 const reach = reachWith(
@@ -414,6 +419,7 @@ const hooks: ActHooks = {
 }
 
 async function act(id: string, a: Act): Promise<unknown> {
+  if (hostFilms?.has(id)) return hostAct(hostFilms, id, a)
   const p = films.byId(id)
   if (!p) throw new Error('That production is no longer open.')
   films.lastUsed = id
@@ -456,6 +462,8 @@ async function act(id: string, a: Act): Promise<unknown> {
     }
     case 'agent-looks':
       return agentLooks(p, a.fresh === true)
+    case 'move-to-host':
+      return moveToHost(p)
     case 'codex-stop':
       codex?.stop(p.id)
       p.changed()
@@ -516,6 +524,154 @@ async function act(id: string, a: Act): Promise<unknown> {
   return null
 }
 
+/** What the window does in a film whose home is the Hermes host: what needs this computer (a dialog, a chat page, the bots' faces) here, the rest there (hostFilms.ts). */
+async function hostAct(hosted: HostFilms, id: string, a: Act): Promise<unknown> {
+  const v = server ? await hosted.view(id, server.hostFilesBase(id)) : null
+  if (!v?.home) throw new Error(t('That film is no longer on your Hermes host.'))
+  const home = v.home
+  switch (a.op) {
+    case 'chat-open': {
+      const agent = v.agents.find(x => x.id === String(a.agent))
+      if (!agent) throw new Error('That agent left this production.')
+      if (agent.kind !== 'hermes' || !agent.chat) throw new Error(t('Its chat for this film starts with the first note it gets.'))
+      const url = chatPage({ id: agent.chat, host: home.host, profile: agent.profile || 'default', title: agent.chatName ?? filmChatTitle(v.title), author: agent.name, studio: true })
+      if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
+      return { url }
+    }
+    case 'agent-looks': {
+      // the engine's bots are on the dashboard the film is read from
+      const agents: Record<string, { host: string; profile: string }> = {}
+      for (const x of v.agents) if (x.kind === 'hermes') agents[x.id] = { host: home.host, profile: x.profile || 'default' }
+      const look = Object.keys(agents).length ? await looks.forHost(home.host, hermesHosts.link(home.host), a.fresh === true) : null
+      return { agents, hosts: look ? { [home.host]: look } : {} }
+    }
+    case 'move-here':
+      return moveHere(hosted, id, v.title, home.host)
+    case 'save-cut': {
+      const rel = relOfHost(id, String(a.file))
+      const from = rel ? await hosted.file(id, rel) : null
+      if (!from) throw new Error(t('That Cut was made again since. Save the one showing now.'))
+      if (!studioWindow) return null
+      const r = await dialog.showSaveDialog(studioWindow, {
+        defaultPath: join(videosDir(), cutCopyName(v.title, String(a.name ?? ''), new Date())),
+        filters: [{ name: t('Video'), extensions: ['mp4'] }]
+      })
+      if (r.canceled || !r.filePath) return null
+      await copyFile(from, r.filePath)
+      return { saved: r.filePath }
+    }
+    case 'add-own': {
+      if (Array.isArray(a.paths)) return hosted.act(id, a)
+      if (!studioWindow) return null
+      const need = typeof a.need === 'string' ? v.needs.find(n => n.id === a.need && !n.filled && !n.dropped) : undefined
+      const r = await dialog.showOpenDialog(studioWindow, {
+        properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
+        filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
+      })
+      if (r.canceled) return null
+      return hosted.act(id, { ...a, paths: r.filePaths })
+    }
+    default:
+      return hosted.act(id, a)
+  }
+}
+
+/** Asks the person, with the sizes, before a film moves (a copy they asked for, never automatic). */
+async function confirmMove(title: string, to: 'host' | 'here', s: MoveSizes): Promise<boolean> {
+  if (!studioWindow) return false
+  const room = t('{free} free there.', { free: sizeWords(s.free) })
+  if (!s.fits) {
+    await dialog.showMessageBox(studioWindow, { type: 'warning', message: t('There isn’t room for “{title}”.', { title }), detail: `${t('It needs {n}.', { n: sizeWords(s.send) })} ${room}`, buttons: [t('OK')] })
+    return false
+  }
+  const what =
+    to === 'host'
+      ? `${t('It sends {n} to your Hermes host; {m} it already has.', { n: sizeWords(s.send), m: sizeWords(s.reused) })} ${room} ${t('The folder on this computer stays as it is, and Studio here opens the film from the host from then on.')}`
+      : `${t('It copies {n} to this computer.', { n: sizeWords(s.send) })} ${room} ${t('Studio on your Hermes host lets the film go, and it opens from this computer from then on.')}`
+  const r = await dialog.showMessageBox(studioWindow, {
+    type: 'question',
+    message: to === 'host' ? t('Move “{title}” to your Hermes host?', { title }) : t('Move “{title}” to this computer?', { title }),
+    detail: what,
+    buttons: [t('Move'), t('Cancel')],
+    defaultId: 0,
+    cancelId: 1
+  })
+  return r.response === 0
+}
+
+/** The films moving now, either way: one move at a time for a film, whatever its window shows meanwhile. */
+const moving = new Set<string>()
+async function oneMove<T>(id: string, run: () => Promise<T>): Promise<T> {
+  if (moving.has(id)) throw new Error(t('That film is moving already.'))
+  moving.add(id)
+  try {
+    return await run()
+  } finally {
+    moving.delete(id)
+  }
+}
+
+/** A film of this computer goes to the Hermes host its bot is on (else the first that takes films), and opens from there. */
+async function moveToHost(p: Production): Promise<unknown> {
+  return oneMove(p.id, () => sendFilm(p))
+}
+
+async function sendFilm(p: Production): Promise<unknown> {
+  const owner = relay
+  const hosts = hermesHosts.hosts().filter(h => owner?.has(h, 'studio-move') && hermesHosts.link(h)?.isOpen())
+  const bots = p.agentList().filter(a => a.kind === 'hermes' && !!a.host).map(a => a.host!)
+  const host = hosts.find(h => bots.includes(h)) ?? hosts[0]
+  const link = host ? hermesHosts.link(host) : null
+  if (!host || !link) throw new Error(t('No Hermes host connected in Conduit runs Studio’s engine. Update the Conduit plugin there, then try again.'))
+  const r = await sendToHost({ link, film: { id: p.id, title: p.title, folder: p.folder }, confirm: s => confirmMove(p.title, 'host', s) })
+  if (r === 'cancelled') return null
+  // the film's home is the host now: this computer stops opening it, and its copy for the phone gives way to the host's
+  const data = p.data
+  codex?.stop(p.id)
+  claude?.stop(p.id)
+  for (const e of films.forget(p.id)) forgetGlance(e.folder)
+  await mirror?.forget(p.id, data).catch(() => {})
+  for (let i = 0; i < 15 && !hostFilms?.has(p.id); i++) {
+    await new Promise(r => setTimeout(r, 2000))
+    await hostFilms?.refresh()
+  }
+  // Home's list, and the window showing it, draw it from its new home
+  studioWindow?.webContents.send(STUDIO_IPC.changed, '')
+  studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
+  return { moved: p.id }
+}
+
+/** A film that lives on the Hermes host comes to Studio's home folder here, and opens from this computer. */
+async function moveHere(hosted: HostFilms, id: string, title: string, host: string): Promise<unknown> {
+  return oneMove(id, () => bringFilm(hosted, id, title, host))
+}
+
+async function bringFilm(hosted: HostFilms, id: string, title: string, host: string): Promise<unknown> {
+  const link = hermesHosts.link(host)
+  if (!link?.isOpen()) throw new Error(t('Your Hermes host isn’t connected in Conduit right now.'))
+  const folder = await bringHere({
+    link,
+    film: id,
+    home: studioHome(),
+    hermes: host,
+    free: dir => {
+      const s = statfsSync(dir)
+      return Number(s.bavail) * Number(s.bsize)
+    },
+    confirm: s => confirmMove(title, 'here', s)
+  })
+  if (!folder) return null
+  // the engine lets it go within a few seconds; until then the film is still the host's
+  for (let i = 0; i < 15 && hosted.has(id); i++) {
+    await new Promise(r => setTimeout(r, 2000))
+    await hosted.refresh()
+  }
+  films.openFolder(folder)
+  studioWindow?.webContents.send(STUDIO_IPC.changed, '')
+  studioWindow?.webContents.send(STUDIO_IPC.changed, id)
+  return { moved: id }
+}
+
 const looks = new LooksCache()
 
 /**
@@ -564,6 +720,7 @@ export function startStudio(): Promise<void> {
           catchUp()
           void mirror?.tryForgotten()
         }
+        if (caps.includes(HOST_CAPABILITY) && !before.includes(HOST_CAPABILITY)) void hostFilms?.refresh()
       }
     })
     const filmsRelay = relay
@@ -581,6 +738,18 @@ export function startStudio(): Promise<void> {
       forgottenFile: () => join(dataDir(), 'forgotten-films.json')
     })
     relay.start()
+    hostFilms = new HostFilms({
+      hosts: () => hermesHosts.hosts(),
+      link: host => hermesHosts.link(host),
+      serves: host => filmsRelay.has(host, HOST_CAPABILITY),
+      hostName: () => t('Hermes host'),
+      cacheDir: () => join(dataDir(), 'host-films'),
+      changed: id => studioWindow?.webContents.send(STUDIO_IPC.changed, id),
+      listChanged: () => studioWindow?.webContents.send(STUDIO_IPC.changed, '')
+    })
+    const hosted = hostFilms
+    s.hostFile = (id, rel) => hosted.file(id, rel)
+    hosted.start()
     filmChats = new FilmChats({ link: host => hermesHosts.link(host) })
     codex = new CodexHost({
       mcp: (productionId, key) => {
@@ -621,6 +790,8 @@ export async function stopStudio(): Promise<void> {
   probeNode(false)
   mirror?.stop()
   mirror = null
+  hostFilms?.stop()
+  hostFilms = null
   relay?.stop()
   relay = null
   filmChats = null
@@ -651,9 +822,18 @@ function registerStudioIpc(): void {
   ipcReady = true
   // registered once; while Studio is off there is no window to ask, and each answers nothing
   const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
-  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? films.list().map(card) : []))
+  ipcMain.handle(STUDIO_IPC.list, async e => {
+    if (!live(e)) return []
+    const here = films.list().map(card)
+    // the films whose home is the Hermes host follow, each as its record on the host last said
+    const hosted = hostFilms && server ? await Promise.all(hostFilms.list().map(f => hostFilms!.card(f.id, server!.hostFilesBase(f.id)))) : []
+    // a film whose move landed while this computer still lists it shows once, from the host
+    const onHost = new Set(hosted.filter(c => !!c).map(c => c!.id))
+    return [...here.filter(c => !onHost.has(c.id)), ...hosted.filter(c => !!c)]
+  })
   // a poster as a data address: Home shows productions that aren't open, which have no address on Studio's server
   ipcMain.handle(STUDIO_IPC.poster, (e, id: string) => {
+    if (live(e) && server && hostFilms?.has(id)) return hostFilms.poster(id, server.hostFilesBase(id)).catch(() => null)
     const r = live(e) ? films.list().find(x => x.id === id) : undefined
     if (!r) return null
     try {
@@ -669,13 +849,15 @@ function registerStudioIpc(): void {
     return films.openFolder(r.filePaths[0]).id
   })
   ipcMain.handle(STUDIO_IPC.open, (e, id: string) => {
+    if (live(e) && hostFilms?.has(id)) return id
     const p = live(e) ? films.byId(id) : undefined
     // opened from Home: it moves to the top, so Home leads with what the person last worked on
     if (p) films.remember(p)
     return p?.id ?? null
   })
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
-    if (!live(e)) return
+    // a film whose home is the Hermes host isn't this computer's to forget
+    if (!live(e) || hostFilms?.has(id)) return
     // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
     codex?.stop(id)
     claude?.stop(id)
@@ -685,7 +867,15 @@ function registerStudioIpc(): void {
       void mirror?.forget(id, join(r.folder, DATA_DIR)).catch(() => {})
     }
   })
-  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
+  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => {
+    if (!live(e)) return null
+    if (hostFilms?.has(id) && server) {
+      hostFilms.show(id)
+      return hostFilms.view(id, server.hostFilesBase(id))
+    }
+    hostFilms?.show(null)
+    return view(id)
+  })
   ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
     if (!live(e)) return { error: 'no' }
     try {

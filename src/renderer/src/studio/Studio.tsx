@@ -272,6 +272,14 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
   const [cutFocus, setCutFocus] = useState<CutFocus | null>(null)
   /** Why an answer to a render command's ask didn't take (its answers file couldn't be written), for the person. */
   const [askFailed, setAskFailed] = useState<string | null>(null)
+  /** A move of the film between this computer and the Hermes host under way, or why the last one didn't happen. */
+  const [moving, setMoving] = useState<{ to: 'host' | 'here'; error?: string } | null>(null)
+  const move = (to: 'host' | 'here') => {
+    setMoving({ to })
+    void host()
+      .act(id, { op: to === 'host' ? 'move-to-host' : 'move-here' })
+      .then(r => setMoving(r.error ? { to, error: r.error } : null))
+  }
   // the Working Cut the Stage or the Cut shows (one a newer cut may wait behind): what Approve cut approves
   const [shownCut, setShownCut] = useState<CutState | undefined>(undefined)
   const [here, setHere] = useState<Here | null>(null)
@@ -389,14 +397,22 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             <>
               <div className="menu-back" onMouseDown={() => setMore(false)} />
               <div className="menu" role="menu" style={{ right: 0, top: 38 }}>
-                <button role="menuitem" onClick={() => (setMore(false), setSetup(!setup))}>
-                  {setup ? t('Hide scene setup') : t('Scenes…')}
-                </button>
-                <button role="menuitem" title={v.folder} onClick={() => (setMore(false), void host().act(v.id, { op: 'reveal' }))}>
-                  {t('Show folder')}
-                </button>
+                {/* a film on the Hermes host has no scene page or folder on this computer */}
+                {v.home ? null : (
+                  <>
+                    <button role="menuitem" onClick={() => (setMore(false), setSetup(!setup))}>
+                      {setup ? t('Hide scene setup') : t('Scenes…')}
+                    </button>
+                    <button role="menuitem" title={v.folder} onClick={() => (setMore(false), void host().act(v.id, { op: 'reveal' }))}>
+                      {t('Show folder')}
+                    </button>
+                  </>
+                )}
                 <button role="menuitem" onClick={() => (setMore(false), setAgents(true))}>
                   {t('Bring in an agent')}
+                </button>
+                <button role="menuitem" disabled={!!moving && !moving.error} onClick={() => (setMore(false), move(v.home ? 'here' : 'host'))}>
+                  {v.home ? t('Move to this computer…') : t('Move to your Hermes host…')}
                 </button>
                 <button role="menuitem" onClick={() => (setMore(false), setActivity(true))}>
                   {t('Activity')}
@@ -409,6 +425,17 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <Ic n="panel" s={16} />
         </button>
       </header>
+      {moving ? (
+        <div className={moving.error ? 'problem' : 'film-home'} role="status">
+          {moving.error ?? (moving.to === 'host' ? t('Moving the film to your Hermes host…') : t('Moving the film to this computer…'))}
+          {moving.error ? (
+            <button className="x" title={t('Hide')} aria-label={t('Hide')} onClick={() => setMoving(null)}>
+              ×
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {v.home ? <div className="film-home">{t('This film lives on your Hermes host, where its cuts are made. You direct it here as you do on your phone; to save passes, approve versions, or use exports, Sources, Codex and Claude Code, move it to this computer.')}</div> : null}
       {v.problem ? <div className="problem">{v.problem}</div> : null}
       {askFailed ? <div className="problem">{askFailed}</div> : null}
       {v.commands
@@ -438,7 +465,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             </button>
           </div>
         ))}
-      {setup || (empty && shown !== 'plan') ? <SceneSetup v={v} /> : null}
+      {/* a film on the Hermes host is set up by the bot making it there */}
+      {!v.home && (setup || (empty && shown !== 'plan')) ? <SceneSetup v={v} /> : null}
       <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `min(${sideW}px, 60vw, 960px)` } : undefined}>
         {shown === 'plan' ? (
           <Plan

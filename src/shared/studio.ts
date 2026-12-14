@@ -803,6 +803,14 @@ export interface StudioView {
   problem: string | null
   /** The render commands the plan names, each with the person's answer. */
   commands: CommandAsk[]
+  /** A film whose home is the person's Hermes host (studio/hostFilms.ts): the dashboard it is read from, and its name. */
+  home?: FilmHome
+}
+
+/** Where a film that lives on the Hermes host is: the dashboard Conduit reads it from, and the name shown. */
+export interface FilmHome {
+  host: string
+  name: string
 }
 
 export interface ProductionEntry {
@@ -835,6 +843,8 @@ export interface ProductionCard extends ProductionEntry {
   /** Open productions only: what Studio is rendering, and the agents working now. */
   rendering?: { id: string; progress: number } | null
   working?: { id: string; name: string; doing?: string }[]
+  /** A film that lives on the Hermes host, not in a folder here. */
+  home?: FilmHome
 }
 
 /**

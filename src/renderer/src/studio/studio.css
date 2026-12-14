@@ -323,6 +323,12 @@ header {
 .studio main.side-shut {
   grid-template-columns: minmax(0, 1fr) 0;
 }
+.film-home {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--hair);
+  background: var(--glass);
+  color: var(--dim, var(--ink));
+}
 .problem {
   padding: 8px 16px;
   background: color-mix(in srgb, var(--warning) 14%, transparent);

@@ -59,6 +59,8 @@ export type Act =
   | { op: 'page-version'; name: string; at: number }
   | { op: 'page-folder' }
   | { op: 'agent-looks'; fresh?: boolean }
+  | { op: 'move-to-host' }
+  | { op: 'move-here' }
 
 /** An act only the window can do (a dialog, the folder, Codex or Claude Code). */
 export const NOT_HERE: unique symbol = Symbol('not here')
