@@ -30,6 +30,11 @@ export const PUSH_EVERY_MS = 2_000
 export const RETRY_MS = 30_000
 /** A host that refused films (a hosted Hermes) is asked again after this. */
 const REFUSED_MS = 10 * 60_000
+/**
+ * A host's refusals of one film that the next try wouldn't change: another computer keeps it (until that one has been
+ * gone a week), its record is too large, or the host can't read it.
+ */
+const REFUSES_FILM = new Set([400, 409, 413])
 const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 /** The plugin's caps (studio_store.py): a preview larger than this is never sent. */
 const MAX_PREVIEW_BYTES = 256 * 1024 * 1024
@@ -270,6 +275,8 @@ interface FilmTimer {
 export class FilmMirror {
   private timers = new Map<string, FilmTimer>()
   private refused = new Map<string, number>()
+  /** Films a host refused for themselves (another computer keeps it, its record too large), asked again after REFUSED_MS. */
+  private filmRefused = new Map<string, number>()
   /** One small copy at a time, so FFmpeg never takes the computer from the person. */
   private previewQueue: Promise<void> = Promise.resolve()
   /** Films whose inbox is being done now. */
@@ -385,8 +392,9 @@ export class FilmMirror {
     this.timers.set(id, t)
     t.dirty = true
     if (t.running) return
-    // a retry waiting after a failed push gives way to the change's own, a couple of seconds after it
-    if (t.timer && !t.retry) return
+    // a retry waiting after a failed push gives way to the change's own, a couple of seconds after it; one waiting
+    // out a refusal of this film doesn't
+    if (t.timer && (!t.retry || (this.filmRefused.get(id) ?? 0) > this.now())) return
     if (t.timer) clearTimeout(t.timer)
     t.retry = false
     const wait = Math.max(0, t.last + PUSH_EVERY_MS - this.now())
@@ -406,15 +414,20 @@ export class FilmMirror {
     try {
       placed = await this.push(id)
     } catch (e) {
-      console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
+      // a refusal that won't change in 30 s is said once, when it's first heard
+      const code = (e as { code?: number }).code
+      if (!REFUSES_FILM.has(code ?? 0) || !this.filmRefused.has(id)) console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
+      if (REFUSES_FILM.has(code ?? 0)) this.filmRefused.set(id, this.now() + REFUSED_MS)
     } finally {
       t.running = false
+      if (placed) this.filmRefused.delete(id)
       if (t.dirty) this.changed(id)
-      // no Hermes to take it yet (still connecting, its plugin not read, refused for a while) or the PUT failed: try again
+      // no Hermes to take it yet (still connecting, its plugin not read, refused for a while) or the PUT failed: try
+      // again, a film the host refused for itself after REFUSED_MS
       else if (!placed && !this.stopped && this.deps.film(id)) {
         t.dirty = true
         t.retry = true
-        t.timer = setTimeout(() => void this.flush(id), RETRY_MS)
+        t.timer = setTimeout(() => void this.flush(id), Math.max(RETRY_MS, (this.filmRefused.get(id) ?? 0) - this.now()))
         t.timer.unref?.()
       }
     }
@@ -444,7 +457,8 @@ export class FilmMirror {
     } catch (e) {
       const code = (e as { code?: number }).code
       // a hosted Hermes keeps no film; another computer keeps this one there
-      if (code === 403 || code === 404) this.refused.set(host, this.now() + REFUSED_MS)
+      // a host whose plugin can't keep films at all (501) is asked again later too
+      if (code === 403 || code === 404 || code === 501) this.refused.set(host, this.now() + REFUSED_MS)
       throw e
     }
     // forgotten during the PUT: the host may have taken the PUT after the forget's DELETE, so its copy goes now,

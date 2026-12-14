@@ -713,6 +713,40 @@ describe('FilmMirror pacing', () => {
   })
 })
 
+describe('a film a host refuses for itself', () => {
+  it('is sent again after a while, not every 30 s, and not on each change meanwhile', async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const mirror = new FilmMirror({
+        hosts: () => [],
+        link: () => null,
+        computer: () => ({ id: 'asuka-computer-1' }),
+        serves: () => false,
+        film: id => ({ id }) as unknown as MirrorFilm,
+        tools: () => null,
+        incoming: () => tmpdir()
+      })
+      // another computer keeps it there (409): the host won't say otherwise in 30 s
+      const push = vi.spyOn(mirror, 'push').mockRejectedValue(Object.assign(new Error('Another computer keeps this film'), { code: 409 }))
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(1)
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(RETRY_MS * 4)
+      expect(push).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(push).toHaveBeenCalledTimes(2)
+      // said once, not on every try
+      expect(warn).toHaveBeenCalledTimes(1)
+      mirror.stop()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('phoneFileName', () => {
   it('keeps the phone’s own name, less what a folder can’t hold', () => {
     expect(phoneFileName('IMG_0001.MOV')).toBe('IMG_0001.MOV')
