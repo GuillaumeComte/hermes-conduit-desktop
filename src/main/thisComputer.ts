@@ -24,7 +24,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import os from 'node:os'
 import { t } from '../shared/i18n'
 import type { ThisComputerSettings, ThisComputerState } from '../shared/ipc'
-import { pcAllowKey, pcAllowed } from '../shared/pcControl'
+import { pcAllowKey, pcAllowed, SCREEN_RECENT_MS } from '../shared/pcControl'
 import {
   DEVICE_CANNOT_RUN,
   DEVICE_NOT_THIS,
@@ -97,11 +97,6 @@ type ExecResult = { output: string; exit_code: number; truncated: boolean }
 /** Results kept for a re-delivered exec (Hermes replays unanswered requests after a reconnect). */
 const FINISHED_KEEP = 8
 const FINISHED_TTL_MS = 15 * 60_000
-/**
- * A bot counts as on the screen this long after its last screen command: the bar lingers a minute, and the
- * driver Hermes leaves running ends itself after 10 idle minutes, so past that no bar or driver says it's there.
- */
-const SCREEN_RECENT_MS = 10 * 60_000
 
 export interface AuthorityDeps {
   /**
@@ -341,7 +336,7 @@ export class DeviceAuthority {
     // On Linux this path doesn't hide the bar from the bot's screenshots (Control from Hermes wraps its own
     // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
     let screen = false
-    if (/\bcua-driver\b/.test(str(params.command))) {
+    if (entry.screen) {
       this.screenAgents.set(who.key, Infinity)
       try {
         this.deps.screen?.(botName(who.profile) || who.profile, hermes)
