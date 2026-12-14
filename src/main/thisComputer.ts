@@ -14,8 +14,9 @@
  * once per chat"): off until turned on, only the bots ticked here (per
  * dashboard, as Control from Hermes keeps them), and each chat asks first
  * (Allow Once, Allow in This Chat, Don't Allow). A command runs only under a
- * grant this process minted for that chat and bot; unticking a bot, turning it
- * off or Stop takes every grant back and ends what's running. Hermes' own
+ * grant this process minted for that chat and bot; unticking a bot takes its
+ * grants back and ends what it runs, turning it off or Settings' Stop every
+ * bot's, and the screen bar's Stop the bots that used the screen. Hermes' own
  * command approvals still judge each command before it's sent.
  */
 import { BrowserWindow, nativeTheme, screen } from 'electron'
@@ -78,6 +79,8 @@ export type BotName = (profile: string) => string
 
 interface Running {
   agent: string
+  /** The dashboard whose socket it came over: when that socket closes, it ends (desktop issue 1815). */
+  host: string
   sessionId: string
   exec: RunningDeviceExec
   /** Ended by the user (Stop, turned off, the bot unticked), not by the command or Hermes. */
@@ -134,6 +137,8 @@ export class DeviceAuthority {
    * or unticking the bot ends it here rather than leave a driver nobody may use.
    */
   private drivers = new Map<string, Set<string>>()
+  /** Bots that used the screen (a `cua-driver` command) since their grant: the bar's Stop ends theirs, and only theirs. */
+  private screenAgents = new Set<string>()
   private finished = new Map<string, { agent: string; sessionId: string; result: ExecResult; at: number }>()
   /** One ask per bot and chat at a time; another action waits for its answer. */
   private asking = new Map<string, Promise<unknown>>()
@@ -262,6 +267,10 @@ export class DeviceAuthority {
   closeAsksOf(host: string): void {
     this.closes.set(host, (this.closes.get(host) ?? 0) + 1)
     for (const ask of this.asks.values()) if (ask.host === host) ask.close.abort()
+    // Its commands end too: Hermes never sends a request again on the next socket, and tells the bot one
+    // that was open when this one closed didn't run, so one left running would run again beside its retry
+    // (desktop issue 1815). Its grants stay: the chat goes on once the dashboard is back.
+    for (const entry of this.running.values()) if (entry.host === host) entry.exec.cancel()
   }
 
   private grantProblem(grant: string, agent: string, sessionId: string): string | null {
@@ -311,7 +320,7 @@ export class DeviceAuthority {
       stdin: typeof params.stdin === 'string' ? params.stdin : null,
       timeoutMs: timeoutS * 1000
     })
-    const entry = { agent: who.key, sessionId, exec: running, stopped: false }
+    const entry = { agent: who.key, host, sessionId, exec: running, stopped: false }
     this.running.set(execId, entry)
     const socket = driverSocket(str(params.command))
     if (socket) this.drivers.set(socket, (this.drivers.get(socket) ?? new Set()).add(who.key))
@@ -320,6 +329,7 @@ export class DeviceAuthority {
     // captures in barOutOfCapture; here cua-driver captures inside the command), so the bot may see the bar.
     let screen = false
     if (/\bcua-driver\b/.test(str(params.command))) {
+      this.screenAgents.add(who.key)
       try {
         this.deps.screen?.(botName(who.profile) || who.profile, hermes)
         screen = true
@@ -389,7 +399,19 @@ export class DeviceAuthority {
       this.stopDriver(socket)
     }
     for (const ask of this.asks.values()) if (!keep(ask.agent)) ask.close.abort()
+    for (const agent of this.screenAgents) if (!keep(agent)) this.screenAgents.delete(agent)
     this.deps.changed()
+  }
+
+  /**
+   * The bar's Stop (the phone's Stop for Control from Hermes and turning Control off too): the bots that
+   * used the screen lose their grants, commands and drivers; another bot's commands and grants, which no bar
+   * named, go on (desktop issue 1819). Settings' Stop is `revoke()`, every bot's.
+   */
+  stopScreen(): void {
+    const using = new Set(this.screenAgents)
+    for (const agents of this.drivers.values()) for (const agent of agents) using.add(agent)
+    if (using.size) this.revoke(agent => !using.has(agent))
   }
 }
 
@@ -523,9 +545,14 @@ export function setThisComputer(change: { on?: unknown; bot?: unknown }): ThisCo
   return thisComputerState()
 }
 
-/** Stop: every grant goes and every running command ends; the bots stay ticked, and their chats ask again. */
+/** Settings' Stop: every grant goes and every running command ends; the bots stay ticked, and their chats ask again. */
 export function stopThisComputer(): void {
   authority?.revoke()
+}
+
+/** The bar's Stop, the phone's and Control turned off: only the bots that used the screen stop (DeviceAuthority.stopScreen). */
+export function stopThisComputerScreen(): void {
+  authority?.stopScreen()
 }
 
 const ASK_URL = 'conduit-device://'

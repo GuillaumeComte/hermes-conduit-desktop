@@ -93,7 +93,7 @@ import { applyAppIcon, watchNewWindows } from './appIcon'
 import { rebuildMenu } from './menuGate'
 import { browserChoiceTemplate, editMenuOpensLinks, watchEditMenu } from './editMenu'
 import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } from './loginItem'
-import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, thisComputerDeclaration, thisComputerState } from './thisComputer'
+import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
 import { driverPath } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
 import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
@@ -1328,10 +1328,10 @@ function registerIpc(): void {
     notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
     stopped: () => {
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
-      // One bar, one Stop: it also ends what bots run here through Run on this computer.
-      stopThisComputer()
+      // One bar, one Stop: it also ends what the bots that used the screen run here through Run on this computer.
+      stopThisComputerScreen()
     },
-    screenStopped: () => stopThisComputer()
+    screenStopped: () => stopThisComputerScreen()
   })
   // Only the main window runs the poll loop and Settings. A docked chat shows another
   // dashboard's pages, so it must never hand over an action or change the setting.
