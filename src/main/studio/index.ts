@@ -219,10 +219,21 @@ function openProduction(folder: string, keep = true): Production {
  * person opens each one in Studio.
  */
 function catchUp(): void {
-  for (const e of catchUpFilms(readRegistry(), Date.now())) {
-    const p = productions.get(e.id) ?? (existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder, false) : undefined)
-    if (p) mirror?.changed(p.id)
+  const owner = mirror
+  if (!owner) return
+  // one film a tick, so a start with several to bring up never holds the window
+  const next = (left: ProductionEntry[]) => {
+    const [e, ...rest] = left
+    if (!e || mirror !== owner) return
+    try {
+      const p = productions.get(e.id) ?? (existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder, false) : undefined)
+      if (p) owner.changed(p.id)
+    } catch (err) {
+      console.warn('Conduit Studio: a film’s copy on Hermes was not brought up to date:', (err as Error).message)
+    }
+    setImmediate(() => next(rest))
   }
+  next(catchUpFilms(readRegistry(), Date.now()))
 }
 
 /** A film as its copy on Hermes needs it: its view, its bots' hosts and the person's acts. */
