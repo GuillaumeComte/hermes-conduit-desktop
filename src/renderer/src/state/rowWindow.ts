@@ -148,6 +148,19 @@ export function showLatest(container: HTMLElement | null): void {
 const escapeKey = (key: string) => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(key) : null)
 
 /**
+ * The drawn row for `key`, or null when the window left it out. Only looks: unlike `rowElement`, it neither opens the
+ * window nor counts as a jump, for what follows the rows without the reader asking (quote marks, issue 1672).
+ */
+export function drawnRowElement(container: HTMLElement, key: string): HTMLElement | null {
+  const escaped = escapeKey(key)
+  if (!escaped) return null
+  return container.querySelector<HTMLElement>(`[data-key="${escaped}"]`)
+    // A step inside a run shares its row: the run carries its steps' keys.
+    ?? [...container.querySelectorAll<HTMLElement>('[data-step-keys]')]
+      .find(row => row.getAttribute('data-step-keys')?.split(/\s+/).includes(key)) ?? null
+}
+
+/**
  * The drawn element for `key` in `container`, widened into the window first
  * when the transcript there left it out: a jump from a pin, a quote or Show in
  * Chat lands on rows the window doesn't draw yet. The opener draws them
@@ -155,14 +168,8 @@ const escapeKey = (key: string) => (typeof CSS !== 'undefined' && CSS.escape ? C
  * no such row. Not for use while rendering, as the opener draws.
  */
 export function rowElement(container: HTMLElement, key: string): HTMLElement | null {
-  const escaped = escapeKey(key)
-  if (!escaped) return null
-  const find = () => {
-    return container.querySelector<HTMLElement>(`[data-key="${escaped}"]`)
-      // A step inside a run shares its row: the run carries its steps' keys.
-      ?? [...container.querySelectorAll<HTMLElement>('[data-step-keys]')]
-        .find(row => row.getAttribute('data-step-keys')?.split(/\s+/).includes(key)) ?? null
-  }
+  if (!escapeKey(key)) return null
+  const find = () => drawnRowElement(container, key)
   const opener = openers.find(o => o.scroller === container) ?? openers.find(o => container.contains(o.scroller))
   const drawn = find()
   if (drawn) {
