@@ -535,7 +535,7 @@ describe('the bar for Run on this computer', () => {
     expect(liveBars()).toHaveLength(0)
   })
 
-  it('every Stop tells Run on this computer, which ends the bots on the screen lately (issue 1819)', () => {
+  it('every Stop tells Run on this computer, which ends the bots on the screen lately (issue 1819)', async () => {
     const screenStopped = vi.fn()
     initPcControl({ notify: () => undefined, stopped: () => undefined, screenStopped })
     try {
@@ -546,6 +546,28 @@ describe('the bar for Run on this computer', () => {
       stopControl(false)
       expect(screenStopped).toHaveBeenCalledTimes(2)
       expect(liveBars()).toHaveLength(0)
+      // A bot Control from Hermes acted for is named by its allow key, so its Run on this computer work stops too.
+      drive.path = '/driver'
+      const run = runPcRequest(request('s40', { needs_ok: false }))
+      await tick()
+      drive.runs.at(-1)!.done()
+      await run
+      stopControl(false)
+      expect(screenStopped).toHaveBeenLastCalledWith(['https://a.example\ndefault'])
+      // Named once: the next Stop finds it gone.
+      stopControl(false)
+      expect(screenStopped).toHaveBeenLastCalledWith([])
+      // Past the ten minutes it isn't named.
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+      const late = runPcRequest(request('s41', { needs_ok: false }))
+      await tick()
+      drive.runs.at(-1)!.done()
+      await late
+      clock.mockReturnValue(now + 11 * 60_000)
+      stopControl(false)
+      expect(screenStopped).toHaveBeenLastCalledWith([])
+      clock.mockRestore()
     } finally {
       initPcControl({ notify: () => undefined, stopped: () => undefined })
     }

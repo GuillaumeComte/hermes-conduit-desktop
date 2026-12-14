@@ -22,7 +22,7 @@ import type { PcControlSettings, PcControlState, PcRequest } from '../shared/ipc
 import { artifactFor, deleteDriver, driver, driverPath, installDriver, stopDriver } from './pcDriver'
 import { Executor, OWN_TITLES } from './pcExecutor'
 import { choosePcControl, pcControlSettings } from './settings'
-import { adoptBareBots, pcAllowKey, pcAllowed } from '../shared/pcControl'
+import { adoptBareBots, pcAllowKey, pcAllowed, SCREEN_RECENT_MS } from '../shared/pcControl'
 
 import { STOP_KEYS, claimStopKeys, releaseStopKeys } from './pcControlKeys'
 import { deviceFactsChanged } from './thisComputer'
@@ -44,8 +44,7 @@ let onScreenStopped: (controlBots: string[]) => void = () => undefined
  * bot runs through Run on this computer: one Stop ends both routes for the bots on the screen.
  */
 const controlUsed = new Map<string, number>()
-/** As Run on this computer counts a bot on the screen (thisComputer.ts SCREEN_RECENT_MS). */
-const CONTROL_RECENT_MS = 10 * 60_000
+
 let downloading: { progress: number } | null = null
 let failed = false
 let active: { bot: string; host: string; chat: string } | null = null
@@ -398,7 +397,7 @@ export function stopControl(tell = true) {
   // The bots that used the screen lately, through either route, stop there; another bot's work goes on
   // (desktop issue 1819). Run on this computer finds its own; these are Control from Hermes' ones.
   screenUses = 0
-  const since = Date.now() - CONTROL_RECENT_MS
+  const since = Date.now() - SCREEN_RECENT_MS
   const controlBots = [...controlUsed].filter(([, at]) => at >= since).map(([key]) => key)
   controlUsed.clear()
   onScreenStopped(controlBots)

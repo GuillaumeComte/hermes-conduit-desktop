@@ -20,3 +20,10 @@ export const adoptBareBots = (bots: readonly string[], host: string): string[] =
   host ? [...new Set(bots.map(bot => (bot.includes('\n') ? bot : pcAllowKey(host, bot))))] : [...bots]
 
 export const hasBareBots = (bots: readonly string[]): boolean => bots.some(bot => !bot.includes('\n'))
+
+/**
+ * A bot counts as on the screen this long after it last used it, through either route (Control from
+ * Hermes or Run on this computer): the bar lingers a minute, and the driver Hermes leaves running ends
+ * itself after 10 idle minutes, so past that no bar or driver says it's there. A Stop reaches these bots.
+ */
+export const SCREEN_RECENT_MS = 10 * 60_000
