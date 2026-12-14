@@ -42,7 +42,11 @@ class FakeHost implements HermesLink {
   ]
   film = record()
   /** What the engine does to an act once it has it. */
-  settle: (entry: { id: string; state: string; why?: string }) => void = e => (e.state = 'applied')
+  settle: (entry: { id: string; state: string; why?: string }) => void = e => {
+    e.state = 'applied'
+    // a file sent up lands on the shelf under the shelf's own id
+    if (e.id.startsWith('u')) this.film.view.shelf.push({ id: `own-${e.id}`, file: `shelf/own-${e.id}.png`, kind: 'png' })
+  }
   isOpen() {
     return true
   }
@@ -154,16 +158,30 @@ describe('a film whose home is the Hermes host', () => {
     expect(link.calls.filter(c => c.method === 'POST')).toHaveLength(2)
   })
 
-  it('sends the person’s own files as the phone does', async () => {
+  it('sends the person’s own files as the phone does, and names what landed by the shelf’s own ids', async () => {
     const { films, link } = hostFilms()
     await films.refresh()
+    await films.view(FILM, 'http://127.0.0.1:9/h/x/file?k=k')
     const dir = mkdtempSync(join(tmpdir(), 'own-'))
     writeFileSync(join(dir, 'sky.png'), 'png!')
     const r = (await films.act(FILM, { op: 'add-own', paths: [join(dir, 'sky.png')], need: 'n1' })) as { added: string[] }
-    expect(r.added).toHaveLength(1)
     const up = link.calls.find(c => c.method === 'UPLOAD')!
+    expect(r.added).toEqual([`own-u${link.calls.indexOf(up) + 1}`])
     expect(up.path).toBe(`${BASE}/studio/films/${FILM}/upload?name=sky.png&need=n1`)
     expect(STUDIO_HOST_UPLOAD_PATH.test(up.path)).toBe(true)
+    // a pasted picture too; one the engine hasn't taken yet says it's on its way, never "added 0"
+    const pasted = (await films.act(FILM, { op: 'add-own-bytes', name: 'shot.png', bytes: new Uint8Array([1, 2, 3]) })) as { added: string[]; waiting?: boolean }
+    expect(pasted.added).toHaveLength(1)
+    expect(pasted.added[0]).toMatch(/^own-u\d+$/)
+    expect(pasted.waiting).toBeUndefined()
+  })
+
+  it('leaves out a film whose id could name a folder outside its cache', async () => {
+    const link = new FakeHost()
+    link.films.push({ id: '../../evil-film', title: 'Out', computer: HOST_COMPUTER, updated: 1, waiting: 0 }, { id: 'a/b/c/d/e/f', title: 'Deep', computer: HOST_COMPUTER, updated: 1, waiting: 0 })
+    const { films } = hostFilms(link)
+    await films.refresh()
+    expect(films.list().map(f => f.id)).toEqual([FILM])
   })
 
   it('fetches a file once, keeps it, and has none the host lacks', async () => {

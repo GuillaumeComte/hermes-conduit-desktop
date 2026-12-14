@@ -338,13 +338,16 @@ export function Cut({
               ))}
           </select>
         </label>
-        <button
-          title={t('Keep the Working Cut exactly as it is now')}
-          disabled={!v.cuts.working?.items.length}
-          onClick={() => void host().act(v.id, { op: 'save-pass', name: t('Pass {n}', { n: v.passes.length + 1 }) })}
-        >
-          {t('Save pass')}
-        </button>
+        {/* a film on the Hermes host takes what the phone does; passes are kept where the film is */}
+        {v.home ? null : (
+          <button
+            title={t('Keep the Working Cut exactly as it is now')}
+            disabled={!v.cuts.working?.items.length}
+            onClick={() => void host().act(v.id, { op: 'save-pass', name: t('Pass {n}', { n: v.passes.length + 1 }) })}
+          >
+            {t('Save pass')}
+          </button>
+        )}
         {/* one button for both ways out, so the bar still fits a narrow window with the side panel open */}
         <div className="menu-anchor">
           <button
@@ -501,9 +504,11 @@ export function Cut({
         <button disabled={!item} onClick={() => item && here && onStage(item.id, (item.in + here.offset) / fps)}>
           {t('Open on Stage')}
         </button>
-        <button disabled={!item || sc?.approved === item.hash} onClick={() => item && void host().act(v.id, { op: 'approve-scene', id: item.id, hash: item.hash })}>
-          {item && sc?.approved === item.hash ? t('v{v} approved', { v: item.version }) : t('Approve this version')}
-        </button>
+        {v.home ? null : (
+          <button disabled={!item || sc?.approved === item.hash} onClick={() => item && void host().act(v.id, { op: 'approve-scene', id: item.id, hash: item.hash })}>
+            {item && sc?.approved === item.hash ? t('v{v} approved', { v: item.version }) : t('Approve this version')}
+          </button>
+        )}
         <button title="n" disabled={!c?.file} onClick={() => (setRng(null), setSrcPick(null), compose('change'))}>
           {t('Note this frame')}
         </button>

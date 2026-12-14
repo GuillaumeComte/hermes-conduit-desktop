@@ -62,8 +62,9 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
   }, [load])
   const open = (id: string) => void host().open(id).then(got => got && onOpen(got))
   const openFolder = () => void host().openFolder().then(id => id && onOpen(id))
-  // the production last opened that has a film leads; one with nothing cut yet only when none has
-  const hero = list?.find(p => !p.missing && p.glance?.shots) ?? list?.find(p => !p.missing && p.glance)
+  // the production last opened that has a film leads; one with nothing cut yet only when none has. A film on the
+  // Hermes host stays in its own section, where it says so
+  const hero = list?.find(p => !p.missing && !p.home && p.glance?.shots) ?? list?.find(p => !p.missing && !p.home && p.glance)
   const rest = (list ?? []).filter(p => p !== hero && !p.home)
   // the films whose home is the Hermes host, where a bot made them: opened the same way, never forgotten from here
   const hosted = (list ?? []).filter(p => p !== hero && !!p.home)

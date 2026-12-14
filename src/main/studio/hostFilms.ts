@@ -28,6 +28,8 @@ export const HOST_CAPABILITY = 'studio-host'
 export const HOST_COMPUTER = 'hermes-host'
 /** The folders of a film's `.conduit-studio` its record names files in, and the plugin serves. */
 const FILE_REL = /^(?:cuts|renders|shelf|frames|beats)\/[^\0]+$/
+/** A film id as the plugin keeps them (studio_store.py's ID_RE); it names this computer's cache folder, so nothing else passes. */
+const FILM_ID = /^[A-Za-z0-9_-]{8,64}$/
 /** Fields of the record that name one of the film's files. */
 const FILE_KEYS = new Set(['file', 'frame', 'music'])
 /** Home's list is asked again this often, and the film the window shows this often (its record only when it changed). */
@@ -94,7 +96,6 @@ export function hostView(film: HostFilm, record: Record_, files: string, hostNam
     changes: [],
     shelf: [],
     needs: [],
-    sources: [],
     board: [],
     idea: '',
     pages: [],
@@ -108,7 +109,9 @@ export function hostView(film: HostFilm, record: Record_, files: string, hostNam
     id: film.id,
     title: record.title || v.title || film.title || 'Film',
     folder,
-    // the host has no scene page, log, render commands or server of the window's own
+    // the host has no scene page, log, render commands or server of the window's own, and its sources are files the
+    // engine keeps beside the film, never sent here
+    sources: [],
     sceneUrl: '',
     page: '',
     log: [],
@@ -215,7 +218,7 @@ export class HostFilms {
           const r = await link.http<{ films?: { id: string; title?: string; computer?: string; updated?: number; waiting?: number }[] }>('GET', `${BASE}/studio/films`, undefined, 20_000)
           heard.add(host)
           for (const f of r.films ?? []) {
-            if (f.computer !== HOST_COMPUTER || typeof f.id !== 'string' || found.has(f.id)) continue
+            if (f.computer !== HOST_COMPUTER || typeof f.id !== 'string' || !FILM_ID.test(f.id) || found.has(f.id)) continue
             found.set(f.id, { id: f.id, title: f.title || 'Film', host, updated: Number(f.updated) || 0, waiting: Number(f.waiting) || 0 })
           }
         } catch (e) {
@@ -305,8 +308,10 @@ export class HostFilms {
     if (!link?.isOpen()) throw new Error(t('Your Hermes host isn’t connected in Conduit right now.'))
     if (a.op === 'add-own' && Array.isArray(a.paths)) return this.addOwn(f, link, a.paths.filter((x): x is string => typeof x === 'string'), a.need)
     if (a.op === 'add-own-bytes' && a.bytes instanceof Uint8Array) {
+      const before = this.shelfIds(f.id)
       const entry = await this.upload(f, link, String(a.name || 'pasted.png'), new Uint8Array(a.bytes), a.need)
-      return this.settled(f, link, entry)
+      const r = await this.settled(f, link, entry)
+      return { added: this.addedSince(f.id, before), ...(r ? { waiting: true } : {}) }
     }
     if (!PHONE_OPS.has(a.op) || a.op === 'add-own') throw new Error(t('This film lives on your Hermes host, where Studio does what your phone does. The rest works on films on this computer.'))
     const seen = this.records.get(id)?.updated
@@ -315,26 +320,43 @@ export class HostFilms {
   }
 
   private async addOwn(f: HostFilm, link: HermesLink, paths: string[], need: unknown): Promise<unknown> {
-    const added: string[] = []
+    const before = this.shelfIds(f.id)
+    let sent = 0
+    let waiting = false
     const failed: string[] = []
     for (const file of paths.slice(0, need ? 1 : OWN_AT_ONCE)) {
       try {
         if (statSync(file).size > MAX_OWN_BYTES) throw new Error(t('That file is too large for the shelf.'))
         const entry = await this.upload(f, link, basename(file), new Uint8Array(await readFile(file)), need)
-        await this.settled(f, link, entry)
-        if (entry) added.push(entry)
+        if (await this.settled(f, link, entry)) waiting = true
+        if (entry) sent++
       } catch (e) {
         failed.push(`${basename(file)}: ${(e as Error).message}`)
       }
     }
-    if (!added.length && failed.length) throw new Error(failed.join('\n'))
-    return { added, ...(failed.length ? { failed } : {}) }
+    if (!sent && failed.length) throw new Error(failed.join('\n'))
+    // the shelf's own ids, as the window opens them; a file the engine hasn't taken yet shows once it has
+    return { added: this.addedSince(f.id, before), ...(waiting ? { waiting: true } : {}), ...(failed.length ? { failed } : {}) }
   }
 
   private async upload(f: HostFilm, link: HermesLink, name: string, bytes: Uint8Array<ArrayBuffer>, need: unknown): Promise<string | undefined> {
     const q = new URLSearchParams({ name, ...(typeof need === 'string' && need ? { need } : {}) })
     const r = (await link.upload(`${BASE}/studio/films/${encodeURIComponent(f.id)}/upload?${q}`, bytes)) as { entry?: { id?: string } } | null
     return r?.entry?.id
+  }
+
+  /** The shelf's ids in a host film's record as last read. */
+  private shelfIds(id: string): Set<string> | null {
+    const kept = this.records.get(id)
+    if (!kept) return null
+    const shelf = kept.record.view?.shelf
+    return new Set(Array.isArray(shelf) ? shelf.map(x => (x as { id?: unknown })?.id).filter((x): x is string => typeof x === 'string') : [])
+  }
+
+  /** The shelf entries the record gained since `before`: what an add put there. */
+  private addedSince(id: string, before: Set<string> | null): string[] {
+    // with no record read before, nothing tells the new from the old
+    return before ? [...(this.shelfIds(id) ?? [])].filter(x => !before.has(x)) : []
   }
 
   /** Waits for the engine to apply an inbox entry: a refusal throws its words; still waiting after a while goes on. */

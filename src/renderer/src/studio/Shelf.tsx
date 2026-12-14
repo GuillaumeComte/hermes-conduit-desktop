@@ -111,7 +111,7 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
 
   return (
     <section className="studio-view shelf-view">
-      {said.length ? (
+      {said.length && !v.home ? (
         <div className="said-banner" role="status">
           <span className="grow">{t('{who} says you approved {n} of these in chat.', { who: saidBy.join(', '), n: saidSlots })}</span>
           <button className="on" onClick={() => void host().act(v.id, { op: 'confirm-said' })}>

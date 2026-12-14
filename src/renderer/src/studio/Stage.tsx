@@ -40,7 +40,8 @@ const VIEW = 'conduit.studio.stageView'
 export function Stage({ v, to, focus, onHere, onShown }: { v: StudioView; to: string | undefined; focus: StageFocus | null; onHere: (h: Here | null) => void; onShown?: (c: CutState | undefined) => void }) {
   const film = !!v.cuts.working?.file
   // a scene written in code has a live page worth watching; a production of clips only has the film
-  const hasLive = !!v.stageScene && (!v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render))
+  // (a film on the Hermes host plays only from its cuts: its scene pages stay there)
+  const hasLive = !v.home && !!v.stageScene && (!v.plan.scenes.length || v.plan.scenes.some(s => !s.file && !s.render))
   const [view, setView] = useState<'film' | 'live'>(() => (localStorage.getItem(VIEW) === 'live' ? 'live' : 'film'))
   const choose = (k: 'film' | 'live') => {
     localStorage.setItem(VIEW, k)
@@ -61,6 +62,12 @@ export function Stage({ v, to, focus, onHere, onShown }: { v: StudioView; to: st
         </button>
       </div>
     ) : null
+  if (!film && v.home)
+    return (
+      <section className="studio-view">
+        <div className="dim empty">{t('This film plays here from its Working Cut, once Studio on your Hermes host has made one.')}</div>
+      </section>
+    )
   return showFilm ? <Film v={v} to={to} focus={focus} onHere={onHere} onShown={onShown} toggle={toggle} /> : <LivePage v={v} to={to} focus={focus?.live || !film ? focus : null} toggle={toggle} />
 }
 
