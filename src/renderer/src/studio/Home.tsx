@@ -64,7 +64,9 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
   const openFolder = () => void host().openFolder().then(id => id && onOpen(id))
   // the production last opened that has a film leads; one with nothing cut yet only when none has
   const hero = list?.find(p => !p.missing && p.glance?.shots) ?? list?.find(p => !p.missing && p.glance)
-  const rest = (list ?? []).filter(p => p !== hero)
+  const rest = (list ?? []).filter(p => p !== hero && !p.home)
+  // the films whose home is the Hermes host, where a bot made them: opened the same way, never forgotten from here
+  const hosted = (list ?? []).filter(p => p !== hero && !!p.home)
 
   return (
     <div className="home">
@@ -148,6 +150,33 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
                   >
                     <Ic n="x" s={14} />
                   </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {hosted.length ? (
+          <section className="h-list">
+            <div className="h-head">
+              <span>{t('Your productions')}</span>
+              <span className="dim">{t('On your Hermes host')}</span>
+            </div>
+            <div className="h-grid">
+              {hosted.map(p => (
+                <div
+                  key={p.id}
+                  className="h-card"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => open(p.id)}
+                  onKeyDown={e => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open(p.id))}
+                >
+                  <Poster p={p} className="h-pic" />
+                  <div className="h-words">
+                    <b>{p.glance?.title ?? p.title}</b>
+                    <Tag p={p} />
+                  </div>
+                  <div className="dim h-meta">{[sizeOf(p), p.glance ? ago(p.glance.edited) : ''].filter(Boolean).join(' · ')}</div>
                 </div>
               ))}
             </div>

@@ -44,8 +44,9 @@ async function main(): Promise<void> {
   const link = new StdioLink({ input: process.stdin, output: process.stdout, exchange, authority: process.env.STUDIO_AUTHORITY === '1', onStop: end, onClose: end })
   const tools = await toolsFrom(process.env)
   engine = new HostEngine({ root, link, tools })
-  engine.start()
+  // hello is the wire's first line: the engine's first asks (the relay's poll) come after it
   link.hello({ computer: HOST_COMPUTER.id, version: typeof __ENGINE_VERSION__ === 'string' ? __ENGINE_VERSION__ : 'dev', ffmpeg: !!tools })
+  engine.start()
   process.on('SIGTERM', end)
   process.on('SIGINT', end)
 }

@@ -600,6 +600,8 @@ export class Production extends EventEmitter {
     // an input that isn't there stops the scene rendering at all: saying so is more use than an approval it would not
     // spare, than the last run's failure, or than a last render that would read as the current one
     if (missing) return `waiting for ${missing}, which isn't there`
+    // on the Hermes host nobody can allow a command: the scene waits for a computer, not for an answer
+    if (this.deps.onHost) return `waiting: its command ${ON_A_COMPUTER}`
     if (!said) return `waiting for ${this.person} to allow the command`
     if (!said.allowed) return `${this.person} didn't allow the command`
     if (sc?.error) return `failed: ${sc.error}`

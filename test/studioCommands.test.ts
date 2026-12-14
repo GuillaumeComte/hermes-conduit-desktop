@@ -267,6 +267,8 @@ describe('a film on a Hermes host', () => {
     p.setPlanFrom({ scenes: [{ id: 'r', render: { cmd: 'sh', args: ['-c', 'touch ran', '{out}'] } }] }, { files: true, by: 'Claude' })
     expect(await until(() => !!p.view('', null).scenes.r?.error)).toBe(true)
     expect(p.view('', null).scenes.r.error).toBe('its command renders only on a computer with Conduit Studio open')
+    // a bot reads that it waits for a computer, never for an answer nobody on the host can give
+    expect((p.planView().scenes[0] as { render_state: string }).render_state).toBe('waiting: its command renders only on a computer with Conduit Studio open')
     p.answerCommand(commandKey({ cmd: 'sh', args: ['-c', 'touch ran', '{out}'] }), true)
     await new Promise(r => setTimeout(r, 300))
     expect(existsSync(join(folder, 'ran'))).toBe(false)
