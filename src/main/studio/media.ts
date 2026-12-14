@@ -495,3 +495,27 @@ export async function peaks(tools: Tools, file: string, frames: number, fps = 30
   }
   return out.map(v => Math.round(v * 100) / 100)
 }
+
+/** What a small copy for the phone is made as: a clip, a still or a sound. */
+export type ProxyKind = 'video' | 'image' | 'audio'
+export const PROXY_EXT: Record<ProxyKind, string> = { video: '.mp4', image: '.jpg', audio: '.m4a' }
+export const PROXY_MIME: Record<ProxyKind, string> = { video: 'video/mp4', image: 'image/jpeg', audio: 'audio/mp4' }
+
+/** The FFmpeg arguments for a small copy: clips 960 wide (CRF 28, AAC 96k, playable while it loads), stills a 1600-wide JPEG, sounds AAC 96k. */
+export function proxyArgs(kind: ProxyKind, src: string, out: string): string[] {
+  if (kind === 'image') return ['-i', src, '-vf', "scale='min(1600,iw)':-2", '-frames:v', '1', '-q:v', '3', out]
+  if (kind === 'audio') return ['-i', src, '-vn', '-c:a', 'aac', '-b:a', '96k', out]
+  return ['-i', src, '-map', '0:v:0', '-map', '0:a:0?', '-vf', "scale='min(960,iw)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', out]
+}
+
+/** A small copy of a file for the phone (never the master), written beside and then moved in so a reader never sees half of it. */
+export async function proxyOf(tools: Tools, src: string, out: string, kind: ProxyKind): Promise<string> {
+  const tmp = `${out}.${process.pid}.${Date.now()}${PROXY_EXT[kind]}`
+  try {
+    await ff(tools, proxyArgs(kind, src, tmp))
+    renameSync(tmp, out)
+  } finally {
+    rmSync(tmp, { force: true })
+  }
+  return out
+}

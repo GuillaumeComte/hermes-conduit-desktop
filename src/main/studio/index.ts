@@ -18,6 +18,7 @@ import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { ChatTurns, HermesRelay, reachWith, type HermesLink } from './hermes'
+import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from './mirror'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
@@ -126,6 +127,8 @@ let studioWindow: BrowserWindow | null = null
 let codex: CodexHost | null = null
 let claude: ClaudeHost | null = null
 let filmChats: FilmChats | null = null
+/** Each open film's copy on the person's Hermes host, for the phone (mirror.ts). */
+let mirror: FilmMirror | null = null
 /** The open production an agent object belongs to (a production pokes its own agents). */
 const holderOf = (a: { id: string }) => [...productions.values()].find(p => p.agentById(a.id) === a)
 const reach = reachWith(
@@ -200,11 +203,31 @@ function openProduction(folder: string): Production {
   p.on('change', () => {
     studioWindow?.webContents.send(STUDIO_IPC.changed, p.id)
     besideChanged(p.id)
+    mirror?.changed(p.id)
   })
   productions.set(p.id, p)
   remember(p)
   if (tools) p.start()
+  mirror?.changed(p.id)
   return p
+}
+
+/** A film as its copy on Hermes needs it: its view, its bots' hosts and the person's acts. */
+function mirrorFilm(p: Production): MirrorFilm {
+  return {
+    id: p.id,
+    title: p.title,
+    folder: p.folder,
+    data: p.data,
+    view: () => (server ? p.view(server.filesBase(p.id), toolsProblem) : null),
+    botHosts: () =>
+      p
+        .agentList()
+        .filter(a => a.kind === 'hermes' && !!a.host)
+        .sort((x, y) => (y.lastCall || 0) - (x.lastCall || 0))
+        .map(a => a.host!),
+    act: a => act(p.id, a as Act)
+  }
 }
 
 /** The Hermes chats with a turn running, from main's gateway events (studioGatewayEvent). */
@@ -738,7 +761,21 @@ export function startStudio(): Promise<void> {
         return s.callFor(name, args, info)
       },
       incoming: () => join(dataDir(), 'incoming'),
-      running: (host, id) => chatTurns.has(host, id)
+      running: (host, id) => chatTurns.has(host, id),
+      films: (host, ids) => void mirror?.inbox(host, ids)
+    })
+    const filmsRelay = relay
+    mirror = new FilmMirror({
+      hosts: () => hermesHosts.hosts(),
+      link: host => hermesHosts.link(host),
+      computer: () => ({ id: pcControlState().id }),
+      serves: host => filmsRelay.has(host, FILMS_CAPABILITY),
+      film: id => {
+        const p = byId(id)
+        return p && mirrorFilm(p)
+      },
+      tools: () => tools,
+      incoming: () => join(dataDir(), 'incoming')
     })
     relay.start()
     filmChats = new FilmChats({ link: host => hermesHosts.link(host) })
@@ -780,6 +817,8 @@ export async function stopStudio(): Promise<void> {
   if (repokeTimer) clearInterval(repokeTimer)
   repokeTimer = null
   probeNode(false)
+  mirror?.stop()
+  mirror = null
   relay?.stop()
   relay = null
   filmChats = null

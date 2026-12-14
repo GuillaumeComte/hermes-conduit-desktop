@@ -1,0 +1,371 @@
+/**
+ * A film's copy on the person's Hermes host, so Conduit on the phone can follow it while this computer is off (Conduit
+ * Studio on iPhone, stage 1). A film lives where its footage is made, on the person's computer or their own Hermes
+ * host, never on a service outside their machines (Eric, 2026-12-14); a film whose home is this computer keeps a copy
+ * on the host of its bot, else the first connected Hermes whose plugin keeps films (hermes-conduit-notifier's
+ * /studio/films routes):
+ *
+ * - its record as Studio shows it, without this computer's paths, logs or commands, a couple of seconds after a change;
+ * - small copies the phone plays: the Working and Approved Cuts, a poster per shot and a small copy of each Shelf
+ *   file, never the masters (made once and kept in the film's `.conduit-studio/proxies/`);
+ * - what the person did on the phone comes back as the film's inbox: each entry is done here as Studio's own window
+ *   does it, once (`.conduit-studio/mirror.json` keeps the ids done), and the host hears how it went.
+ */
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { basename, join } from 'node:path'
+import { fpsOf, type StudioView } from '../../shared/studio'
+import { streamToFile } from '../hostFiles'
+import { capped, forRemote, remoteMessage, type HermesLink } from './hermes'
+import { PROXY_EXT, PROXY_MIME, poster, proxyOf, type ProxyKind, type Tools } from './media'
+
+const BASE = '/api/plugins/conduit_push'
+export const FILMS_CAPABILITY = 'studio-films'
+/** A film's record goes up at most this often while it keeps changing (a render's progress). */
+export const PUSH_EVERY_MS = 2_000
+/** A host that refused films (a hosted Hermes) is asked again after this. */
+const REFUSED_MS = 10 * 60_000
+const MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
+/** The plugin's caps (studio_store.py): a preview larger than this is never sent. */
+const MAX_PREVIEW_BYTES = 256 * 1024 * 1024
+/** The inbox ids kept as done, newest last. */
+const KEEP_DONE = 1000
+/** What the phone may ask (the plugin refuses the rest too): what a person does in Watch, Your changes, Shelf, Plan, For you and Room. */
+export const PHONE_OPS = new Set(['change', 'change-edit', 'change-remove', 'submit', 'approve-cut', 'approve-asset', 'decline-asset', 'answer', 'keep-suggestion', 'dismiss-suggestion', 'page-save', 'chat-say', 'add-own'])
+/** Parts of the view only this computer's window uses: its log, the render commands it asks about, its server's addresses and its folder. */
+const LOCAL_ONLY = ['log', 'commands', 'files', 'folder', 'page', 'sceneUrl'] as const
+
+const norm = (p: string) => p.replace(/\\/g, '/')
+
+/** A file in the film's Studio folder by its path there ('cuts/working-3f.mp4'), else null. */
+export function relOf(dataDir: string, file: string | null | undefined): string | null {
+  if (!file) return null
+  const root = norm(dataDir).replace(/\/$/, '') + '/'
+  const f = norm(file)
+  const same = process.platform === 'win32' ? f.toLowerCase().startsWith(root.toLowerCase()) : f.startsWith(root)
+  if (!same) return null
+  const rel = f.slice(root.length)
+  return rel && !rel.split('/').some(x => x === '' || x === '.' || x === '..') ? rel : null
+}
+
+/** The record the host keeps: Studio's view with this computer's own parts left out, its files named by their path in the film's Studio folder, and no other path or loopback address of this computer. */
+export function mirrorView(v: StudioView, dataDir: string, roots: string[] = [homedir()]): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...v }
+  for (const k of LOCAL_ONLY) delete out[k]
+  const named = (value: unknown): unknown => {
+    if (typeof value === 'string') return relOf(dataDir, value) ?? value
+    if (Array.isArray(value)) return value.map(named)
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, x]) => [k, named(x)]))
+    return value
+  }
+  return forRemote(named(out), [v.folder, ...roots]) as Record<string, unknown>
+}
+
+/** A small copy the phone wants: `key` is what the host keeps it under (the file's path in the film, or `posters/<path>.jpg` for a shot's poster). */
+export interface Want {
+  key: string
+  src: string
+  kind: ProxyKind | 'poster'
+  /** For a poster: the frame and the rate. */
+  frame?: number
+  fps?: number
+}
+
+const SHELF_KIND = (kind: string, file: string): ProxyKind | null => {
+  if (kind === 'video' || kind === 'image' || kind === 'audio') return kind
+  const ext = file.split('.').pop()?.toLowerCase() ?? ''
+  if (['mp4', 'mov', 'webm', 'm4v', 'mkv'].includes(ext)) return 'video'
+  if (['png', 'jpg', 'jpeg', 'webp', 'gif', 'heic', 'avif'].includes(ext)) return 'image'
+  if (['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'].includes(ext)) return 'audio'
+  return null
+}
+
+/** The small copies a film's phone view plays: both Cuts, a poster of each shot's shown render, and every Shelf file not turned down. */
+export function previewWants(v: StudioView, dataDir: string): Want[] {
+  const wants = new Map<string, Want>()
+  const add = (w: Want) => wants.set(w.key, w)
+  for (const cut of [v.cuts.working, v.cuts.approved]) {
+    const rel = relOf(dataDir, cut?.file)
+    if (rel && cut?.file) add({ key: rel, src: cut.file, kind: 'video' })
+  }
+  for (const sc of Object.values(v.scenes ?? {})) {
+    const r = sc.renders.find(x => x.hash === sc.approved) ?? sc.renders.at(-1)
+    const rel = relOf(dataDir, r?.file)
+    if (r && rel) add({ key: `posters/${rel}.jpg`, src: r.file, kind: 'poster', frame: Math.floor((r.frames || 0) / 2), fps: r.fps || fpsOf(v.plan) })
+  }
+  for (const item of v.shelf ?? []) {
+    if (item.declined) continue
+    const rel = relOf(dataDir, item.file)
+    const kind = SHELF_KIND(item.kind, item.file)
+    if (rel && kind) add({ key: rel, src: item.file, kind })
+  }
+  return [...wants.values()]
+}
+
+/** What this computer keeps about a film's copy, in its `.conduit-studio/mirror.json`. */
+export interface MirrorState {
+  /** The host the copy is on: it stays there. */
+  host?: string
+  /** Inbox entries done here, with how each went, newest last. */
+  done: { id: string; ok: boolean; why?: string }[]
+  /** Each preview on the host and the file it was made from (its size and time), so a changed file is sent again. */
+  previews: Record<string, string>
+}
+
+export function readMirror(dataDir: string): MirrorState {
+  try {
+    const s = JSON.parse(readFileSync(join(dataDir, 'mirror.json'), 'utf8')) as Partial<MirrorState>
+    return { ...(typeof s.host === 'string' ? { host: s.host } : {}), done: Array.isArray(s.done) ? s.done.filter(d => d && typeof d.id === 'string') : [], previews: s.previews && typeof s.previews === 'object' ? s.previews : {} }
+  } catch {
+    return { done: [], previews: {} }
+  }
+}
+
+export function writeMirror(dataDir: string, s: MirrorState): void {
+  mkdirSync(dataDir, { recursive: true })
+  const tmp = join(dataDir, `.mirror.${process.pid}.json`)
+  writeFileSync(tmp, JSON.stringify({ ...s, done: s.done.slice(-KEEP_DONE) }))
+  renameSync(tmp, join(dataDir, 'mirror.json'))
+}
+
+/** An entry of a film's inbox, as the plugin lists it. */
+export interface InboxEntry {
+  id: string
+  at: number
+  by?: string
+  act: Record<string, unknown> & { op: string }
+  state: string
+  seen?: number
+  upload?: string
+}
+
+/** A film this computer keeps, as the mirror needs it (index.ts makes one from a Production). */
+export interface MirrorFilm {
+  id: string
+  title: string
+  folder: string
+  /** Its `.conduit-studio` folder. */
+  data: string
+  view(): StudioView | null
+  /** The hosts of its Hermes bots, the one that called last first. */
+  botHosts(): string[]
+  /** Does what the person did, as Studio's window does it. */
+  act(a: Record<string, unknown> & { op: string }): Promise<unknown>
+}
+
+export interface MirrorDeps {
+  hosts(): string[]
+  link(host: string): HermesLink | null
+  computer(): { id: string }
+  /** Whether a host's plugin keeps films (its capabilities, as the relay read them). */
+  serves(host: string): boolean
+  /** A film by id, opened when it isn't (an inbox entry for a film not open now). */
+  film(id: string): MirrorFilm | undefined
+  tools(): Tools | null
+  /** A folder for files on their way in. */
+  incoming(): string
+  now?(): number
+}
+
+interface FilmTimer {
+  timer: ReturnType<typeof setTimeout> | null
+  running: boolean
+  dirty: boolean
+  last: number
+}
+
+export class FilmMirror {
+  private timers = new Map<string, FilmTimer>()
+  private refused = new Map<string, number>()
+  /** One small copy at a time, so FFmpeg never takes the computer from the person. */
+  private previewQueue: Promise<void> = Promise.resolve()
+  /** Films whose inbox is being done now. */
+  private applying = new Set<string>()
+  private stopped = false
+
+  constructor(private deps: MirrorDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  stop(): void {
+    this.stopped = true
+    for (const t of this.timers.values()) if (t.timer) clearTimeout(t.timer)
+    this.timers.clear()
+  }
+
+  /** The film changed here: its record goes up within PUSH_EVERY_MS, and at most that often while it keeps changing. */
+  changed(id: string): void {
+    if (this.stopped) return
+    const t = this.timers.get(id) ?? { timer: null, running: false, dirty: false, last: 0 }
+    this.timers.set(id, t)
+    t.dirty = true
+    if (t.timer || t.running) return
+    const wait = Math.max(0, t.last + PUSH_EVERY_MS - this.now())
+    t.timer = setTimeout(() => void this.flush(id), wait)
+    t.timer.unref?.()
+  }
+
+  private async flush(id: string): Promise<void> {
+    const t = this.timers.get(id)
+    if (!t || this.stopped) return
+    t.timer = null
+    t.running = true
+    t.dirty = false
+    t.last = this.now()
+    try {
+      await this.push(id)
+    } catch (e) {
+      console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
+    } finally {
+      t.running = false
+      if (t.dirty) this.changed(id)
+    }
+  }
+
+  /** The host a film's copy goes to: where it already is, else its bot's host, else the first that keeps films. */
+  hostFor(film: MirrorFilm, state: MirrorState): string | null {
+    const ok = (h: string) => this.deps.serves(h) && (this.refused.get(h) ?? 0) <= this.now() && !!this.deps.link(h)?.isOpen()
+    if (state.host) return ok(state.host) ? state.host : null
+    const connected = this.deps.hosts()
+    return [...film.botHosts().filter(h => connected.includes(h)), ...connected].find(ok) ?? null
+  }
+
+  /** Sends the film's record, then brings its previews on the host in line. */
+  async push(id: string): Promise<void> {
+    const film = this.deps.film(id)
+    const v = film?.view()
+    if (!film || !v) return
+    const state = readMirror(film.data)
+    const host = this.hostFor(film, state)
+    const link = host ? this.deps.link(host) : null
+    if (!host || !link) return
+    const computer = encodeURIComponent(this.deps.computer().id)
+    try {
+      await link.http('PUT', `${BASE}/studio/films/${encodeURIComponent(film.id)}?computer=${computer}`, { title: film.title, view: mirrorView(v, film.data, [homedir()]) }, 60_000)
+    } catch (e) {
+      const code = (e as { code?: number }).code
+      // a hosted Hermes keeps no film; another computer keeps this one there
+      if (code === 403 || code === 404) this.refused.set(host, this.now() + REFUSED_MS)
+      throw e
+    }
+    if (state.host !== host) writeMirror(film.data, { ...state, host })
+    const tools = this.deps.tools()
+    if (tools) this.previewQueue = this.previewQueue.then(() => this.previews(film, v, link, tools)).catch(e => console.warn('Conduit Studio: a preview for the phone did not go up:', (e as Error).message))
+  }
+
+  private async previews(film: MirrorFilm, v: StudioView, link: HermesLink, tools: Tools): Promise<void> {
+    if (this.stopped) return
+    const computer = encodeURIComponent(this.deps.computer().id)
+    const at = `${BASE}/studio/films/${encodeURIComponent(film.id)}`
+    const there = (await link.http<{ previews?: Record<string, unknown> }>('GET', `${at}/previews?computer=${computer}`, undefined, 30_000))?.previews ?? {}
+    const wants = previewWants(v, film.data)
+    const want = new Set(wants.map(w => w.key))
+    let state = readMirror(film.data)
+    for (const key of Object.keys(there))
+      if (!want.has(key)) {
+        await link.http('DELETE', `${at}/preview?computer=${computer}&f=${encodeURIComponent(key)}`, undefined, 30_000).catch(() => {})
+        delete state.previews[key]
+      }
+    for (const w of wants) {
+      if (this.stopped) return
+      let stamp: string
+      try {
+        const st = statSync(w.src)
+        stamp = `${st.size}:${Math.floor(st.mtimeMs)}`
+      } catch {
+        continue
+      }
+      if (there[w.key] && state.previews[w.key] === stamp) continue
+      const kind: ProxyKind = w.kind === 'poster' ? 'image' : w.kind
+      const dir = join(film.data, 'proxies')
+      mkdirSync(dir, { recursive: true })
+      const out = join(dir, createHash('sha1').update(`${w.key}\n${stamp}`).digest('hex').slice(0, 20) + PROXY_EXT[kind])
+      try {
+        if (!existsSync(out)) {
+          if (w.kind === 'poster') await poster(tools, w.src, w.frame ?? 0, out, w.fps ?? 30)
+          else await proxyOf(tools, w.src, out, w.kind)
+        }
+        if (statSync(out).size > MAX_PREVIEW_BYTES) continue
+        const bytes = await readFile(out)
+        await link.upload(`${at}/preview?computer=${computer}&f=${encodeURIComponent(w.key)}&mime=${encodeURIComponent(PROXY_MIME[kind])}`, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) as Uint8Array<ArrayBuffer>)
+      } catch (e) {
+        console.warn(`Conduit Studio: no phone copy of ${basename(w.src)}:`, (e as Error).message)
+        continue
+      }
+      state = readMirror(film.data)
+      state.previews[w.key] = stamp
+      writeMirror(film.data, state)
+    }
+    state = readMirror(film.data)
+    writeMirror(film.data, { ...state, previews: Object.fromEntries(Object.entries(state.previews).filter(([k]) => want.has(k))) })
+  }
+
+  /** The host says these films have something from the phone waiting (its /studio/next answer). */
+  async inbox(host: string, films: string[]): Promise<void> {
+    for (const id of films) {
+      if (this.stopped || this.applying.has(id)) continue
+      this.applying.add(id)
+      try {
+        await this.apply(host, id)
+      } catch (e) {
+        console.warn('Conduit Studio: what the phone sent did not arrive:', (e as Error).message)
+      } finally {
+        this.applying.delete(id)
+      }
+    }
+  }
+
+  private async apply(host: string, id: string): Promise<void> {
+    const link = this.deps.link(host)
+    if (!link?.isOpen()) return
+    const computer = encodeURIComponent(this.deps.computer().id)
+    const at = `${BASE}/studio/films/${encodeURIComponent(id)}`
+    const entries = (await link.http<{ entries?: InboxEntry[] }>('GET', `${at}/inbox?computer=${computer}`, undefined, 30_000))?.entries ?? []
+    const film = this.deps.film(id)
+    for (const entry of entries) {
+      if (this.stopped) return
+      let result: { id: string; ok: boolean; why?: string } | undefined
+      if (!film) result = { id: entry.id, ok: false, why: 'That film isn’t in Studio on the computer any more.' }
+      else {
+        // done here before and the host didn't hear: it hears the same answer, and nothing is done twice
+        result = readMirror(film.data).done.find(d => d.id === entry.id)
+        if (!result) {
+          result = await this.run(film, link, at, computer, entry)
+          const now = readMirror(film.data)
+          writeMirror(film.data, { ...now, host: now.host ?? host, done: [...now.done, result] })
+        }
+      }
+      await link.http('POST', `${at}/inbox/${encodeURIComponent(entry.id)}?computer=${computer}`, { ok: result.ok, ...(result.why ? { why: result.why } : {}) }, 30_000)
+    }
+    if (film && entries.length) this.changed(film.id)
+  }
+
+  /** One entry, done as Studio's window does it; whatever stops it is what the phone shows. */
+  private async run(film: MirrorFilm, link: HermesLink, at: string, computer: string, entry: InboxEntry): Promise<{ id: string; ok: boolean; why?: string }> {
+    const act = entry.act
+    if (!act || typeof act.op !== 'string' || !PHONE_OPS.has(act.op)) return { id: entry.id, ok: false, why: 'Studio on the computer doesn’t take that from the phone.' }
+    let dir: string | null = null
+    try {
+      if (act.op === 'add-own') {
+        // the person's file from the phone, under its own name, for the Shelf (or the need it fills)
+        dir = join(this.deps.incoming(), `phone-${entry.id.replace(/[^\w-]/g, '')}`)
+        mkdirSync(dir, { recursive: true })
+        const name = basename(String(act.name ?? '')).replace(/[^\w. -]+/g, '-').replace(/^\.+/, '') || 'From the phone'
+        const file = join(dir, name)
+        const response = await link.studioFile(`${at}/upload/${encodeURIComponent(entry.id)}?computer=${computer}`)
+        if (!response.body) throw new Error('The file did not arrive.')
+        await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_UPLOAD_BYTES), file)
+        await film.act({ op: 'add-own', paths: [file], ...(typeof act.need === 'string' && act.need ? { need: act.need } : {}) })
+      } else await film.act(act)
+      return { id: entry.id, ok: true }
+    } catch (e) {
+      return { id: entry.id, ok: false, why: remoteMessage(String((e as Error)?.message ?? e), [film.folder, homedir()]).slice(0, 500) }
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true })
+    }
+  }
+}
