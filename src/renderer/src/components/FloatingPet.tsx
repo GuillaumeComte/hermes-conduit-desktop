@@ -185,8 +185,12 @@ export function useTurnBeat(activity: PetActivity): Pick<PetActivity, 'done' | '
       return
     }
     setBeat(activity.failed ? { failed: true } : { done: true })
+  }, [activity.running, activity.failed])
+  // A beat lasts BEAT_MS from when it's set, whatever else changes meanwhile (another chat shown, failed flipping).
+  useEffect(() => {
+    if (!beat.done && !beat.failed) return
     const timer = setTimeout(() => setBeat({}), BEAT_MS)
     return () => clearTimeout(timer)
-  }, [activity.running, activity.failed])
+  }, [beat])
   return beat
 }
