@@ -70498,5 +70498,20 @@
     "tr": "Hermes ana makinen, Conduit'in okuyamadığı bir film dosyası listesi gönderdi.",
     "zh-Hans": "你的 Hermes 主机发来的影片文件列表，Conduit 无法读取。",
     "zh-Hant": "你的 Hermes 主機傳來的影片檔案列表，Conduit 無法讀取。"
+  },
+  "That file is larger than {size}.": {
+    "de": "Diese Datei ist größer als {size}.",
+    "es": "Ese archivo ocupa más de {size}.",
+    "fr": "Ce fichier dépasse {size}.",
+    "id": "Berkas itu lebih besar dari {size}.",
+    "it": "Quel file supera {size}.",
+    "ja": "そのファイルは {size} を超えています。",
+    "ko": "그 파일은 {size}보다 큽니다.",
+    "pl": "Ten plik jest większy niż {size}.",
+    "pt-BR": "Esse arquivo tem mais de {size}.",
+    "ru": "Этот файл больше {size}.",
+    "tr": "Bu dosya {size} boyutundan büyük.",
+    "zh-Hans": "该文件超过 {size}。",
+    "zh-Hant": "該檔案超過 {size}。"
   }
 }

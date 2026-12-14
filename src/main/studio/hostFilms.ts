@@ -415,7 +415,7 @@ export class HostFilms {
       }
       if (!response.body) return null
       mkdirSync(dir, { recursive: true })
-      await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_FILE_BYTES), target)
+      await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_FILE_BYTES, size => t('That file is larger than {size}.', { size })), target)
       this.prune()
       return target
     })().finally(() => this.fetching.delete(key))

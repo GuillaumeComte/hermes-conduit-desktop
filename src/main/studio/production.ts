@@ -487,12 +487,16 @@ export class Production extends EventEmitter {
     }
   }
 
-  /** cut.json as it is on disk, read again only when its time or size changed (a view reads it several times). */
+  /**
+   * cut.json as it is on disk, read again only when the file changed (a view reads it several times): its time, size,
+   * inode and change time, and always after the watcher saw it written, so a same-size rewrite inside a coarse disk's
+   * time tick is still read.
+   */
   private cutRead: { key: string; text: string; version?: string } | null = null
   private cutText(): string {
     const file = join(this.data, 'cut.json')
     const st = statSync(file)
-    const key = `${st.mtimeMs}:${st.size}`
+    const key = `${st.mtimeMs}:${st.size}:${st.ino}:${st.ctimeMs}`
     if (this.cutRead?.key !== key) this.cutRead = { key, text: readFileSync(file, 'utf8') }
     return this.cutRead.text
   }
@@ -1805,7 +1809,10 @@ export class Production extends EventEmitter {
         const name = String(f ?? '')
         if (name.replace(/\\/g, '/') === `${DATA_DIR}/cut.json`) {
           if (p) clearTimeout(p)
-          p = setTimeout(() => this.planChanged(), 150)
+          p = setTimeout(() => {
+            this.cutRead = null
+            this.planChanged()
+          }, 150)
           return
         }
         // an agent on this computer may write the Board's file itself: the window shows it

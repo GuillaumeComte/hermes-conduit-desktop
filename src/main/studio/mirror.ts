@@ -415,16 +415,19 @@ export class FilmMirror {
     t.dirty = false
     t.last = this.now()
     let placed = false
+    let refusedNow = false
     try {
       placed = await this.push(id)
     } catch (e) {
-      // a refusal that won't change in 30 s is said once, when it's first heard, and again when the reason changes
+      // a refusal that won't change in 30 s is said once while the host keeps giving it, and again when the reason
+      // changes or after a try that ended any other way
       const code = (e as { code?: number }).code ?? 0
-      if (!REFUSES_FILM.has(code) || this.filmRefused.get(id)?.code !== code) console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
-      if (REFUSES_FILM.has(code)) this.filmRefused.set(id, { until: this.now() + REFUSED_MS, code })
+      refusedNow = REFUSES_FILM.has(code)
+      if (!refusedNow || this.filmRefused.get(id)?.code !== code) console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
+      if (refusedNow) this.filmRefused.set(id, { until: this.now() + REFUSED_MS, code })
     } finally {
       t.running = false
-      if (placed) this.filmRefused.delete(id)
+      if (!refusedNow) this.filmRefused.delete(id)
       // a change while the PUT was out goes up a couple of seconds later, unless the host just refused this film
       const refused = this.refusedUntil(id) > this.now()
       if (t.dirty && !refused) this.changed(id)

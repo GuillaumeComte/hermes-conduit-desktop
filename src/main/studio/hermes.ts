@@ -159,14 +159,21 @@ const wait = (ms: number, signal: AbortSignal) =>
 
 export const sizeWords = (bytes: number) => (bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${+(bytes / 1024 ** 2).toFixed(1)} MB` : `${bytes} bytes`)
 
-/** A bounded copy of a download: past `max` bytes the stream fails, so a runaway file can't fill the disk. */
-export function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max: number): import('node:stream/web').ReadableStream<Uint8Array> {
+/**
+ * A bounded copy of a download: past `max` bytes the stream fails, so a runaway file can't fill the disk. `larger`
+ * words that for a person; a bot is told in English.
+ */
+export function capped(
+  body: import('node:stream/web').ReadableStream<Uint8Array>,
+  max: number,
+  larger?: (size: string) => string
+): import('node:stream/web').ReadableStream<Uint8Array> {
   let seen = 0
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, out) {
         seen += chunk.byteLength
-        if (seen > max) out.error(new Error(`that file is larger than ${sizeWords(max)}`))
+        if (seen > max) out.error(new Error(larger ? larger(sizeWords(max)) : `that file is larger than ${sizeWords(max)}`))
         else out.enqueue(chunk)
       }
     }) as unknown as import('node:stream/web').TransformStream<Uint8Array, Uint8Array>
