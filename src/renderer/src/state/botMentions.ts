@@ -7,6 +7,7 @@
  * note's words are the phone's, so a bot reads the same note from either.
  */
 import type { Bot } from './bots'
+import { ownWords } from './quote'
 
 /** At most this many bots in one note. */
 export const MAX_ANNOTATED_BOTS = 16
@@ -63,9 +64,12 @@ const isListener = (bot: Bot, active?: string) => !!active && bot.name.trim().to
 /** Code is content: a tag in a fence or inline code is never a mention. */
 export const proseStrippingCode = (text: string) => text.replace(/```[\s\S]*?```/g, ' ').replace(/`[^`\n]*`/g, ' ')
 
-/** What the sender wrote, without Markdown quote lines: a bot named only in a quote isn't mentioned. */
+/**
+ * What the sender wrote, without Markdown quote lines: a bot named only in a quote isn't mentioned. A Quote envelope's
+ * quotes come out first, so a numbered quote's first line (`1. > …`) counts as a quote too (issue 1672).
+ */
 export const withoutQuotedLines = (text: string) =>
-  text
+  ownWords(text)
     .replace(/\r\n/g, '\n')
     .split('\n')
     .filter(line => !/^[ \t]*>/.test(line))

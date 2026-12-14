@@ -14,6 +14,7 @@ import {
   withoutMentionNote
 } from '../src/renderer/src/state/botMentions'
 import type { Bot } from '../src/renderer/src/state/bots'
+import { quotedMessage } from '../src/renderer/src/state/quote'
 
 const bot = (name: string, title = name): Bot => ({
   name,
@@ -63,6 +64,11 @@ describe('bot mentions', () => {
     expect(withMentionNote('/new @scout', roster)).toBe('/new @scout')
     expect(withMentionNote('> @scout said\n\nthoughts?', roster, 'default')).toBe('> @scout said\n\nthoughts?')
     expect(withMentionNote('@scout look', roster, 'default')).toContain('agent profile "scout"')
+    // A numbered quote's first line is a quote too (issue 1672); a comment is the sender's own.
+    const quoted = quotedMessage([{ author: 'H', text: 'Ask @scout' }, { author: 'H', text: 'two' }], 'thoughts?')
+    expect(withMentionNote(quoted, roster, 'default')).toBe(quoted)
+    const commented = quotedMessage([{ author: 'H', text: 'one', comment: '@scout look' }, { author: 'H', text: 'two' }], '')
+    expect(withMentionNote(commented, roster, 'default')).toContain('agent profile "scout"')
   })
 
   it('tags and the @ list follow the phone', () => {
