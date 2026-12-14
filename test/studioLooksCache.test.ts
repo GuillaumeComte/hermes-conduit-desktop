@@ -70,5 +70,14 @@ describe('Studio bot looks, per dashboard', () => {
     const calls = l.calls.mock.calls.length
     expect(await c.forHost('h', l, false)).toMatchObject({ profiles: roster })
     expect(l.calls.mock.calls.length).toBe(calls)
+    // a replaced read that lands late never puts its older faces back
+    const older = { profiles: [{ name: 'old', has_avatar: false }] }
+    let late: (v: unknown) => void = () => undefined
+    const behind = c.forHost('h', link(() => new Promise(r => (late = r))), true)
+    const newer = { profiles: [{ name: 'new', has_avatar: false }] }
+    expect(await c.forHost('h', link(async () => newer), true)).toMatchObject({ profiles: newer })
+    late(older)
+    await behind
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: newer })
   })
 })

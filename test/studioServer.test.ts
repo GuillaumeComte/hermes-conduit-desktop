@@ -2650,9 +2650,11 @@ describe('Hermes bots through their plugin', () => {
     expect(r.capabilities(a).busy).toBe(true)
     expect(turns.note(HOST, { type: 'message.complete', session_id: a.sessionId! })).toBe(true)
     expect(r.capabilities(a).busy).toBeUndefined()
-    // a turn whose end never came is over after the limit
+    // a turn whose end never came is over after the limit, and the sweep names it so its bot shows idle again
     turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })
     now += TURN_MAX_MS + 1
+    expect(turns.sweep()).toContainEqual({ host: HOST, sessionId: a.sessionId! })
+    expect(turns.sweep()).toEqual([])
     expect(r.capabilities(a).busy).toBeUndefined()
     expect(turns.note(HOST, { type: 'error' })).toBe(false)
   })

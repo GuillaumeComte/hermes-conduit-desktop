@@ -215,9 +215,10 @@ const chatTurns = new ChatTurns()
  * that bot working or not in its productions, and an ended one clears what it last said it was doing.
  */
 export function studioGatewayEvent(host: string, event: { type?: string; session_id?: string }): void {
-  if (!chatTurns.note(host, event) || !event.session_id) return
-  const id = event.session_id
-  const ended = !chatTurns.has(host, id)
+  if (chatTurns.note(host, event)) turnChanged(host, event.session_id!, !chatTurns.has(host, event.session_id!))
+}
+
+function turnChanged(host: string, id: string, ended: boolean): void {
   for (const p of productions.values()) {
     const a = p.agentList().find(x => x.kind === 'hermes' && x.host === host && (x.chat === id || x.sessionId === id))
     if (!a) continue
@@ -758,6 +759,8 @@ export function startStudio(): Promise<void> {
     // a note nobody opened in two minutes gets one more poke while its agent sits idle
     repokeTimer = setInterval(() => {
       for (const p of productions.values()) void p.repoke().catch(() => {})
+      // a turn whose end never came is over now: its bot shows idle again without waiting for another change
+      for (const t of chatTurns.sweep()) turnChanged(t.host, t.sessionId, true)
     }, 30_000)
     repokeTimer.unref()
     registerStudioIpc()

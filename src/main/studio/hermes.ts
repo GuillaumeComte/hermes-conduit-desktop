@@ -95,7 +95,7 @@ export class ChatTurns {
 
   constructor(private now: () => number = Date.now) {}
 
-  /** Notes a gateway event; true when it started or ended a turn. */
+  /** Notes a gateway event; true when it started or ended a turn (an event naming no session never does). */
   note(host: string, ev: { type?: string; session_id?: string }): boolean {
     if (!ev.session_id) return false
     const k = `${host}\n${ev.session_id}`
@@ -108,6 +108,18 @@ export class ChatTurns {
     // anything else from a running turn says it's still going
     if (this.running.has(k)) this.running.set(k, this.now())
     return false
+  }
+
+  /** The turns past the limit, now taken as over: each for its bot to show idle again. */
+  sweep(): { host: string; sessionId: string }[] {
+    const over: { host: string; sessionId: string }[] = []
+    for (const [k, at] of this.running) {
+      if (this.now() - at <= TURN_MAX_MS) continue
+      this.running.delete(k)
+      const [host, sessionId] = k.split('\n')
+      over.push({ host, sessionId })
+    }
+    return over
   }
 
   has(host: string, sessionId: string): boolean {

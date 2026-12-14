@@ -467,7 +467,7 @@ function Review({
                 // only looking (a sent note's marks): the player's controls stay under the pointer
                 className={`marks t-${tool}` + (video ? ' on-video' : '') + (asking === 'changes' ? '' : ' looking')}
                 onPointerDown={x => {
-                  if (!canMark || asking !== 'changes' || x.button !== 0) return
+                  if (!canMark || busy || asking !== 'changes' || x.button !== 0) return
                   const p = point(x)
                   if (tool === 'point') return addMark({ tool, pts: [p], w: size.w, h: size.h })
                   x.currentTarget.setPointerCapture(x.pointerId)
