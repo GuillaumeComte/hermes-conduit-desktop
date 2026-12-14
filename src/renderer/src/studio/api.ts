@@ -51,6 +51,8 @@ export type Act =
   | { op: 'page-version'; name: string; at: number }
   | { op: 'page-folder' }
   | { op: 'agent-looks'; fresh?: boolean }
+  | { op: 'move-to-host' }
+  | { op: 'move-here' }
 
 export interface StudioHost {
   list(): Promise<ProductionCard[]>

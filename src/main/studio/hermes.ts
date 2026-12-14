@@ -157,7 +157,7 @@ const wait = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', stop, { once: true })
   })
 
-const sizeWords = (bytes: number) => (bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${+(bytes / 1024 ** 2).toFixed(1)} MB` : `${bytes} bytes`)
+export const sizeWords = (bytes: number) => (bytes >= 1024 ** 3 ? `${+(bytes / 1024 ** 3).toFixed(1)} GB` : bytes >= 1024 ** 2 ? `${+(bytes / 1024 ** 2).toFixed(1)} MB` : `${bytes} bytes`)
 
 /** A bounded copy of a download: past `max` bytes the stream fails, so a runaway file can't fill the disk. */
 export function capped(body: import('node:stream/web').ReadableStream<Uint8Array>, max: number): import('node:stream/web').ReadableStream<Uint8Array> {

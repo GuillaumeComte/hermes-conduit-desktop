@@ -12,7 +12,8 @@
  * - Codex and Claude Code are the computer's, and a docked chat is the window's: what only the window does is refused;
  * - the one Hermes it reaches is the one that started it, whatever address a film's bots were seen at elsewhere.
  */
-import { join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { platform } from 'node:os'
 import { HermesRelay, reachWith, type HermesLink } from '../main/studio/hermes'
 import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from '../main/studio/mirror'
@@ -23,6 +24,7 @@ import { Films } from '../main/studio/films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from '../main/studio/acts'
 import { localReach } from '../main/studio/reach'
 import { StudioServer } from '../main/studio/server'
+import { settleMove, takeArrivals } from '../main/studio/move'
 
 /** The engine as a computer to the plugin. */
 export const HOST_COMPUTER = { id: 'hermes-host', name: 'Hermes host' } as const
@@ -57,6 +59,7 @@ export class HostEngine {
   private chats: FilmChats
   private hooks: ActHooks
   private timer: ReturnType<typeof setInterval> | null = null
+  private movesTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(private deps: HostEngineDeps) {
     const { root, link } = deps
@@ -78,7 +81,9 @@ export class HostEngine {
         p.on('change', () => this.mirror.changed(p.id))
         return p
       },
-      opened: p => {
+      opened: (p, keep) => {
+        // a film that comes back (moved here again) has a copy for the phone again
+        if (keep) this.mirror.unforget(p.id)
         if (deps.tools) p.start()
         this.mirror.changed(p.id)
       }
@@ -126,11 +131,54 @@ export class HostEngine {
       for (const p of this.films.open.values()) void p.repoke().catch(() => {})
     }, 30_000)
     this.timer.unref?.()
+    // films moved here or away, as the plugin hands them over (studio_move.py)
+    this.movesTimer = setInterval(() => void this.moves(), 3_000)
+    this.movesTimer.unref?.()
+  }
+
+  /**
+   * A film that arrived whole opens as one of the engine's films, its record already fit for here (move.ts); one the
+   * computer took has its copy for the phone dropped and its folder set aside, never deleted, so it has one home again.
+   */
+  moves(): void {
+    const engineDir = join(this.deps.root, 'engine')
+    const movesDir = join(engineDir, 'moves')
+    for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY)) {
+      try {
+        const p = this.films.openFolder(a.folder)
+        settleMove(movesDir, a.move, { film: p.id })
+      } catch (e) {
+        settleMove(movesDir, a.move, { why: (e as Error).message })
+      }
+    }
+    const releases = join(engineDir, 'releases')
+    let names: string[] = []
+    try {
+      names = readdirSync(releases)
+    } catch {
+      return
+    }
+    for (const name of names.filter(n => n.endsWith('.json'))) {
+      const id = basename(name, '.json')
+      const entry = this.films.known(id)
+      for (const r of this.films.forget(id)) {
+        void this.mirror.forget(id, join(r.folder, '.conduit-studio')).catch(() => {})
+        try {
+          const aside = join(engineDir, 'released')
+          mkdirSync(aside, { recursive: true })
+          if (existsSync(r.folder)) renameSync(r.folder, join(aside, `${basename(r.folder)}-${Date.now()}`))
+        } catch (e) {
+          console.warn(`Conduit Studio engine: ${entry?.title ?? id} moved away, but its folder stayed:`, (e as Error).message)
+        }
+      }
+      rmSync(join(releases, name), { force: true })
+    }
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    if (this.movesTimer) clearInterval(this.movesTimer)
+    this.timer = this.movesTimer = null
     this.mirror.stop()
     this.relay.stop()
     this.films.closeAll()
