@@ -150,6 +150,8 @@ interface Answer {
 
 const wait = (ms: number, signal: AbortSignal) =>
   new Promise<void>(done => {
+    // a poll already stopped ends now, not after the wait
+    if (signal.aborted) return done()
     const stop = () => (clearTimeout(timer), done())
     const timer = setTimeout(() => (signal.removeEventListener('abort', stop), done()), ms)
     signal.addEventListener('abort', stop, { once: true })
