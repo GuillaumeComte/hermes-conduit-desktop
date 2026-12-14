@@ -119,7 +119,25 @@ export function pruneProxies(dir: string, current: Set<string>): void {
   } catch {
     return
   }
-  for (const name of names) if (!current.has(name)) rmSync(join(dir, name), { force: true })
+  for (const name of names) {
+    if (current.has(name)) continue
+    try {
+      rmSync(join(dir, name), { force: true })
+    } catch (e) {
+      // still open elsewhere (Windows): the next sweep takes it; anything else is said
+      const code = (e as NodeJS.ErrnoException).code
+      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') console.warn('Conduit Studio: a small copy could not be tidied:', (e as Error).message)
+    }
+  }
+}
+
+const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i
+
+/** The name a file from the phone keeps on the computer: its own, less what a folder can't hold (a Windows device name gets a word after it). */
+export function phoneFileName(raw: unknown): string {
+  const name = basename(String(raw ?? '').replace(/\\/g, '/')).replace(/[^\p{L}\p{N}_. -]+/gu, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
+  if (!name) return 'From the phone'
+  return RESERVED_NAME.test(name) ? name.replace(/^[^.]+/, (device) => `${device} file`) : name
 }
 
 /** Why a phone act Studio answered without doing is not done, else null: `{ok: false, why}` (a Room message that couldn't go), nothing to act on (the note, change or file is gone), nothing to send or approve. */
@@ -130,7 +148,7 @@ export function actRefusal(op: string, answer: unknown): string | null {
   }
   if (answer === null && (op === 'answer' || op === 'change-edit' || op === 'decline-asset')) return 'That’s no longer in the film.'
   if (answer === null && op === 'submit') return 'Nothing was waiting to be sent.'
-  if (answer === 0 && op === 'approve-cut') return 'There’s no Working Cut to approve yet.'
+  if (answer === 0 && op === 'approve-cut') return 'Nothing in the Working Cut was left to approve.'
   return null
 }
 
@@ -204,6 +222,8 @@ interface FilmTimer {
   running: boolean
   dirty: boolean
   last: number
+  /** The waiting timer is a retry after a failed push, which a new change replaces. */
+  retry?: boolean
 }
 
 export class FilmMirror {
@@ -233,7 +253,11 @@ export class FilmMirror {
     const t = this.timers.get(id) ?? { timer: null, running: false, dirty: false, last: 0 }
     this.timers.set(id, t)
     t.dirty = true
-    if (t.timer || t.running) return
+    if (t.running) return
+    // a retry waiting after a failed push gives way to the change's own, a couple of seconds after it
+    if (t.timer && !t.retry) return
+    if (t.timer) clearTimeout(t.timer)
+    t.retry = false
     const wait = Math.max(0, t.last + PUSH_EVERY_MS - this.now())
     t.timer = setTimeout(() => void this.flush(id), wait)
     t.timer.unref?.()
@@ -243,6 +267,7 @@ export class FilmMirror {
     const t = this.timers.get(id)
     if (!t || this.stopped) return
     t.timer = null
+    t.retry = false
     t.running = true
     t.dirty = false
     t.last = this.now()
@@ -257,6 +282,7 @@ export class FilmMirror {
       // no Hermes to take it yet (still connecting, its plugin not read, refused for a while) or the PUT failed: try again
       else if (!placed && !this.stopped && this.deps.film(id)) {
         t.dirty = true
+        t.retry = true
         t.timer = setTimeout(() => void this.flush(id), RETRY_MS)
         t.timer.unref?.()
       }
@@ -401,7 +427,7 @@ export class FilmMirror {
         // the person's file from the phone, under its own name, for the Shelf (or the need it fills)
         dir = join(this.deps.incoming(), `phone-${entry.id.replace(/[^\w-]/g, '')}`)
         mkdirSync(dir, { recursive: true })
-        const name = basename(String(act.name ?? '')).replace(/[^\w. -]+/g, '-').replace(/^\.+/, '') || 'From the phone'
+        const name = phoneFileName(act.name)
         const file = join(dir, name)
         const response = await link.studioFile(`${at}/upload/${encodeURIComponent(entry.id)}?computer=${computer}`)
         if (!response.body) throw new Error('The file did not arrive.')

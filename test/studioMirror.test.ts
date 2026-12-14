@@ -1,10 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { STUDIO_PHONE_FILE_PATH, STUDIO_PREVIEW_PATH } from '../src/main/connection'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { actRefusal, FilmMirror, mirrorView, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, FilmMirror, mirrorView, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -284,7 +285,7 @@ describe('FilmMirror', () => {
     expect(actRefusal('answer', null)).toBe('That’s no longer in the film.')
     expect(actRefusal('decline-asset', null)).toBe('That’s no longer in the film.')
     expect(actRefusal('submit', null)).toBe('Nothing was waiting to be sent.')
-    expect(actRefusal('approve-cut', 0)).toBe('There’s no Working Cut to approve yet.')
+    expect(actRefusal('approve-cut', 0)).toBe('Nothing in the Working Cut was left to approve.')
     expect(actRefusal('approve-cut', 3)).toBeNull()
     expect(actRefusal('change-remove', undefined)).toBeNull()
   })
@@ -353,5 +354,66 @@ describe('HermesRelay films', () => {
     expect(relay.has('https://h', 'studio-films')).toBe(true)
     expect(relay.has('https://other', 'studio-films')).toBe(false)
     relay.stop()
+  })
+})
+
+describe('FilmMirror pacing', () => {
+  it('lets a change go up a couple of seconds after it, not after a waiting retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const mirror = new FilmMirror({
+        hosts: () => [],
+        link: () => null,
+        computer: () => ({ id: 'asuka-computer-1' }),
+        serves: () => false,
+        film: id => ({ id }) as unknown as MirrorFilm,
+        tools: () => null,
+        incoming: () => tmpdir()
+      })
+      const push = vi.spyOn(mirror, 'push').mockResolvedValueOnce(false).mockResolvedValue(true)
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(1)
+      // no Hermes took it, so a retry waits; a change meanwhile goes up on its own pace
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(RETRY_MS)
+      expect(push).toHaveBeenCalledTimes(2)
+      mirror.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('phoneFileName', () => {
+  it('keeps the phone’s own name, less what a folder can’t hold', () => {
+    expect(phoneFileName('IMG_0001.MOV')).toBe('IMG_0001.MOV')
+    expect(phoneFileName('..\\..\\evil:name?.png')).toBe('evil-name-.png')
+    expect(phoneFileName('take. ')).toBe('take')
+    expect(phoneFileName('动画 café.mp4')).toBe('动画 café.mp4')
+    expect(phoneFileName('')).toBe('From the phone')
+  })
+
+  it('gives a Windows device name a word after it', () => {
+    expect(phoneFileName('CON.mov')).toBe('CON file.mov')
+    expect(phoneFileName('nul')).toBe('nul file')
+    expect(phoneFileName('com1.txt')).toBe('com1 file.txt')
+    expect(phoneFileName('console.mov')).toBe('console.mov')
+  })
+})
+
+describe('Studio file routes', () => {
+  const base = '/api/plugins/conduit_push/studio/films'
+  it('lets only a film’s preview and the phone’s files through', () => {
+    expect(STUDIO_PREVIEW_PATH.test(`${base}/a1b2c3d4e5/preview?computer=pc&f=cuts%2Fa.mp4`)).toBe(true)
+    expect(STUDIO_PHONE_FILE_PATH.test(`${base}/a1b2c3d4e5/upload/e1e2e3e4e5?computer=pc`)).toBe(true)
+    for (const near of [`${base}/a1b2/preview?f=x`, `${base}/a1b2c3d4e5/x/preview?f=x`, `${base}/a1b2c3d4e5/preview`, `${base}/../a1b2c3d4e5/preview?f=x`, `/api/plugins/other/studio/films/a1b2c3d4e5/preview?f=x`]) {
+      expect(STUDIO_PREVIEW_PATH.test(near)).toBe(false)
+    }
+    for (const near of [`${base}/a1b2c3d4e5/upload/e1?computer=pc`, `${base}/a1b2c3d4e5/upload/e1e2e3e4e5/x?computer=pc`, `${base}/a1b2c3d4e5/act?x`, `${base}/a1b2c3d4e5/upload/e1e2e3e4e5`]) {
+      expect(STUDIO_PHONE_FILE_PATH.test(near)).toBe(false)
+    }
   })
 })
