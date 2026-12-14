@@ -58,6 +58,9 @@ const isStart = (name: string) => name.trim().toLowerCase() === START_HERE.toLow
 const slug = (name: string) => createHash('sha1').update(name.toLowerCase()).digest('hex').slice(0, 12)
 
 /** A production's Plan folder: its pages on disk and their versions. */
+/** How a page's name is matched: trimmed, without a trailing .md, any case (Pages.find, and the mirror's local-page check). */
+export const pageNameKey = (name: string): string => name.trim().replace(/\.md$/i, '').toLowerCase()
+
 export class Pages {
   private readonly dir: string
   private readonly versionsDir: string
@@ -96,7 +99,7 @@ export class Pages {
 
   /** The name a page goes by here, matched without regard to case ("start here" is Start here). */
   find(name: string): string | undefined {
-    const n = name.trim().replace(/\.md$/i, '').toLowerCase()
+    const n = pageNameKey(name)
     return this.names().find(x => x.toLowerCase() === n)
   }
 

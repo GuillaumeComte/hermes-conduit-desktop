@@ -19,6 +19,7 @@ import { basename, join } from 'node:path'
 import { fpsOf, type StudioView } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
 import { capped, forRemote, remoteMessage, type HermesLink } from './hermes'
+import { pageNameKey } from './pages'
 import { PROXY_EXT, PROXY_MIME, poster, proxyOf, type ProxyKind, type Tools } from './media'
 
 const BASE = '/api/plugins/conduit_push'
@@ -82,8 +83,8 @@ export function mirrorView(v: StudioView, dataDir: string, roots: string[] = [ho
 
 /** Whether a Plan page names one of this computer's folders, so the phone sees it `local` (read only). */
 export function pageIsLocal(film: Pick<MirrorFilm, 'view' | 'folder'>, name: string, roots: string[] = [homedir()]): boolean {
-  // named as the save will find it (any case, trimmed, with or without .md: Pages.find)
-  const wanted = name.trim().replace(/\.md$/i, '').toLowerCase()
+  // named as the save will find it
+  const wanted = pageNameKey(name)
   const page = film.view()?.pages?.find(p => p.name.toLowerCase() === wanted)
   if (!page) return false
   return [film.folder, ...roots].some(root => typeof root === 'string' && root.length > 3 && page.text.includes(root))
