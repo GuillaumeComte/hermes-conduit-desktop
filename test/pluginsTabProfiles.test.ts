@@ -83,7 +83,14 @@ vi.mock('../src/renderer/src/gateway', () => ({
   GatewayError: class extends Error {}
 }))
 vi.mock('../src/renderer/src/state/dialogs', () => ({
-  ask: async () => (askGate ? askGate : true),
+  // The real `ask` answers false when the dialog's signal aborts, which is how a newer dialog drops
+  // an older one; the tests need that to open two confirms in a row.
+  ask: (_text: string, options: { signal?: AbortSignal } = {}) =>
+    new Promise<boolean>(resolve => {
+      if (options.signal?.aborted) return resolve(false)
+      options.signal?.addEventListener('abort', () => resolve(false), { once: true })
+      void (askGate ? askGate : Promise.resolve(true)).then(resolve)
+    }),
   tell: async () => undefined
 }))
 
@@ -495,6 +502,8 @@ describe("A change's outcome across a bot switch", () => {
       await settle()
       expect(calls).toContainEqual({ method: 'plugins.manage', action: 'settings', key: 'claude_sdk', values: { upstream_proxy: 'http://proxy:3128' }, profile: 'nahida' })
       expect(button(view.host, 'Remove').disabled).toBe(false)
+      // ... and Update is usable again too, not left held by the save that ended.
+      expect(button(view.host, 'Update').disabled).toBe(false)
       // And the other way: an Update running holds Save until it ends.
       let updated = () => undefined as void
       updateGate = new Promise<void>(resolve => (updated = resolve))
@@ -507,6 +516,118 @@ describe("A change's outcome across a bot switch", () => {
       expect(button(view.host, 'Save Settings').disabled).toBe(true)
       await act(async () => updated())
       await settle()
+      // Save is usable again once the Update settled.
+      expect(button(view.host, 'Save Settings').disabled).toBe(false)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("holds Save and the row's buttons from Remove's click, since the dialog has no focus trap", async () => {
+    hub = NAHIDA_SDK.hub
+    listed = {
+      plugins: [{ ...NAHIDA_SDK.listed.plugins[0], settings_schema: [{ key: 'upstream_proxy', label: 'Upstream CONNECT proxy', type: 'string' }] }]
+    }
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      const input = view.host.querySelector<HTMLInputElement>('.plugin-setting input')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'http://proxy:3128')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(button(view.host, 'Save Settings').disabled).toBe(false)
+      let answer = (_yes: boolean) => undefined as void
+      askGate = new Promise<boolean>(resolve => (answer = resolve))
+      await act(async () => button(view.host, 'Remove').click())
+      // Behind the dialog, a Tab press could reach Save, Update or Remove: none of them answers.
+      expect(button(view.host, 'Save Settings').disabled).toBe(true)
+      expect(button(view.host, 'Update').disabled).toBe(true)
+      expect(button(view.host, 'Remove').disabled).toBe(true)
+      await act(async () => answer(false))
+      await settle()
+      // Cancelled: the row is usable again and nothing was sent.
+      expect(button(view.host, 'Save Settings').disabled).toBe(false)
+      expect(button(view.host, 'Update').disabled).toBe(false)
+      expect(button(view.host, 'Remove').disabled).toBe(false)
+      expect(calls.filter(c => c.action === 'remove')).toEqual([])
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("lets go of Remove's hold on a bot switch, and the dialog answered after it removes nothing", async () => {
+    hub = NAHIDA_SDK.hub
+    listed = {
+      plugins: [{ ...NAHIDA_SDK.listed.plugins[0], settings_schema: [{ key: 'upstream_proxy', label: 'Upstream CONNECT proxy', type: 'string' }] }]
+    }
+    let answer = (_yes: boolean) => undefined as void
+    askGate = new Promise<boolean>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      await act(async () => button(view.host, 'Remove').click())
+      expect(button(view.host, 'Remove').disabled).toBe(true)
+      view.rerender('furina')
+      await settle()
+      await settle()
+      // The next bot's own row is not held by the dialog the last bot's tab has up.
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      expect(button(view.host, 'Remove').disabled).toBe(false)
+      expect(button(view.host, 'Update').disabled).toBe(false)
+      await act(async () => answer(true))
+      await settle()
+      await settle()
+      expect(calls.filter(c => c.action === 'remove')).toEqual([])
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("keeps a second Remove confirm's hold when the first dialog is dropped by it", async () => {
+    hub = {
+      plugins: [
+        { name: 'claude_sdk', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/profiles/nahida/plugins/claude_sdk' },
+        { name: 'other_plugin', source: 'user', runtime_status: 'enabled', can_remove: true, path: '/h/profiles/nahida/plugins/other_plugin' }
+      ]
+    }
+    const schema = [{ key: 'upstream_proxy', label: 'Upstream CONNECT proxy', type: 'string' }]
+    listed = {
+      plugins: [
+        { ...NAHIDA_SDK.listed.plugins[0], settings_schema: schema },
+        { name: 'other_plugin', key: 'other_plugin', install_dir: '/h/profiles/nahida/plugins/other_plugin', settings_schema: schema }
+      ]
+    }
+    let answer = (_yes: boolean) => undefined as void
+    askGate = new Promise<boolean>(resolve => (answer = resolve))
+    const view = await mount('nahida')
+    try {
+      await act(async () => button(view.host, 'claude_sdk').click())
+      await settle()
+      await act(async () => button(view.host, 'Remove').click())
+      expect(button(view.host, 'Remove').disabled).toBe(true)
+      // The other row is still a Tab stop behind the dialog: its Remove drops the first dialog and
+      // takes the hold. The dropped dialog's cancel must not take that hold away.
+      await act(async () => button(view.host, 'other_plugin').click())
+      await settle()
+      const input = view.host.querySelector<HTMLInputElement>('.plugin-setting input')!
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'http://proxy:3128')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => button(view.host, 'Remove').click())
+      await settle()
+      expect(button(view.host, 'Save Settings').disabled).toBe(true)
+      expect(button(view.host, 'Update').disabled).toBe(true)
+      expect(button(view.host, 'Remove').disabled).toBe(true)
+      await act(async () => answer(true))
+      await settle()
+      await settle()
+      expect(calls).toContainEqual({ method: 'plugins.manage', action: 'remove', name: 'other_plugin', profile: 'nahida' })
+      expect(calls.filter(c => c.action === 'remove')).toHaveLength(1)
     } finally {
       view.unmount()
     }
