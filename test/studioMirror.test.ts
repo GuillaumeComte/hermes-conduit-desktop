@@ -585,6 +585,104 @@ describe('catchUpFilms', () => {
   })
 })
 
+describe('FilmMirror forget', () => {
+  it('takes a forgotten film’s copy off its host, again later when the host was away, and sends nothing more of it', async () => {
+    const dir = folder()
+    const data = join(dir, '.conduit-studio')
+    writeMirror(data, { host: 'https://h', done: [], previews: {} })
+    const calls: string[] = []
+    let open = false
+    let code: number | undefined
+    const link = {
+      isOpen: () => open,
+      http: async (m: string, path: string) => {
+        calls.push(`${m} ${path}`)
+        if (code) throw Object.assign(new Error('no'), { code })
+        return {}
+      }
+    } as unknown as HermesLink
+    const file = join(dir, 'forgotten-films.json')
+    const deps = {
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1' }),
+      serves: () => true,
+      film: (id: string) => ({ id, view: () => ({}) }) as unknown as MirrorFilm,
+      tools: () => null,
+      incoming: () => dir,
+      forgottenFile: () => file
+    }
+    const mirror = new FilmMirror(deps)
+    const push = vi.spyOn(mirror, 'push')
+    // the host is away: the film waits in the list, and nothing of it goes up
+    await mirror.forget('f1', data)
+    expect(calls).toEqual([])
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([{ id: 'f1', host: 'https://h' }])
+    mirror.changed('f1')
+    expect(await mirror.push('f1')).toBe(true)
+    expect(calls).toEqual([])
+    // after a restart it's still forgotten, and goes once the host is back
+    const again = new FilmMirror(deps)
+    open = true
+    await again.tryForgotten()
+    expect(calls).toEqual(['DELETE /api/plugins/conduit_push/studio/films/f1?computer=asuka-computer-1'])
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([])
+    // a copy the host doesn't have is as good as gone
+    code = 404
+    await again.forget('f2', join(dir, 'none'))
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([])
+    // opened again in Studio, it goes up as before
+    again.unforget('f1')
+    const up = vi.spyOn(again, 'push').mockResolvedValue(true)
+    vi.useFakeTimers()
+    try {
+      again.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS + 10)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(up).toHaveBeenCalledWith('f1')
+    push.mockRestore()
+    mirror.stop()
+    again.stop()
+  })
+})
+
+describe('FilmMirror forget during a push', () => {
+  it('takes the copy a PUT still out made when the film was forgotten', async () => {
+    const dir = folder()
+    const data = join(dir, '.conduit-studio')
+    writeMirror(data, { host: 'https://h', done: [], previews: {} })
+    const calls: string[] = []
+    let release: () => void = () => {}
+    const link = {
+      isOpen: () => true,
+      http: async (m: string, path: string) => {
+        calls.push(`${m} ${path.split('?')[0]}`)
+        if (m === 'PUT') await new Promise<void>(r => (release = r))
+        return {}
+      }
+    } as unknown as HermesLink
+    const mirror = new FilmMirror({
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1' }),
+      serves: () => true,
+      film: (id: string) => ({ id, title: 'T', folder: dir, data, view: () => ({ plan: {}, cuts: {}, scenes: {} }) }) as unknown as MirrorFilm,
+      tools: () => null,
+      incoming: () => dir,
+      forgottenFile: () => join(dir, 'forgotten-films.json')
+    })
+    const pushing = mirror.push('f1')
+    await new Promise(r => setTimeout(r, 10))
+    await mirror.forget('f1', data)
+    release()
+    await pushing
+    expect(calls).toEqual(['PUT /api/plugins/conduit_push/studio/films/f1', 'DELETE /api/plugins/conduit_push/studio/films/f1', 'DELETE /api/plugins/conduit_push/studio/films/f1'])
+    mirror.stop()
+  })
+})
+
 describe('FilmMirror pacing', () => {
   it('lets a change go up a couple of seconds after it, not after a waiting retry', async () => {
     vi.useFakeTimers()

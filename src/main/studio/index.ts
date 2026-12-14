@@ -207,7 +207,10 @@ function openProduction(folder: string, keep = true): Production {
     mirror?.changed(p.id)
   })
   productions.set(p.id, p)
-  if (keep) remember(p)
+  if (keep) {
+    remember(p)
+    mirror?.unforget(p.id)
+  }
   if (tools) p.start()
   mirror?.changed(p.id)
   return p
@@ -789,7 +792,10 @@ export function startStudio(): Promise<void> {
       running: (host, id) => chatTurns.has(host, id),
       films: (host, ids) => void mirror?.inbox(host, ids),
       listed: (_host, caps, before) => {
-        if (caps.includes(FILMS_CAPABILITY) && !before.includes(FILMS_CAPABILITY)) catchUp()
+        if (caps.includes(FILMS_CAPABILITY) && !before.includes(FILMS_CAPABILITY)) {
+          catchUp()
+          void mirror?.tryForgotten()
+        }
       }
     })
     const filmsRelay = relay
@@ -803,7 +809,8 @@ export function startStudio(): Promise<void> {
         return p && mirrorFilm(p)
       },
       tools: () => tools,
-      incoming: () => join(dataDir(), 'incoming')
+      incoming: () => join(dataDir(), 'incoming'),
+      forgottenFile: () => join(dataDir(), 'forgotten-films.json')
     })
     relay.start()
     filmChats = new FilmChats({ link: host => hermesHosts.link(host) })
@@ -908,7 +915,12 @@ function registerStudioIpc(): void {
     productions.get(id)?.close()
     productions.delete(id)
     const all = readRegistry()
-    for (const r of all) if (r.id === id) forgetGlance(r.folder)
+    for (const r of all)
+      if (r.id === id) {
+        forgetGlance(r.folder)
+        // its copy on Hermes goes too, so the phone stops showing it
+        void mirror?.forget(id, join(r.folder, DATA_DIR)).catch(() => {})
+      }
     writeRegistry(all.filter(x => x.id !== id))
   })
   ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))

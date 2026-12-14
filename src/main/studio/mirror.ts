@@ -247,7 +247,15 @@ export interface MirrorDeps {
   tools(): Tools | null
   /** A folder for files on their way in. */
   incoming(): string
+  /** Where the films forgotten here whose copy a host still has are kept until it hears (Studio's data folder). */
+  forgottenFile?(): string
   now?(): number
+}
+
+/** A film forgotten here whose copy is still on a host: `host` when this computer knew where it went, else every host that keeps films is asked. */
+interface Forgotten {
+  id: string
+  host?: string
 }
 
 interface FilmTimer {
@@ -267,8 +275,96 @@ export class FilmMirror {
   /** Films whose inbox is being done now. */
   private applying = new Set<string>()
   private stopped = false
+  /** Films forgotten here: nothing of theirs goes up again, and their copy goes from the host. */
+  private gone = new Set<string>()
+  private forgetRetry: ReturnType<typeof setTimeout> | null = null
 
-  constructor(private deps: MirrorDeps) {}
+  constructor(private deps: MirrorDeps) {
+    for (const f of this.readForgotten()) this.gone.add(f.id)
+  }
+
+  private readForgotten(): Forgotten[] {
+    const file = this.deps.forgottenFile?.()
+    if (!file) return []
+    try {
+      const list = JSON.parse(readFileSync(file, 'utf8')) as unknown
+      return Array.isArray(list)
+        ? list.filter((f): f is Forgotten => !!f && typeof (f as Forgotten).id === 'string' && ((f as Forgotten).host === undefined || typeof (f as Forgotten).host === 'string'))
+        : []
+    } catch {
+      return []
+    }
+  }
+
+  private writeForgotten(list: Forgotten[]): void {
+    const file = this.deps.forgottenFile?.()
+    if (!file) return
+    try {
+      const tmp = `${file}.${process.pid}.tmp`
+      writeFileSync(tmp, JSON.stringify(list.slice(-200)))
+      renameSync(tmp, file)
+    } catch (e) {
+      console.warn('Conduit Studio: the films forgotten here were not kept:', (e as Error).message)
+    }
+  }
+
+  /**
+   * The person forgot the film in Studio: its copy goes from the host, so the phone stops showing it. A host that
+   * can't be reached now is asked again (tryForgotten) when it next lists films, after a restart too.
+   */
+  forget(id: string, data: string): Promise<void> {
+    const t = this.timers.get(id)
+    if (t?.timer) clearTimeout(t.timer)
+    this.timers.delete(id)
+    this.gone.add(id)
+    const host = readMirror(data).host
+    this.writeForgotten([...this.readForgotten().filter(f => f.id !== id), host ? { id, host } : { id }])
+    return this.tryForgotten()
+  }
+
+  /** The film is open in Studio again (the person opened its folder): its copy goes up as before. */
+  unforget(id: string): void {
+    if (!this.gone.delete(id)) return
+    this.writeForgotten(this.readForgotten().filter(f => f.id !== id))
+  }
+
+  /** Asks each host that keeps films to drop the copies of films forgotten here; those it took leave the list. */
+  async tryForgotten(): Promise<void> {
+    const list = this.readForgotten()
+    if (!list.length || this.stopped) return
+    const computer = encodeURIComponent(this.deps.computer().id)
+    const left: Forgotten[] = []
+    for (const f of list) {
+      const hosts = f.host ? [f.host] : this.deps.hosts()
+      let done = false
+      for (const host of hosts) {
+        const link = this.deps.link(host)
+        if (!this.deps.serves(host) || !link?.isOpen()) continue
+        try {
+          await link.http('DELETE', `${BASE}/studio/films/${encodeURIComponent(f.id)}?computer=${computer}`, undefined, 30_000)
+          done = true
+        } catch (e) {
+          // a copy that isn't there (never went up, or another computer keeps it) is as good as gone
+          const code = (e as { code?: number }).code
+          if (code === 403 || code === 404) done = true
+          else console.warn('Conduit Studio: a forgotten film’s copy on Hermes did not go:', (e as Error).message)
+        }
+        if (done && f.host) break
+      }
+      if (!done) left.push(f)
+    }
+    // read again: another film may have been forgotten meanwhile
+    const tried = new Set(list.map(f => f.id))
+    this.writeForgotten([...left, ...this.readForgotten().filter(f => !tried.has(f.id))])
+    // a host that is there but didn't take it (a timeout, a 5xx) is asked again, as a failed push is
+    if (left.length && !this.stopped && !this.forgetRetry) {
+      this.forgetRetry = setTimeout(() => {
+        this.forgetRetry = null
+        void this.tryForgotten()
+      }, RETRY_MS)
+      this.forgetRetry.unref?.()
+    }
+  }
 
   private now(): number {
     return this.deps.now?.() ?? Date.now()
@@ -278,11 +374,13 @@ export class FilmMirror {
     this.stopped = true
     for (const t of this.timers.values()) if (t.timer) clearTimeout(t.timer)
     this.timers.clear()
+    if (this.forgetRetry) clearTimeout(this.forgetRetry)
+    this.forgetRetry = null
   }
 
   /** The film changed here: its record goes up within PUSH_EVERY_MS, and at most that often while it keeps changing. */
   changed(id: string): void {
-    if (this.stopped) return
+    if (this.stopped || this.gone.has(id)) return
     const t = this.timers.get(id) ?? { timer: null, running: false, dirty: false, last: 0 }
     this.timers.set(id, t)
     t.dirty = true
@@ -334,8 +432,8 @@ export class FilmMirror {
   async push(id: string): Promise<boolean> {
     const film = this.deps.film(id)
     const v = film?.view()
-    // a film no longer open has nothing to send, and nothing to try again
-    if (!film || !v) return true
+    // a film no longer open, or forgotten, has nothing to send, and nothing to try again
+    if (!film || !v || this.gone.has(id)) return true
     const state = readMirror(film.data)
     const host = this.hostFor(film, state)
     const link = host ? this.deps.link(host) : null
@@ -348,6 +446,16 @@ export class FilmMirror {
       // a hosted Hermes keeps no film; another computer keeps this one there
       if (code === 403 || code === 404) this.refused.set(host, this.now() + REFUSED_MS)
       throw e
+    }
+    // forgotten during the PUT: the host may have taken the PUT after the forget's DELETE, so its copy goes now,
+    // from the host that just took it (a DELETE sent after the PUT's answer lands after it)
+    if (this.gone.has(id)) {
+      await link.http('DELETE', `${BASE}/studio/films/${encodeURIComponent(film.id)}?computer=${computer}`, undefined, 30_000).catch(e => {
+        console.warn('Conduit Studio: a forgotten film’s copy on Hermes did not go:', (e as Error).message)
+        this.writeForgotten([...this.readForgotten().filter(f => f.id !== id), { id, host }])
+        void this.tryForgotten()
+      })
+      return true
     }
     // Studio was turned off meanwhile: nothing more goes up
     if (this.stopped) return true
