@@ -156,7 +156,7 @@ describe('the shot list', () => {
     draw(view({ board, needs } as unknown as Partial<StudioView>))
     act(() => button('Shot list2').click())
     const rows = [...el.querySelectorAll('.sl-table tbody tr')].map(r => [...r.querySelectorAll('td')].map(td => td.textContent))
-    expect(rows[0]).toEqual(['1', '', 'Platform, duskShe reaches the stairs as the doors start to close.', 'Low, tracking left', '1.6 s', '', 'Planned'])
+    expect(rows[0]).toEqual(['', '', 'Platform, duskShe reaches the stairs as the doors start to close.', 'Low, tracking left', '1.6 s', '', 'Planned'])
     expect(rows[1].slice(3)).toEqual(['Wide, slow push in', '2.4 s', 'Still', 'Waiting on you'])
     // the queue counts what waits on the person
     expect(el.querySelector('.pl-count.due')?.textContent).toBe('2')
@@ -219,6 +219,26 @@ describe('the shot list', () => {
     expect(rows.map(r => [r[0], r[2], r[4], r[6]])).toEqual([
       ['1', 'Shot 1', '2 s', 'Approved'],
       ['2', 'Shot 2', '1 s', 'Made']
+    ])
+  })
+
+  it('numbers rows by the film’s shots, as the Stage and the Cut do, so a shot only planned never repeats a number', () => {
+    const items = [
+      { id: 'a', hash: 'h1', in: 0, out: 24, version: 1 },
+      { id: 'a', hash: 'h1', in: 24, out: 48, version: 1 },
+      { id: 'b', hash: 'h2', in: 0, out: 24, version: 1 }
+    ]
+    const beats = [
+      { id: 'b1', title: 'Platform', scene: 'a' },
+      { id: 'b2', title: 'Lantern sky' }
+    ]
+    draw(view({ board: beats, cuts: { working: { items, fps: 24, starts: [0, 24, 48], frames: 72 } }, scenes: { a: { hash: 'h1', renders: [], version: 1 }, b: { hash: 'h2', renders: [], version: 1 } } } as unknown as Partial<StudioView>))
+    act(() => [...el.querySelectorAll('button')].find(b => b.textContent?.startsWith('Shot list'))!.click())
+    const rows = [...el.querySelectorAll('.sl-table tbody tr')].map(r => [...r.querySelectorAll('td')].map(td => td.textContent))
+    expect(rows.map(r => [r[0], r[2]?.split(/(?=[A-Z])/)[0]])).toEqual([
+      ['1–2', 'Platform'],
+      ['3', 'Shot 3'],
+      ['', 'Lantern sky']
     ])
   })
 })

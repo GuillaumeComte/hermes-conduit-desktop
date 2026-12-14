@@ -92,8 +92,12 @@ function promptKinds(r: ShotRow): string {
 /** The row's name: its beat's title, or which shot of the film it is. */
 const rowTitle = (r: ShotRow) => r.beat?.title ?? (r.shots.length > 1 ? t('Shots {a} to {b}', { a: r.shots[0] + 1, b: r.shots[r.shots.length - 1] + 1 }) : t('Shot {n}', { n: (r.shots[0] ?? 0) + 1 }))
 
-/** The row's number: a beat's place on the shot list, else its shot's place in the film. */
-const rowNumber = (v: Pick<StudioView, 'board'>, r: ShotRow) => (r.beat ? v.board.indexOf(r.beat) + 1 : r.shots.length === 1 ? r.shots[0] + 1 : '')
+/**
+ * The row's number: which shots of the film it is, as the Stage and the Cut call them (Shot 3), so no two rows share
+ * one; a shot only planned, not in the film yet, has none.
+ */
+export const rowNumber = (r: Pick<ShotRow, 'shots'>): string =>
+  !r.shots.length ? '' : r.shots.length === 1 ? String(r.shots[0] + 1) : `${r.shots[0] + 1}–${r.shots[r.shots.length - 1] + 1}`
 
 /** A small picture of the shot: its first frame in the film, else a picture it follows or was given. */
 function RowPicture({ v, r, w, h }: { v: StudioView; r: ShotRow; w: number; h: number }) {
@@ -139,7 +143,7 @@ export function ShotList({ v, onOpen }: { v: StudioView; onOpen: (key: string) =
             <tbody>
               {rows.map(r => (
                 <tr key={r.key} className={r.state === 'waiting' ? 'waiting' : undefined} tabIndex={0} onClick={() => onOpen(r.key)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(r.key))}>
-                  <td className="sl-n dim">{rowNumber(v, r)}</td>
+                  <td className="sl-n dim">{rowNumber(r)}</td>
                   <td className="sl-p">
                     <RowPicture v={v} r={r} w={76} h={43} />
                   </td>
