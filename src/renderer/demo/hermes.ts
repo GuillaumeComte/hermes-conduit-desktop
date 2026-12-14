@@ -8,6 +8,7 @@
  * (404), which the app already handles: the feature just doesn't show.
  */
 import tideTable from './plugins/tide-table.js?raw'
+import { demoPetRpc, demoPets } from './pets'
 import type { GatewayEventMessage } from '../../shared/ipc'
 import { BOTS_META_KEY } from '../../shared/botsMeta'
 import { BOTS, CHATS, JOBS, LINKS, PULSE_CARDS, TASKS, type DemoChat, type DemoRow, now } from './data'
@@ -99,6 +100,7 @@ export class DemoHermes {
       case 'commands.catalog':
         return { commands: [] }
       default:
+        if (method.startsWith('pet.') && demoPets()) return demoPetRpc(method)
         throw missing(`rpc ${method}`)
     }
   }

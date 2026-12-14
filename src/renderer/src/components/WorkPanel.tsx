@@ -38,6 +38,8 @@ import { useFittedMenu } from '../state/menuFit'
 import { useScrollReach } from '../state/scrollReach'
 import type { WaitingRow } from '../state/needsYou'
 import { Orb } from './Orb'
+import { $petsShown, usePet, useStore } from '../state/pets'
+import { PetSprite } from './PetSprite'
 
 interface Props {
   profile?: string
@@ -75,10 +77,18 @@ function keepsNativeMenu(card: Element, target: Element): boolean {
 /** What a refusal on a card was about: once a refresh changes any of it, the refusal is stale. */
 const workStamp = (item: WorkItem) => `${item.status}|${item.updatedAt}|${item.closed}|${item.pinned}`
 
+/** A working card's mark: the bot's pet running, when it has one and pets are shown, else the working orb. */
+function WorkingMark({ profile }: { profile?: string }) {
+  const shown = useStore($petsShown)
+  const pet = usePet(profile ?? 'default', undefined, shown)
+  return pet ? <PetSprite info={pet} state="run" height={22} /> : <Orb state="working" />
+}
+
 function WorkCard({
   item,
   movingFocus,
   botName,
+  profile,
   busy,
   problem,
   onAct,
@@ -90,6 +100,8 @@ function WorkCard({
   item: WorkItem
   movingFocus: RefObject<string | null>
   botName: string
+  /** The bot's profile: a working card shows its pet at work, when it has one, in the orb's place. */
+  profile?: string
   busy: boolean
   problem: string | null
   onAct: (ref: string, action: WorkCardAction, body?: Record<string, unknown>) => Promise<boolean>
@@ -159,7 +171,7 @@ function WorkCard({
     >
       <div className="work-card-top">
         <span className={`status-mark tone-${tone}`} aria-hidden="true">
-          {mark === 'orb' ? <Orb state="working" /> : <Icon name={mark} />}
+          {mark === 'orb' ? <WorkingMark profile={profile} /> : <Icon name={mark} />}
         </span>
         <button
           className="work-card-head"
@@ -618,6 +630,7 @@ export function WorkPanel({ profile, hidden, botName, snapshot, error, onReload,
       item={item}
       movingFocus={movingFocus}
       botName={botName}
+      profile={profile}
       busy={!!busyByRef[item.ref]}
       problem={problemOf(item)}
       onAct={act}

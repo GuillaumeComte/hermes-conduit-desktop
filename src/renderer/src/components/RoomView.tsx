@@ -26,6 +26,7 @@ import { useRoomCopy } from "../state/useRoomCopies";
 import { ROOM_PEOPLE_PATH, approvalLine, copyHost, copyLine, copyReadOnly, isOver, leaveMessage, outLine, postRow, takesPosts, type CopyApproval, type RoomCopy } from "../state/roomCopies";
 import { gateway } from "../gateway";
 import { BotAvatar, LookFace, RoomFaces } from "./BotsHome";
+import { FacePet } from "./FacePet";
 import { memberLook, personLook, type RoomLooks } from "../state/roomLooks";
 import { askLine, roomChatAgents, wrapUpLine, type RoomChatAgent } from "../state/roomChats";
 import { Composer } from "./Composer";
@@ -327,6 +328,14 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   const peerLook = (memberId: string) => memberLook(looks, room.members.find((m) => m.memberId === memberId));
   /** A person's look by name; in a room someone else hosts, the host's by the host's name. */
   const lookOf = (name?: string) => personLook(looks, name, copy ? copy.from : undefined);
+  // Each member's newest reply: only its pet moves while the member answers, so a long room isn't all moving pets.
+  const lastByMember = useMemo(() => {
+    const last = new Map<string, number>();
+    items.forEach((item, index) => {
+      if (item.kind === "member") last.set(item.memberId, index);
+    });
+    return last;
+  }, [items]);
   const busyNames = status.busy.map(
     (id) => room.members.find((m) => m.memberId === id)?.displayName ?? id,
   );
@@ -693,10 +702,16 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                         aria-label={t("Mention {name}", { name: item.name })}
                         onClick={() => pickMember(item.memberId)}
                       >
-                        <BotAvatar bot={memberBot(item.memberId)!} size={30} />
+                        <span className="room-face">
+                          <BotAvatar bot={memberBot(item.memberId)!} size={30} />
+                          <FacePet profile={memberBot(item.memberId)!.name} height={20} activity={{ running: lastByMember.get(item.memberId) === i && status.busy.includes(item.memberId) }} />
+                        </span>
                       </button>
                     ) : memberBot(item.memberId) ? (
-                      <BotAvatar bot={memberBot(item.memberId)!} size={30} />
+                      <span className="room-face">
+                        <BotAvatar bot={memberBot(item.memberId)!} size={30} />
+                        <FacePet profile={memberBot(item.memberId)!.name} height={20} activity={{ running: lastByMember.get(item.memberId) === i && status.busy.includes(item.memberId) }} />
+                      </span>
                     ) : peerLook(item.memberId) ? (
                       <LookFace look={peerLook(item.memberId)} name={item.name} size={30} />
                     ) : (

@@ -99,6 +99,7 @@ import { useChatOnScreen } from './state/chatOnScreen'
 import { useComputerInUse } from './state/computerInUse'
 import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
+import { FloatingPet } from './components/FloatingPet'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
@@ -744,6 +745,11 @@ function Shell({
   const runningStatus = useTranscriptValue(transcriptStore, state => state.status)
   // The open reply's current step, for its bot's line in the Bots list.
   const liveDoingNow = useTranscriptValue(transcriptStore, state => (state.running ? liveDoing(state.items, state.status) : null))
+  // Whether the chat's last turn ended in an error, for its pet's beat as it ends.
+  const lastTurnFailed = useTranscriptValue(transcriptStore, state => {
+    const last = state.items[state.items.length - 1]
+    return last?.kind === 'notice' && last.tone === 'error'
+  })
   const transcriptPlan = useTranscriptValue(transcriptStore, state => state.plan)
 
   // The chat list's profile: a new chat starts in it.
@@ -4932,6 +4938,16 @@ function Shell({
           onClose={() => setOpenDraft(null)}
         />
       ) : null}
+      {/* The on-screen bot's pet, floating over the window (Hermes' pets, petdex). */}
+      <FloatingPet
+        profile={selected.profile ?? chatProfile ?? 'default'}
+        botTitle={chatBot?.title ?? selected.profile ?? 'Hermes'}
+        activity={{ running, doing: liveDoingNow, needsYou: openRequests.length > 0, failed: lastTurnFailed }}
+        requests={openRequests}
+        needsCount={needsCount}
+        onOpenNeeds={() => setSection('needs')}
+        chatTitle={selected.title}
+      />
     </GlowContext.Provider>
   )
 }

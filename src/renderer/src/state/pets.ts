@@ -1,0 +1,428 @@
+/**
+ * Hermes' pets (petdex mascots, hermes-agent docs/user-guide/features/pets.md)
+ * in Conduit: each bot's pet, read from its own profile, and how it moves.
+ *
+ * Hermes keeps a pet per profile (`<HERMES_HOME>/pets/<slug>/`, picked in
+ * `display.pet`), and its gateway serves it: `pet.info` the sprite sheet and
+ * its geometry (sent once per revision), `pet.info.meta` the cheap check,
+ * `pet.gallery`, `pet.select`, `pet.disable` and `pet.thumb` for the picker.
+ * Every call names the bot's profile, so each bot has its own pet, as a bot
+ * is a profile. Conduit draws them: the main window's floating pet for the bot
+ * on screen, and a small one by each bot's face.
+ *
+ * The pose comes from what Conduit already shows about a bot's work, in the
+ * same order as Hermes' `derive_pet_state`: a failed turn, a finished one,
+ * something waiting on you, a step running, thinking, idle.
+ */
+import { useEffect, useSyncExternalStore } from 'react'
+import { atom, type ReadableAtom } from 'nanostores'
+import { t } from '../../../shared/i18n'
+import { gateway, keptGateway } from '../gateway'
+import { isMissingMethod } from './missingMethod'
+
+export type PetState = 'idle' | 'run' | 'review' | 'wave' | 'jump' | 'failed' | 'waiting'
+
+/** `pet.info` as Hermes answers it; every sprite field is absent while the bot has no pet. */
+export interface PetInfo {
+  enabled: boolean
+  slug?: string
+  displayName?: string
+  mime?: string
+  spritesheetBase64?: string
+  spritesheetRevision?: string
+  spritesheetUnchanged?: boolean
+  frameW?: number
+  frameH?: number
+  framesPerState?: number
+  framesByState?: Record<string, number>
+  framesByRow?: Record<string, number>
+  loopMs?: number
+  scale?: number
+  stateRows?: string[]
+}
+
+export interface PetGalleryEntry {
+  slug: string
+  displayName: string
+  installed: boolean
+  spritesheetUrl?: string
+  curated?: boolean | null
+  generated?: boolean
+}
+
+export interface PetGallery {
+  enabled: boolean
+  active: string
+  pets: PetGalleryEntry[]
+}
+
+/** What a bot is doing, as the rest of Conduit already shows it. */
+export interface PetActivity {
+  /** An approval, a question or a workstream waits on you. */
+  needsYou?: boolean
+  /** A turn is running. */
+  running?: boolean
+  /** The running turn's step line (liveDoing.ts), when there is one. */
+  doing?: string | null
+  /** The turn just ended with an error. */
+  failed?: boolean
+  /** The turn just finished. */
+  done?: boolean
+}
+
+/** The pose for a bot's activity, highest first as Hermes orders it: failed, done, waiting on you, a step, thinking, at work, idle. */
+export function petStateFor(activity: PetActivity): PetState {
+  if (activity.failed) return 'failed'
+  if (activity.done) return 'wave'
+  if (activity.needsYou) return 'waiting'
+  if (activity.running) return activity.doing === t('Thinking…') ? 'review' : 'run'
+  return 'idle'
+}
+
+export const DEFAULT_FRAME_W = 192
+export const DEFAULT_FRAME_H = 208
+/** Hermes' own default for `display.pet.scale`. */
+export const DEFAULT_PET_SCALE = 0.33
+
+/** The rows of a petdex/Codex sheet, top to bottom, when Hermes doesn't name them. */
+export const DEFAULT_STATE_ROWS = ['idle', 'running-right', 'running-left', 'waving', 'jumping', 'failed', 'waiting', 'running', 'review']
+
+const STATE_ROWS: Record<PetState, string[]> = {
+  idle: ['idle'],
+  wave: ['wave', 'waving'],
+  jump: ['jump', 'jumping'],
+  run: ['run', 'running'],
+  failed: ['failed'],
+  review: ['review'],
+  waiting: ['waiting']
+}
+
+/**
+ * The sheet row and how many frames it has for a pose. A pose the sheet has no frames for
+ * (an older 8-row sheet has no `waiting`) plays idle, as Hermes does.
+ */
+export function petRow(info: PetInfo, state: PetState): { row: number; frames: number } {
+  const rows = info.stateRows?.length ? info.stateRows : DEFAULT_STATE_ROWS
+  const fallback = Math.max(1, info.framesPerState ?? 6)
+  const indexOf = (pose: PetState) => {
+    for (const name of STATE_ROWS[pose]) {
+      const index = rows.indexOf(name)
+      if (index >= 0) return index
+    }
+    return -1
+  }
+  const count = (pose: PetState) => info.framesByState?.[pose] ?? fallback
+  const row = indexOf(state)
+  if (row >= 0 && count(state) > 0) return { row, frames: count(state) }
+  return { row: Math.max(0, indexOf('idle')), frames: Math.max(1, count('idle')) }
+}
+
+/** A bot's pet, by dashboard (empty: the one on screen) and profile. */
+export const petKey = (host: string | undefined, profile: string | null | undefined) => `${host ?? ''}\n${(profile || 'default').toLowerCase()}`
+
+const NO_PET: PetInfo = { enabled: false }
+
+/** What's known of each pet so far; a key that isn't here hasn't been read. */
+const pets = atom<Record<string, PetInfo>>({})
+/** Dashboards whose Hermes has no pets (an older one): nothing more is asked of them. */
+const unsupported = new Set<string>()
+/** How many on screen ask for each pet, so only those are read again. */
+const watchers = new Map<string, number>()
+const reading = new Map<string, Promise<void>>()
+
+const rpcFor = (host: string) => (host ? keptGateway(host).rpc : gateway.rpc)
+
+function keyParts(key: string): { host: string; profile: string } {
+  const at = key.indexOf('\n')
+  return { host: key.slice(0, at), profile: key.slice(at + 1) }
+}
+
+function publish(key: string, info: PetInfo) {
+  const current = pets.get()
+  if (current[key] === info) return
+  pets.set({ ...current, [key]: info })
+}
+
+/**
+ * Reads a bot's pet: the cheap `pet.info.meta` first, then the sheet only when its revision isn't the one already
+ * held (`knownRevision`, so an unchanged sheet comes back without its bytes).
+ */
+export function readPet(key: string): Promise<void> {
+  const pending = reading.get(key)
+  if (pending) return pending
+  const { host, profile } = keyParts(key)
+  if (unsupported.has(host)) return Promise.resolve()
+  const rpc = rpcFor(host)
+  const run = (async () => {
+    try {
+      const held = pets.get()[key]
+      const meta = await rpc<PetInfo>('pet.info.meta', { profile })
+      if (!meta?.enabled) {
+        publish(key, NO_PET)
+        return
+      }
+      if (held?.enabled && held.spritesheetBase64 && held.slug === meta.slug && held.spritesheetRevision === meta.spritesheetRevision) {
+        if (held.scale !== meta.scale || held.displayName !== meta.displayName) publish(key, { ...held, scale: meta.scale, displayName: meta.displayName })
+        return
+      }
+      const info = await rpc<PetInfo>('pet.info', { profile, knownRevision: held?.slug === meta.slug ? held?.spritesheetRevision : undefined })
+      if (!info?.enabled) publish(key, NO_PET)
+      else if (info.spritesheetUnchanged && held?.spritesheetBase64) publish(key, { ...held, ...info, spritesheetBase64: held.spritesheetBase64 })
+      else if (info.spritesheetBase64) publish(key, info)
+      else publish(key, NO_PET)
+    } catch (error) {
+      if (isMissingMethod(error)) {
+        unsupported.add(host)
+        publish(key, NO_PET)
+      }
+      // Anything else keeps what was shown, and the next round asks again.
+    } finally {
+      reading.delete(key)
+    }
+  })()
+  reading.set(key, run)
+  return run
+}
+
+/** How often a pet on screen is checked for a change made elsewhere (the CLI, Hermes Desktop, the phone). */
+export const PET_RECHECK_MS = 120_000
+let recheck: ReturnType<typeof setInterval> | null = null
+
+let listening = false
+/** Hermes says when a pet changes (`pet.changed`): the pets on screen are read again then, not only on the round. */
+function listenForChanges() {
+  if (listening || typeof window === 'undefined' || !window.conduit?.onEvent) return
+  listening = true
+  window.conduit.onEvent(event => {
+    if (event.type === 'pet.changed') rereadPets('')
+  })
+}
+
+function watch(key: string): () => void {
+  listenForChanges()
+  watchers.set(key, (watchers.get(key) ?? 0) + 1)
+  if (!(key in pets.get())) void readPet(key)
+  if (!recheck) recheck = setInterval(() => {
+    if (document.visibilityState === 'hidden') return
+    for (const each of watchers.keys()) void readPet(each)
+  }, PET_RECHECK_MS)
+  return () => {
+    const left = (watchers.get(key) ?? 1) - 1
+    if (left > 0) watchers.set(key, left)
+    else watchers.delete(key)
+    if (!watchers.size && recheck) {
+      clearInterval(recheck)
+      recheck = null
+    }
+  }
+}
+
+/** Every pet read again now, as Hermes said one changed (`pet.changed`) or Conduit changed one itself. */
+export function rereadPets(host?: string) {
+  for (const key of watchers.keys()) if (host === undefined || keyParts(key).host === host) void readPet(key)
+}
+
+/** A dashboard's pets forgotten, as its Hermes changed (a switch, a sign-in): the next look reads them fresh. */
+export function forgetPets(host = '') {
+  unsupported.delete(host)
+  const kept = Object.fromEntries(Object.entries(pets.get()).filter(([key]) => keyParts(key).host !== host))
+  pets.set(kept)
+  rereadPets(host)
+}
+
+/** A bot's pet, null until it's read or while the bot has none. `host`: another combined dashboard's bot. */
+export function usePet(profile: string | null | undefined, host?: string, active = true): PetInfo | null {
+  const key = petKey(host, profile)
+  useEffect(() => (active ? watch(key) : undefined), [key, active])
+  const all = useSyncExternalStore(listen(pets), () => pets.get(), () => pets.get())
+  const info = active ? all[key] : undefined
+  return info?.enabled && info.spritesheetBase64 ? info : null
+}
+
+/** Whether a bot's pet has been read yet (the picker waits for it before saying "None"). */
+export function usePetRead(profile: string | null | undefined, host?: string): boolean {
+  const key = petKey(host, profile)
+  const all = useSyncExternalStore(listen(pets), () => pets.get(), () => pets.get())
+  return key in all
+}
+
+const listen = (store: ReadableAtom<unknown>) => (callback: () => void) => store.listen(callback)
+
+// —— The picker's calls ————————————————————————————————————————————————————————
+
+/** Every pet the gallery has, and which this bot has installed and picked. Installed ones only when the gallery can't be reached. */
+export async function petGallery(profile: string): Promise<PetGallery> {
+  const result = await gateway.rpc<Partial<PetGallery> | null>('pet.gallery', { profile })
+  return { enabled: Boolean(result?.enabled), active: result?.active ?? '', pets: result?.pets ?? [] }
+}
+
+/** A pet's first idle frame as a picture, for the picker (Conduit's page can't load the gallery's own files). */
+export async function petThumb(profile: string, slug: string, url?: string): Promise<string | null> {
+  const result = await gateway.rpc<{ ok?: boolean; dataUri?: string } | null>('pet.thumb', { profile, slug, url: url ?? '' })
+  return result?.ok && result.dataUri ? result.dataUri : null
+}
+
+/** Gives the bot this pet: Hermes installs it if it has to and makes it the bot's own (`display.pet`). */
+export async function choosePet(profile: string, slug: string): Promise<void> {
+  await gateway.rpc('pet.select', { profile, slug })
+  await readPet(petKey('', profile))
+}
+
+/** Puts the bot's pet away (`display.pet.enabled` off); it stays installed to pick again. */
+export async function turnOffPet(profile: string): Promise<void> {
+  await gateway.rpc('pet.disable', { profile })
+  await readPet(petKey('', profile))
+}
+
+/** Whether this dashboard's Hermes has pets at all. */
+export async function petsServed(profile = 'default'): Promise<boolean> {
+  try {
+    await gateway.rpc('pet.info.meta', { profile })
+    return true
+  } catch (error) {
+    return !isMissingMethod(error)
+  }
+}
+
+/** The gallery for a search: installed and Hermes' curated picks first, then by name; at most `cap` until a search narrows it. */
+export function rankedPets(gallery: PetGallery, query: string, cap = 60): PetGalleryEntry[] {
+  const words = query.trim().toLowerCase()
+  const matches = words ? gallery.pets.filter(p => p.displayName.toLowerCase().includes(words) || p.slug.toLowerCase().includes(words)) : gallery.pets
+  const rank = (p: PetGalleryEntry) => (p.slug === gallery.active ? 0 : p.installed ? 1 : p.curated ? 2 : 3)
+  return [...matches].sort((a, b) => rank(a) - rank(b) || a.displayName.localeCompare(b.displayName)).slice(0, cap)
+}
+
+// —— This computer's choices ———————————————————————————————————————————————————
+
+const SHOW_KEY = 'conduit.pets.show'
+const SIZE_KEY = 'conduit.pets.size'
+const PLACE_KEY = 'conduit.pets.place'
+
+export const PET_SIZE_MIN = 0.5
+export const PET_SIZE_MAX = 2
+
+function readNumber(key: string, fallback: number): number {
+  try {
+    const value = Number(localStorage.getItem(key))
+    return localStorage.getItem(key) !== null && Number.isFinite(value) ? value : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function write(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // Kept for this run only.
+  }
+}
+
+/** Whether this computer shows pets at all (on until turned off). */
+export const $petsShown = atom<boolean>((() => {
+  try {
+    return localStorage.getItem(SHOW_KEY) !== 'off'
+  } catch {
+    return true
+  }
+})())
+export function showPets(on: boolean) {
+  $petsShown.set(on)
+  write(SHOW_KEY, on ? null : 'off')
+}
+
+/** The floating pet's size on this computer, on top of the size its bot's Hermes keeps (`display.pet.scale`). */
+export const $petSize = atom<number>(clampSize(readNumber(SIZE_KEY, 1)))
+export function clampSize(size: number): number {
+  return Math.min(PET_SIZE_MAX, Math.max(PET_SIZE_MIN, Number.isFinite(size) ? size : 1))
+}
+export function setPetSize(size: number) {
+  const next = clampSize(size)
+  $petSize.set(next)
+  write(SIZE_KEY, next === 1 ? null : String(next))
+}
+
+export function useStore<T>(store: ReadableAtom<T>): T {
+  return useSyncExternalStore(listen(store), () => store.get(), () => store.get())
+}
+
+/**
+ * Where the floating pet sits, as a share of the window from its top left (0 to 1 each way), so a resize keeps it in
+ * the same corner. Null: never moved, so it sits at the bottom right, above the composer's send button.
+ */
+export interface PetPlace {
+  x: number
+  y: number
+}
+
+export function readPetPlace(): PetPlace | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null') as Partial<PetPlace> | null
+    if (value && typeof value.x === 'number' && typeof value.y === 'number' && Number.isFinite(value.x) && Number.isFinite(value.y)) {
+      return { x: Math.min(1, Math.max(0, value.x)), y: Math.min(1, Math.max(0, value.y)) }
+    }
+  } catch {
+    // Never moved.
+  }
+  return null
+}
+
+export function savePetPlace(place: PetPlace | null) {
+  write(PLACE_KEY, place ? JSON.stringify(place) : null)
+}
+
+/** Room the title bar takes at the top: the pet never sits under it, where it couldn't be grabbed. */
+export const TOP_BAND = 44
+const EDGE = 8
+
+/**
+ * The pet's top left in pixels for a place in a window: kept wholly inside the window and below the title bar, so a
+ * smaller window or a place saved on a bigger one can't hide it. A window too short for both keeps it below the bar.
+ */
+export function petPoint(place: PetPlace | null, window: { width: number; height: number }, pet: { width: number; height: number }) {
+  const maxX = Math.max(EDGE, window.width - pet.width - EDGE)
+  const maxY = Math.max(TOP_BAND, window.height - pet.height - EDGE)
+  const at = place ?? { x: 1, y: 0.82 }
+  const x = EDGE + at.x * (maxX - EDGE)
+  const y = TOP_BAND + at.y * (maxY - TOP_BAND)
+  return { x: Math.round(Math.min(maxX, Math.max(EDGE, x))), y: Math.round(Math.min(maxY, Math.max(TOP_BAND, y))) }
+}
+
+/** The place a pet dropped at this top left is kept as. */
+export function placeOf(point: { x: number; y: number }, window: { width: number; height: number }, pet: { width: number; height: number }): PetPlace {
+  const spanX = Math.max(1, window.width - pet.width - 2 * EDGE)
+  const spanY = Math.max(1, window.height - pet.height - EDGE - TOP_BAND)
+  return { x: Math.min(1, Math.max(0, (point.x - EDGE) / spanX)), y: Math.min(1, Math.max(0, (point.y - TOP_BAND) / spanY)) }
+}
+
+// —— Plugins' lines in the bubble (Hermes Desktop's `ctx.pet`) ———————————————
+
+export interface PetLine {
+  pluginId: string
+  pluginName: string
+  id: string
+  text: string
+  tone?: 'info' | 'wait' | 'error' | 'success'
+  until?: number
+}
+
+export const $petLines = atom<PetLine[]>([])
+/** Whether a pet is on screen, for a plugin that shows its own chip when there isn't. */
+export const $petVisible = atom<boolean>(false)
+
+export function sayOnPet(line: PetLine): () => void {
+  const others = $petLines.get().filter(l => !(l.pluginId === line.pluginId && l.id === line.id))
+  $petLines.set([...others, line])
+  if (line.until) {
+    const wait = Math.max(0, line.until - Date.now())
+    setTimeout(() => {
+      if ($petLines.get().includes(line)) $petLines.set($petLines.get().filter(l => l !== line))
+    }, wait)
+  }
+  return () => $petLines.set($petLines.get().filter(l => l !== line))
+}
+
+export function clearPetLines(pluginId: string, id?: string) {
+  $petLines.set($petLines.get().filter(l => l.pluginId !== pluginId || (id !== undefined && l.id !== id)))
+}

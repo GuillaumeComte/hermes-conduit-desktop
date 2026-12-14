@@ -1,0 +1,188 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
+import type { PendingRequest } from '@shared/ipc'
+import {
+  $petLines,
+  $petSize,
+  $petVisible,
+  $petsShown,
+  DEFAULT_FRAME_H,
+  DEFAULT_FRAME_W,
+  DEFAULT_PET_SCALE,
+  petPoint,
+  petStateFor,
+  placeOf,
+  readPetPlace,
+  savePetPlace,
+  usePet,
+  useStore,
+  type PetActivity,
+  type PetPlace
+} from '../state/pets'
+import { PetSprite } from './PetSprite'
+import { RequestCard } from './RequestCard'
+
+/** How long a finished or failed turn's beat plays before the pet settles. */
+const BEAT_MS = 1600
+/** A press that moves less than this is a click, not a drag. */
+const DRAG_SLOP = 4
+
+interface Props {
+  /** The bot whose chat is on screen: its pet is the one shown. */
+  profile: string | null | undefined
+  botTitle: string
+  activity: PetActivity
+  /** The on-screen chat's approvals and questions: the first is answered right in the bubble. */
+  requests: readonly PendingRequest[]
+  /** Everything waiting on you, in every chat and on every dashboard. */
+  needsCount: number
+  onOpenNeeds?: () => void
+  chatTitle?: string
+}
+
+/**
+ * The bot on screen's pet, floating over the main window as in Hermes
+ * Desktop: drag it anywhere, and it stays there, kept wholly inside the window
+ * and below the title bar as the window changes size. It faces the middle of
+ * the window, and its pose follows the chat's turn.
+ *
+ * Its bubble shows what waits on you: the chat's approval or question, to
+ * answer right there, and how many more wait in Needs you; plugins' lines
+ * (`ctx.pet.say`) under their names. A click on the pet opens or closes it.
+ */
+export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle }: Props) {
+  const shown = useStore($petsShown)
+  const info = usePet(profile, undefined, shown)
+  const size = useStore($petSize)
+  const lines = useStore($petLines)
+  const [place, setPlace] = useState<PetPlace | null>(readPetPlace)
+  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
+  const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight })
+  const [open, setOpen] = useState(false)
+  const beat = useTurnBeat(activity)
+
+  useEffect(() => {
+    const resized = () => setView({ width: window.innerWidth, height: window.innerHeight })
+    window.addEventListener('resize', resized)
+    return () => window.removeEventListener('resize', resized)
+  }, [])
+
+  const visible = !!info
+  useLayoutEffect(() => {
+    $petVisible.set(visible)
+    return () => $petVisible.set(false)
+  }, [visible])
+
+  // A newly waiting request opens the bubble; once nothing waits it closes again.
+  const firstRequest = requests[0]
+  useEffect(() => {
+    if (firstRequest) setOpen(true)
+  }, [firstRequest?.id])
+
+  const press = useRef<{ startX: number; startY: number; fromX: number; fromY: number; moved: boolean } | null>(null)
+
+  if (!info) return null
+  const height = Math.round((info.frameH ?? DEFAULT_FRAME_H) * (info.scale ?? DEFAULT_PET_SCALE) * size)
+  const width = Math.round((height * (info.frameW ?? DEFAULT_FRAME_W)) / (info.frameH ?? DEFAULT_FRAME_H))
+  const box = { width, height }
+  const at = drag ?? petPoint(place, view, box)
+  // The sheet's pets face left: one on the window's left half turns to face the middle.
+  const mirror = at.x + width / 2 < view.width / 2
+  // `failed` names how the last turn ended; it shows only as the beat after it ends.
+  const state = petStateFor({ ...activity, failed: beat.failed, done: beat.done })
+  // A plugin's line shows when nothing of the bot's own waits on you, the newest one only, as in Hermes Desktop.
+  const newest = lines.filter(line => !line.until || line.until > Date.now()).at(-1)
+  const liveLines = newest && !(open && firstRequest) ? [newest] : []
+  const more = Math.max(0, needsCount - (firstRequest ? 1 : 0))
+  const bubble = (open && (!!firstRequest || more > 0)) || liveLines.length > 0
+  // The bubble opens on the side with room: above the pet unless it sits near the top.
+  const below = at.y < view.height / 2
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    press.current = { startX: e.clientX, startY: e.clientY, fromX: at.x, fromY: at.y, moved: false }
+  }
+  const onPointerMove = (e: React.PointerEvent) => {
+    const p = press.current
+    if (!p) return
+    const dx = e.clientX - p.startX
+    const dy = e.clientY - p.startY
+    if (!p.moved && Math.hypot(dx, dy) < DRAG_SLOP) return
+    p.moved = true
+    const dropped = petPoint(placeOf({ x: p.fromX + dx, y: p.fromY + dy }, view, box), view, box)
+    setDrag(dropped)
+  }
+  const onPointerUp = (e: React.PointerEvent) => {
+    const p = press.current
+    press.current = null
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+    if (!p) return
+    if (!p.moved) {
+      setOpen(o => !o)
+      return
+    }
+    const next = placeOf({ x: p.fromX + (e.clientX - p.startX), y: p.fromY + (e.clientY - p.startY) }, view, box)
+    setPlace(next)
+    savePetPlace(next)
+    setDrag(null)
+  }
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      setOpen(o => !o)
+    }
+  }
+
+  return (
+    <div className={`floating-pet${drag ? ' dragging' : ''}`} style={{ left: at.x, top: at.y, width, height }}>
+      {bubble ? (
+        <div className={`pet-bubble${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`} role="status">
+          {liveLines.map(line => (
+            <div key={`${line.pluginId}\n${line.id}`} className={`pet-line${line.tone ? ` ${line.tone}` : ''}`}>
+              <span className="pet-line-from">{line.pluginName}</span>
+              <span>{line.text}</span>
+            </div>
+          ))}
+          {open && firstRequest ? <RequestCard request={firstRequest} chatTitle={chatTitle} /> : null}
+          {open && more > 0 && onOpenNeeds ? (
+            <button className="link pet-more" onClick={onOpenNeeds}>
+              {firstRequest ? t('{count} more need you', { count: more }) : t('{count} need you', { count: more })}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <button
+        className="pet-grab"
+        aria-label={t('{bot}’s pet, {pet}', { bot: botTitle, pet: info.displayName ?? info.slug ?? '' })}
+        aria-expanded={bubble}
+        title={info.displayName ?? undefined}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => {
+          press.current = null
+          setDrag(null)
+        }}
+        onKeyDown={onKeyDown}
+      >
+        <PetSprite info={info} state={state} height={height} mirror={mirror} />
+      </button>
+    </div>
+  )
+}
+
+/** A turn's ending as a short beat: a wave once it finishes, the failed pose once it ends in an error. */
+export function useTurnBeat(activity: PetActivity): Pick<PetActivity, 'done' | 'failed'> {
+  const [beat, setBeat] = useState<Pick<PetActivity, 'done' | 'failed'>>({})
+  const was = useRef(activity.running)
+  useEffect(() => {
+    const ended = was.current && !activity.running
+    was.current = activity.running
+    if (!ended) return
+    setBeat(activity.failed ? { failed: true } : { done: true })
+    const timer = setTimeout(() => setBeat({}), BEAT_MS)
+    return () => clearTimeout(timer)
+  }, [activity.running, activity.failed])
+  return beat
+}

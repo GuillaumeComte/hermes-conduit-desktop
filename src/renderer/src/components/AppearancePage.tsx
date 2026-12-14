@@ -40,6 +40,7 @@ import type { PersonPicture } from '../state/useRoomLooks'
 import { YourPicture } from './YourPicture'
 import { BackgroundSetting, type BackgroundBot } from './BackgroundSetting'
 import { SettingsBack } from './SettingsBack'
+import { PetsSetting } from './PetPicker'
 
 const pageTitle = (page: LaunchPage) =>
   page === 'bots'
@@ -321,6 +322,8 @@ export function AppearancePage({
           ))}
         </div>
       </section>
+
+      <PetsSetting bot={bot} />
 
       {children}
 
