@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { FilmMirror, mirrorView, previewWants, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { FilmMirror, mirrorView, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -268,6 +268,16 @@ describe('FilmMirror', () => {
     const host = hostLink({ entries: [{ id: 'entry-0005', at: 1, act: { op: 'approve-cut' }, state: 'waiting' }] })
     await mirrorWith({ 'https://h': host.link }, undefined).inbox('https://h', ['a1b2c3d4e5'])
     expect(host.sent.find(s => s.method === 'POST')!.body).toEqual({ ok: false, why: 'That film isn’t in Studio on the computer any more.' })
+  })
+
+  it('removes the small copies no file of the film has now', () => {
+    const dir = join(folder(), 'proxies')
+    mkdirSync(dir, { recursive: true })
+    for (const n of ['keep.mp4', 'old.mp4', 'old.jpg']) writeFileSync(join(dir, n), 'x')
+    pruneProxies(dir, new Set(['keep.mp4']))
+    expect(existsSync(join(dir, 'keep.mp4'))).toBe(true)
+    expect(existsSync(join(dir, 'old.mp4')) || existsSync(join(dir, 'old.jpg'))).toBe(false)
+    pruneProxies(join(dir, 'missing'), new Set())
   })
 
   it('keeps its notes beside the film', () => {

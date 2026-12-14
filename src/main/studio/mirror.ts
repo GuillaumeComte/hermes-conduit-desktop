@@ -12,7 +12,7 @@
  *   does it, once (`.conduit-studio/mirror.json` keeps the ids done), and the host hears how it went.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -102,6 +102,17 @@ export function previewWants(v: StudioView, dataDir: string): Want[] {
     if (rel && kind) add({ key: rel, src: item.file, kind })
   }
   return [...wants.values()]
+}
+
+/** Removes the small copies in `dir` no file of the film has now (a render tidied, a Shelf file replaced), as Studio tidies its cuts. */
+export function pruneProxies(dir: string, current: Set<string>): void {
+  let names: string[]
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const name of names) if (!current.has(name)) rmSync(join(dir, name), { force: true })
 }
 
 /** What this computer keeps about a film's copy, in its `.conduit-studio/mirror.json`. */
@@ -252,7 +263,10 @@ export class FilmMirror {
       if (code === 403 || code === 404) this.refused.set(host, this.now() + REFUSED_MS)
       throw e
     }
-    if (state.host !== host) writeMirror(film.data, { ...state, host })
+    // Studio was turned off meanwhile: nothing more goes up
+    if (this.stopped) return
+    // read again: an inbox entry done during the PUT wrote its done id
+    if (state.host !== host) writeMirror(film.data, { ...readMirror(film.data), host })
     const tools = this.deps.tools()
     if (tools) this.previewQueue = this.previewQueue.then(() => this.previews(film, v, link, tools)).catch(e => console.warn('Conduit Studio: a preview for the phone did not go up:', (e as Error).message))
   }
@@ -270,6 +284,9 @@ export class FilmMirror {
         await link.http('DELETE', `${at}/preview?computer=${computer}&f=${encodeURIComponent(key)}`, undefined, 30_000).catch(() => {})
         delete state.previews[key]
       }
+    const dir = join(film.data, 'proxies')
+    /** The small copies the film's files have now: the rest are of files changed or gone. */
+    const current = new Set<string>()
     for (const w of wants) {
       if (this.stopped) return
       let stamp: string
@@ -279,11 +296,12 @@ export class FilmMirror {
       } catch {
         continue
       }
-      if (there[w.key] && state.previews[w.key] === stamp) continue
       const kind: ProxyKind = w.kind === 'poster' ? 'image' : w.kind
-      const dir = join(film.data, 'proxies')
+      const name = createHash('sha1').update(`${w.key}\n${stamp}`).digest('hex').slice(0, 20) + PROXY_EXT[kind]
+      current.add(name)
+      if (there[w.key] && state.previews[w.key] === stamp) continue
       mkdirSync(dir, { recursive: true })
-      const out = join(dir, createHash('sha1').update(`${w.key}\n${stamp}`).digest('hex').slice(0, 20) + PROXY_EXT[kind])
+      const out = join(dir, name)
       try {
         if (!existsSync(out)) {
           if (w.kind === 'poster') await poster(tools, w.src, w.frame ?? 0, out, w.fps ?? 30)
@@ -302,6 +320,7 @@ export class FilmMirror {
     }
     state = readMirror(film.data)
     writeMirror(film.data, { ...state, previews: Object.fromEntries(Object.entries(state.previews).filter(([k]) => want.has(k))) })
+    pruneProxies(dir, current)
   }
 
   /** The host says these films have something from the phone waiting (its /studio/next answer). */
