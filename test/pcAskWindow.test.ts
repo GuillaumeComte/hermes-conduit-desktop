@@ -535,18 +535,17 @@ describe('the bar for Run on this computer', () => {
     expect(liveBars()).toHaveLength(0)
   })
 
-  it('any Stop ends screen use too, once, and a later Stop finds none', () => {
+  it('every Stop tells Run on this computer, which ends the bots on the screen lately (issue 1819)', () => {
     const screenStopped = vi.fn()
     initPcControl({ notify: () => undefined, stopped: () => undefined, screenStopped })
     try {
+      // Even with no screen command running now: a bot that used the screen a minute ago stops too.
       stopControl(false)
-      expect(screenStopped).not.toHaveBeenCalled()
+      expect(screenStopped).toHaveBeenLastCalledWith([])
       showScreenBar('Furina', 'Home')
       stopControl(false)
-      expect(screenStopped).toHaveBeenCalledTimes(1)
+      expect(screenStopped).toHaveBeenCalledTimes(2)
       expect(liveBars()).toHaveLength(0)
-      stopControl(false)
-      expect(screenStopped).toHaveBeenCalledTimes(1)
     } finally {
       initPcControl({ notify: () => undefined, stopped: () => undefined })
     }

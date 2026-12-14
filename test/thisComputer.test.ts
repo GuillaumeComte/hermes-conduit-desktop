@@ -371,6 +371,89 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(h.runs.slice(2).map(run => run.command)).toEqual(["cua-driver stop --socket '/tmp/hcua-shared.sock' >/dev/null 2>&1; true"])
   })
 
+  it('the bar’s Stop ends only the bots that used the screen; another bot’s command and grant go on (issue 1819)', async () => {
+    const h = harness(on('atlas', 'nova'), ['chat', 'chat'])
+    const grantOf = async (profile: string) => {
+      const answer = await h.authority.authorize(HOST, 'hermes', `r-${profile}`, authorize(profile))
+      return answer.ok ? answer.result.grant! : ''
+    }
+    const atlas = await grantOf('atlas')
+    const nova = await grantOf('nova')
+    // Nova runs a long build; Atlas drives the screen.
+    const build = h.authority.exec(HOST, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n', grant: nova, command: 'make' } as never)
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant: atlas, command: "cua-driver call click '{}' --socket '/tmp/hcua-a.sock'" } as never)
+    await Promise.resolve()
+    h.authority.stopScreen()
+    expect(h.cancelled).toEqual(["cua-driver call click '{}' --socket '/tmp/hcua-a.sock'"])
+    h.finish[1]!(130)
+    h.finish[0]!(0)
+    expect(await build).toEqual({ ok: true, result: { output: 'ok', exit_code: 0, truncated: false } })
+    // Nova's grant stands; Atlas's chat asks again.
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n2', grant: nova, command: 'ls' } as never)
+    await Promise.resolve()
+    expect(h.runs.map(run => run.command)).toContain('ls')
+    expect(await h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a2', grant: atlas, command: 'ls' } as never)).toMatchObject({ ok: false })
+    // No bot used the screen since: another Stop ends nothing.
+    const before = h.cancelled.length
+    h.authority.stopScreen()
+    expect(h.cancelled).toHaveLength(before)
+    // Settings' Stop is every bot's.
+    h.authority.revoke()
+    expect(h.cancelled).toContain('ls')
+  })
+
+  it('the bar’s Stop leaves a bot whose screen use is long over, and stops one whose use is recent', async () => {
+    const run = async (minutes: number) => {
+      const h = harness(on('atlas'), ['chat'])
+      const answer = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+      const grant = answer.ok ? answer.result.grant! : ''
+      void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant, command: "cua-driver call click '{}' --socket '/tmp/hcua-a.sock'" } as never)
+      h.finish[0]!(0)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      h.tick(minutes * 60_000)
+      void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'b', grant, command: 'make' } as never)
+      await Promise.resolve()
+      h.authority.stopScreen()
+      return h.cancelled
+    }
+    // No bar or driver says it's there after ten minutes.
+    expect(await run(11)).toEqual([])
+    expect(await run(5)).toEqual(['make'])
+  })
+
+  it('the bar’s Stop also ends what a bot Control from Hermes drove runs through Run on this computer', async () => {
+    const h = harness(on('atlas', 'nova'), ['chat', 'chat'])
+    const grantOf = async (profile: string) => {
+      const answer = await h.authority.authorize(HOST, 'hermes', `r-${profile}`, authorize(profile))
+      return answer.ok ? answer.result.grant! : ''
+    }
+    const atlas = await grantOf('atlas')
+    const nova = await grantOf('nova')
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant: atlas, command: 'make' } as never)
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n', grant: nova, command: 'make test' } as never)
+    await Promise.resolve()
+    h.authority.stopScreen([`${HOST}\natlas`])
+    expect(h.cancelled).toEqual(['make'])
+  })
+
+  it('ends the commands of a dashboard whose socket closed, not another’s, and keeps the grant (issue 1815)', async () => {
+    const two = 'https://two.example.com'
+    const h = harness({ on: true, bots: [`${HOST}\natlas`, `${two}\nnova`] }, ['chat', 'chat'])
+    const first = await h.authority.authorize(HOST, 'hermes', 'r1', authorize('atlas'))
+    const second = await h.authority.authorize(two, 'two', 'r2', authorize('nova'))
+    const atlas = first.ok ? first.result.grant! : ''
+    const nova = second.ok ? second.result.grant! : ''
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant: atlas, command: 'sleep 600' } as never)
+    void h.authority.exec(two, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n', grant: nova, command: 'make' } as never)
+    await Promise.resolve()
+    h.authority.closeAsksOf(HOST)
+    expect(h.cancelled).toEqual(['sleep 600'])
+    // Back on a new socket, the chat goes on under its grant.
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a2', grant: atlas, command: 'ls' } as never)
+    await Promise.resolve()
+    expect(h.runs.map(run => run.command)).toEqual(['sleep 600', 'make', 'ls'])
+  })
+
   it('reads the socket a cua-driver command names', () => {
     expect(driverSocket("cua-driver call click '{}' --socket '/tmp/hcua-1.sock'")).toBe('/tmp/hcua-1.sock')
     expect(driverSocket('cua-driver status --socket //./pipe/hcua-2 >/dev/null')).toBe('//./pipe/hcua-2')
