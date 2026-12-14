@@ -81,6 +81,15 @@ describe('moving a film', () => {
     }
     expect(takeArrivals(two, join(root, 'films'), 'hermes-host')).toHaveLength(1)
     expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'failed.json')))).toHaveLength(1)
+    // a record that can't be read fails the move and leaves nothing among the films
+    const bad = tmp()
+    mkdirSync(join(bad, 'cccccccccccccccccccc', 'staging', '.conduit-studio'), { recursive: true })
+    writeFileSync(join(bad, 'cccccccccccccccccccc', 'staging', '.conduit-studio', 'state.json'), '{"cut')
+    writeFileSync(join(bad, 'cccccccccccccccccccc', 'manifest.json'), JSON.stringify({ film: 'c1c2c3c4c5', folder: 'Broken' }))
+    writeFileSync(join(bad, 'cccccccccccccccccccc', 'ready.json'), JSON.stringify({ from: '/pc/Broken' }))
+    expect(takeArrivals(bad, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(existsSync(join(bad, 'cccccccccccccccccccc', 'failed.json'))).toBe(true)
+    expect(existsSync(join(root, 'films', 'Broken'))).toBe(false)
   })
 
   it('reads and writes only inside the film, whatever the other side names', async () => {

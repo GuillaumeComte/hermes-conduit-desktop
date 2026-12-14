@@ -136,9 +136,11 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
       }
       mkdirSync(films, { recursive: true })
       const target = freeFolder(films, manifest.folder || 'Film')
+      // the record is fit for its new place while it's still the move's, so one that can't be read leaves no folder
+      // among the films
+      const staged = join(dir, 'staging', '.conduit-studio', 'state.json')
+      if (existsSync(staged)) writeFileSync(staged, movedState(readFileSync(staged, 'utf8'), from, target, hermes))
       renameSync(join(dir, 'staging'), target)
-      const state = join(target, '.conduit-studio', 'state.json')
-      if (existsSync(state)) writeFileSync(state, movedState(readFileSync(state, 'utf8'), from, target, hermes))
       taken.add(manifest.film)
       out.push({ move, film: manifest.film, folder: target })
     } catch (e) {
