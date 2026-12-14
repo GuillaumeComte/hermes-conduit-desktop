@@ -61,13 +61,30 @@ export function mirrorView(v: StudioView, dataDir: string, roots: string[] = [ho
     const { page: _page, ...plan } = v.plan
     out.plan = plan
   }
+  // a Plan page is the person's writing, not a value: only this computer's folders are hidden in it,
+  // and a page that named one is marked `local` (the phone reads it but changes it only here,
+  // since a save from the phone would be checked against, and would write, the hidden text)
+  delete out.pages
   const named = (value: unknown): unknown => {
     if (typeof value === 'string') return relOf(dataDir, value) ?? value
     if (Array.isArray(value)) return value.map(named)
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, x]) => [k, named(x)]))
     return value
   }
-  return forRemote(named(out), [v.folder, ...roots]) as Record<string, unknown>
+  const hide = [v.folder, ...roots].filter((root): root is string => typeof root === 'string' && root.length > 3)
+  const remote = forRemote(named(out), [v.folder, ...roots]) as Record<string, unknown>
+  remote.pages = (v.pages ?? []).map(page => {
+    const text = hide.reduce((t, root) => t.split(root).join('…'), page.text)
+    return text === page.text ? { ...page } : { ...page, text, local: true }
+  })
+  return remote
+}
+
+/** Whether a Plan page names one of this computer's folders, so the phone sees it `local` (read only). */
+export function pageIsLocal(film: Pick<MirrorFilm, 'view' | 'folder'>, name: string, roots: string[] = [homedir()]): boolean {
+  const page = film.view()?.pages?.find(p => p.name === name)
+  if (!page) return false
+  return [film.folder, ...roots].some(root => typeof root === 'string' && root.length > 3 && page.text.includes(root))
 }
 
 /** A small copy the phone wants: `key` is what the host keeps it under (the file's path in the film, or `posters/<path>.jpg` for a shot's poster). */
@@ -133,9 +150,9 @@ export function pruneProxies(dir: string, current: Set<string>): void {
 
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i
 
-/** The name a file from the phone keeps on the computer: its own, less what a folder can't hold (a Windows device name gets a word after it). */
+/** The name a file from the phone keeps on the computer: its own (composed, so an accent typed as a separate mark stays), less what a folder can't hold (a Windows device name gets a word after it). */
 export function phoneFileName(raw: unknown): string {
-  const name = basename(String(raw ?? '').replace(/\\/g, '/')).replace(/[^\p{L}\p{N}_. -]+/gu, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
+  const name = basename(String(raw ?? '').normalize('NFC').replace(/\\/g, '/')).replace(/[^\p{L}\p{M}\p{N}_. -]+/gu, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
   if (!name) return 'From the phone'
   return RESERVED_NAME.test(name) ? name.replace(/^[^.]+/, (device) => `${device} file`) : name
 }
@@ -433,6 +450,9 @@ export class FilmMirror {
         if (!response.body) throw new Error('The file did not arrive.')
         await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, MAX_UPLOAD_BYTES), file)
         await film.act({ op: 'add-own', paths: [file], ...(typeof act.need === 'string' && act.need ? { need: act.need } : {}) })
+      } else if (act.op === 'page-save' && pageIsLocal(film, String(act.name ?? ''))) {
+        // the phone saw this page with the folders hidden: its save would write that version over the real one
+        return { id: entry.id, ok: false, why: 'That page names folders on this computer, so it’s changed in Studio there.' }
       } else {
         // an act that refuses by its answer, as Studio's window shows it, is not done
         const why = actRefusal(act.op, await film.act(act))
