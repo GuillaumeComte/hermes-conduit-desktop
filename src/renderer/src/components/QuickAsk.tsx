@@ -103,7 +103,9 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   useEffect(() => {
     const mac = window.conduit.platform === 'darwin'
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !running.current && !pickerOpen.current) {
+      // A sheet over the chat (a review's file in the Folder's editor) keeps its Esc: the window stays.
+      const sheetOpen = !!document.querySelector('[role="dialog"][aria-modal="true"]')
+      if (event.key === 'Escape' && !running.current && !pickerOpen.current && !sheetOpen) {
         event.preventDefault()
         window.conduit.hideQuickAsk()
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
