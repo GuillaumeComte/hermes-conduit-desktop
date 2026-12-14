@@ -195,8 +195,12 @@ export class HostEngine {
           left = folder
         }
       }
-      if (left) writeFileSync(file, JSON.stringify({ film: id, folder: left }))
-      else rmSync(file, { force: true })
+      try {
+        if (left) writeFileSync(file, JSON.stringify({ film: id, folder: left }))
+        else rmSync(file, { force: true })
+      } catch (e) {
+        console.warn(`Conduit Studio engine: the release of ${entry?.title ?? id} couldn’t be noted:`, (e as Error).message)
+      }
     }
   }
 

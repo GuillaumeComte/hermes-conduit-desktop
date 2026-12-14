@@ -72,6 +72,15 @@ describe('moving a film', () => {
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'a1b2c3d4e5')).toEqual([])
     expect(JSON.parse(readFileSync(join(again, 'failed.json'), 'utf8')).why).toMatch(/already/)
     expect(existsSync(join(root, 'films', 'Anime 3'))).toBe(false)
+    // two sends ready in the same pass, the engine down for the first: one film
+    const two = tmp()
+    for (const m of ['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb']) {
+      mkdirSync(join(two, m, 'staging'), { recursive: true })
+      writeFileSync(join(two, m, 'manifest.json'), JSON.stringify({ film: 'f6e5d4c3b2', folder: 'Duel' }))
+      writeFileSync(join(two, m, 'ready.json'), JSON.stringify({ from: '/pc/Duel' }))
+    }
+    expect(takeArrivals(two, join(root, 'films'), 'hermes-host')).toHaveLength(1)
+    expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'failed.json')))).toHaveLength(1)
   })
 
   it('reads and writes only inside the film, whatever the other side names', async () => {
