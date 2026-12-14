@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
-import { HOST_COMPUTER, HostEngine, hostRenderer } from '../src/host/engine'
+import { HOST_COMPUTER, HostEngine, hostRenderer, platformWord } from '../src/host/engine'
 import { StdioLink, WIRE_VERSION } from '../src/host/stdioLink'
 
 const dirs: string[] = []
@@ -101,6 +101,10 @@ describe('StdioLink', () => {
     await expect(waiting).rejects.toMatchObject({ name: 'AbortError' })
     hp.toEngine.write(JSON.stringify({ id: 1, ok: true, value: 1 }) + '\n')
     await settle()
+  })
+
+  it('names its platform in the plugin’s words', () => {
+    expect([platformWord('win32'), platformWord('darwin'), platformWord('linux'), platformWord('freebsd')]).toEqual(['windows', 'mac', 'linux', 'linux'])
   })
 
   it('says which wire it speaks first', async () => {

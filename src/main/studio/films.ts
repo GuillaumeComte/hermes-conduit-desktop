@@ -21,6 +21,11 @@ export interface FilmsDeps {
   opened?(p: Production, keep: boolean): void
   /** A production was started by an agent or the person. */
   started?(p: Production): void
+  /**
+   * Every film stays in the list until it is forgotten (Studio's engine on the Hermes host, where the list is the only
+   * way to find a film), instead of the newest KEEP_FILMS; and every film catches up, not only the ones opened lately.
+   */
+  keepAll?: boolean
 }
 
 /** At most this many films in Home's list. */
@@ -64,7 +69,8 @@ export class Films implements StudioHub {
   /** The production goes to the top of Home's list. */
   remember(p: Production): void {
     const list = this.list().filter(e => e.id !== p.id && e.folder !== p.folder)
-    this.write([{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list].slice(0, KEEP_FILMS))
+    const next = [{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list]
+    this.write(this.deps.keepAll ? next : next.slice(0, KEEP_FILMS))
   }
 
   /** A renamed production keeps its place in the list, under its new name. */
@@ -174,7 +180,8 @@ export class Films implements StudioHub {
       }
       setImmediate(() => next(rest))
     }
-    next(catchUpFilms(this.list(), Date.now()))
+    // on the host a bot's film must be open for its next call to find it (forAgent looks among the open ones)
+    next(this.deps.keepAll ? [...this.list()].sort((a, b) => b.opened - a.opened) : catchUpFilms(this.list(), Date.now()))
   }
 
   /** Every open production closes (Studio turned off). */
