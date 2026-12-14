@@ -252,6 +252,9 @@ export class HermesRelay {
       if (!want.has(host)) {
         loop.abort()
         this.loops.delete(host)
+        // back later, it's read from nothing, as after a lost link
+        this.caps.delete(host)
+        this.without.delete(host)
         // its plugin answers what waits for this computer at once, as when Studio goes off
         const link = this.deps.link(host)
         if (link?.isOpen()) void link.http('DELETE', `${BASE}/studio/computer?computer=${encodeURIComponent(this.deps.computer().id)}`).catch(() => {})
