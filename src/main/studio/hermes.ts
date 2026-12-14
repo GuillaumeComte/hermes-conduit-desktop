@@ -82,6 +82,8 @@ export interface RelayDeps {
   incoming(): string
   /** Whether a chat of a dashboard has a turn running now (ChatTurns), so a bot at work in its chat shows as working. */
   running?(host: string, sessionId: string): boolean
+  /** Films kept on that host with something from the phone waiting (FilmMirror.inbox). */
+  films?(host: string, ids: string[]): void
 }
 
 /** A turn left with no word of its end for this long is taken as over (a lost event never leaves a bot working). */
@@ -216,6 +218,8 @@ export class HermesRelay {
   private timer: ReturnType<typeof setInterval> | null = null
   /** Dashboards whose plugin has no Studio, and when to ask again. */
   private without = new Map<string, number>()
+  /** Each Studio dashboard's capabilities, as it last listed them. */
+  private caps = new Map<string, string[]>()
 
   constructor(private deps: RelayDeps) {}
 
@@ -258,6 +262,11 @@ export class HermesRelay {
       }
   }
 
+  /** Whether a dashboard Studio polls listed a capability (the plugin keeping films there: studio-films). */
+  has(host: string, capability: string): boolean {
+    return this.loops.has(host) && !!this.caps.get(host)?.includes(capability)
+  }
+
   private async serves(host: string, link: HermesLink): Promise<boolean> {
     const until = this.without.get(host)
     if (until && Date.now() < until) return false
@@ -266,6 +275,7 @@ export class HermesRelay {
       const caps = Array.isArray(status?.capabilities) ? status.capabilities : []
       if (caps.includes(STUDIO_CAPABILITY)) {
         this.without.delete(host)
+        this.caps.set(host, caps.filter((c): c is string => typeof c === 'string'))
         return true
       }
     } catch {
@@ -295,9 +305,15 @@ export class HermesRelay {
       const me = this.deps.computer()
       const q = new URLSearchParams({ computer: me.id, name: me.name, platform: me.platform, wait: String(WAIT_S) })
       try {
-        const got = await link.http<{ requests?: StudioCall[] }>('GET', `${BASE}/studio/next?${q}`, undefined, (WAIT_S + 15) * 1000, signal)
+        const got = await link.http<{ requests?: StudioCall[]; films?: unknown }>('GET', `${BASE}/studio/next?${q}`, undefined, (WAIT_S + 15) * 1000, signal)
         backoff = 2_000
         for (const call of got?.requests ?? []) void this.handle(host, link, call)
+        const films = Array.isArray(got?.films) ? got.films.filter((f): f is string => typeof f === 'string') : []
+        if (films.length && this.deps.films) {
+          this.deps.films(host, films)
+          // the inbox is being done: the next poll would name the same films at once
+          await wait(1_000, signal)
+        }
       } catch (e) {
         if (signal.aborted) return
         // the route went away (an older plugin after a downgrade): ask about Studio again

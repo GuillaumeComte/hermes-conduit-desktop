@@ -1,0 +1,357 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
+import { proxyArgs } from '../src/main/studio/media'
+import { actRefusal, FilmMirror, mirrorView, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import type { StudioView } from '../src/shared/studio'
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+
+function folder(): string {
+  const d = mkdtempSync(join(tmpdir(), 'studio-mirror-'))
+  dirs.push(d)
+  return d
+}
+
+function viewOf(root: string, extra: Partial<StudioView> = {}): StudioView {
+  const data = join(root, '.conduit-studio')
+  return {
+    id: 'a1b2c3d4e5',
+    title: 'Anime',
+    folder: root,
+    sceneUrl: 'http://127.0.0.1:4100/p/a1b2c3d4e5/scene',
+    page: 'http://127.0.0.1:4100/p/a1b2c3d4e5/page',
+    stageScene: null,
+    scenes: {
+      S1: { id: 'S1', hash: 'h2', version: 2, approved: 'h1', error: null, versionAt: 1, renders: [
+        { hash: 'h1', version: 1, file: join(data, 'renders', 'S1-h1.mp4'), frames: 48, fps: 24, at: 1 },
+        { hash: 'h2', version: 2, file: join(data, 'renders', 'S1-h2.mp4'), frames: 60, at: 2 }
+      ] }
+    },
+    plan: { scenes: [] } as unknown as StudioView['plan'],
+    cuts: { working: { file: join(data, 'cuts', 'working-3f.mp4'), items: [], missing: [], at: 1 }, approved: { items: [], missing: [], at: 0 } },
+    passes: [],
+    notes: [],
+    changes: [],
+    shelf: [
+      { id: 'A-1', sha: 's1', slot: 'Card', title: 'Card', kind: 'image', note: '', by: 'Nahida', version: 1, approved: false, created: 1, file: join(data, 'shelf', 's1.png'), bytes: 4 },
+      { id: 'A-2', sha: 's2', slot: 'Old', title: 'Old', kind: 'video', note: '', by: 'Nahida', version: 1, approved: false, created: 1, file: join(data, 'shelf', 's2.mp4'), bytes: 4, declined: true },
+      { id: 'A-3', sha: 's3', slot: 'Hum', title: 'Hum', kind: 'audio', note: '', by: 'You', version: 1, approved: true, created: 1, file: join(data, 'shelf', 's3.wav'), bytes: 4 }
+    ],
+    needs: [],
+    sources: [{ file: join(root, 'footage', 'take 1.mov'), name: 'take 1.mov', kind: 'video', seconds: 3, uses: [], unused: [], transcript: false }],
+    board: [],
+    idea: '',
+    pages: [],
+    facts: [],
+    agents: [],
+    log: [{ t: 1, m: `rendered ${join(data, 'renders', 'S1-h2.mp4')}` }],
+    queue: [],
+    rendering: null,
+    files: 'http://127.0.0.1:4100/p/a1b2c3d4e5/file?k=secret',
+    problem: null,
+    commands: [],
+    ...extra
+  } as StudioView
+}
+
+describe('mirrorView', () => {
+  it('names Studio files by their path in the film and leaves this computer out', () => {
+    const root = folder()
+    const v = viewOf(root)
+    const m = mirrorView(v, join(root, '.conduit-studio'))
+    for (const k of ['log', 'commands', 'files', 'folder', 'page', 'sceneUrl']) expect(m).not.toHaveProperty(k)
+    const cuts = m.cuts as StudioView['cuts']
+    expect(cuts.working?.file).toBe('cuts/working-3f.mp4')
+    expect((m.scenes as StudioView['scenes']).S1.renders[1].file).toBe('renders/S1-h2.mp4')
+    expect((m.shelf as StudioView['shelf'])[0].file).toBe('shelf/s1.png')
+    // a file outside Studio's folder keeps its name only
+    expect((m.sources as StudioView['sources'])[0].file).toBe('take 1.mov')
+    expect(JSON.stringify(m)).not.toContain(root)
+    expect(JSON.stringify(m)).not.toContain('127.0.0.1')
+  })
+
+  it('leaves out the scene page’s address the plan names, even on the local network', () => {
+    const root = folder()
+    const v = viewOf(root)
+    const m = mirrorView({ ...v, plan: { ...v.plan, page: 'http://192.168.1.10:5173/' } }, join(root, '.conduit-studio'))
+    expect(m.plan).not.toHaveProperty('page')
+    expect(JSON.stringify(m)).not.toContain('192.168.1.10')
+  })
+
+  it('never names a path that leaves Studio’s folder', () => {
+    const data = join(folder(), '.conduit-studio')
+    expect(relOf(data, join(data, 'cuts', 'a.mp4'))).toBe('cuts/a.mp4')
+    expect(relOf(data, join(data, '..', 'x.mp4'))).toBeNull()
+    expect(relOf(data, data + '-other/x.mp4')).toBeNull()
+    expect(relOf(data, null)).toBeNull()
+  })
+})
+
+describe('previewWants', () => {
+  it('asks for both Cuts, a poster of each shot’s shown render and the Shelf files not turned down', () => {
+    const root = folder()
+    const wants = previewWants(viewOf(root), join(root, '.conduit-studio'))
+    expect(wants.map(w => [w.key, w.kind])).toEqual([
+      ['cuts/working-3f.mp4', 'video'],
+      ['posters/renders/S1-h1.mp4.jpg', 'poster'],
+      ['shelf/s1.png', 'image'],
+      ['shelf/s3.wav', 'audio']
+    ])
+    // the approved render's middle frame, at its own rate
+    expect(wants[1]).toMatchObject({ frame: 24, fps: 24 })
+  })
+})
+
+describe('proxyArgs', () => {
+  it('makes small copies, never touching the master', () => {
+    const clip = proxyArgs('video', 'in.mov', 'out.mp4')
+    expect(clip).toEqual(expect.arrayContaining(['-crf', '28', '-b:a', '96k', '+faststart']))
+    expect(clip.join(' ')).toContain("scale='min(960,iw)':-2")
+    expect(proxyArgs('image', 'in.png', 'out.jpg').join(' ')).toContain("scale='min(1600,iw)':-2")
+    expect(proxyArgs('audio', 'in.wav', 'out.m4a')).toEqual(expect.arrayContaining(['-vn', 'aac']))
+    for (const kind of ['video', 'image', 'audio'] as const) expect(proxyArgs(kind, 'in', 'out').at(-1)).toBe('out')
+  })
+})
+
+interface Sent {
+  method: string
+  path: string
+  body?: unknown
+}
+
+function hostLink(o: { entries?: unknown[]; refuse?: number; settleFails?: number; file?: string } = {}) {
+  const sent: Sent[] = []
+  let settleFails = o.settleFails ?? 0
+  const link = {
+    isOpen: () => true,
+    http: async (method: string, path: string, body?: unknown) => {
+      sent.push({ method, path, body })
+      if (method === 'PUT' && o.refuse) throw Object.assign(new Error('refused'), { code: o.refuse })
+      if (path.includes('/inbox?')) return { entries: o.entries ?? [] }
+      if (path.includes('/previews?')) return { previews: {} }
+      if (method === 'POST' && path.includes('/inbox/') && settleFails > 0) {
+        settleFails--
+        throw new Error('dropped')
+      }
+      return { ok: true }
+    },
+    rpc: async () => ({}),
+    studioFile: async (path: string) => {
+      sent.push({ method: 'GET', path })
+      return new Response(o.file ?? 'bytes')
+    },
+    upload: async (path: string) => {
+      sent.push({ method: 'PUT', path })
+      return {}
+    }
+  } as unknown as HermesLink
+  return { link, sent }
+}
+
+function film(root: string, o: { hosts?: string[]; fail?: string } = {}) {
+  const acts: Record<string, unknown>[] = []
+  const f: MirrorFilm = {
+    id: 'a1b2c3d4e5',
+    title: 'Anime',
+    folder: root,
+    data: join(root, '.conduit-studio'),
+    view: () => viewOf(root),
+    botHosts: () => o.hosts ?? [],
+    act: async a => {
+      if (a.op === 'add-own') {
+        const paths = a.paths as string[]
+        acts.push({ ...a, read: readFileSync(paths[0], 'utf8'), name: paths[0].split(/[\\/]/).pop() })
+      } else acts.push(a)
+      if (o.fail) throw new Error(o.fail)
+      return null
+    }
+  }
+  return { f, acts }
+}
+
+function mirrorWith(links: Record<string, HermesLink>, f: MirrorFilm | undefined, o: { serves?: string[] } = {}) {
+  const incoming = folder()
+  return new FilmMirror({
+    hosts: () => Object.keys(links),
+    link: h => links[h] ?? null,
+    computer: () => ({ id: 'asuka-computer-1' }),
+    serves: h => (o.serves ?? Object.keys(links)).includes(h),
+    film: id => (f && id === f.id ? f : undefined),
+    tools: () => null,
+    incoming: () => incoming
+  })
+}
+
+describe('FilmMirror', () => {
+  it('sends the record to the host of the film’s bot and keeps it there', async () => {
+    const root = folder()
+    const main = hostLink()
+    const bots = hostLink()
+    const { f } = film(root, { hosts: ['https://bots'] })
+    const m = mirrorWith({ 'https://main': main.link, 'https://bots': bots.link }, f)
+    await m.push(f.id)
+    expect(main.sent).toEqual([])
+    const put = bots.sent.find(s => s.method === 'PUT')!
+    expect(put.path).toBe('/api/plugins/conduit_push/studio/films/a1b2c3d4e5?computer=asuka-computer-1')
+    expect((put.body as { title: string; view: Record<string, unknown> }).title).toBe('Anime')
+    expect((put.body as { view: Record<string, unknown> }).view).not.toHaveProperty('log')
+    expect(readMirror(f.data).host).toBe('https://bots')
+    // the bot later works from another Hermes: the copy stays where it is
+    const later = film(root, { hosts: ['https://main'] }).f
+    const m2 = mirrorWith({ 'https://main': main.link, 'https://bots': bots.link }, later)
+    await m2.push(later.id)
+    expect(main.sent).toEqual([])
+  })
+
+  it('without a bot, uses the first Hermes that keeps films', async () => {
+    const root = folder()
+    const old = hostLink()
+    const keeps = hostLink()
+    const { f } = film(root)
+    await mirrorWith({ 'https://old': old.link, 'https://keeps': keeps.link }, f, { serves: ['https://keeps'] }).push(f.id)
+    expect(old.sent).toEqual([])
+    expect(keeps.sent.some(s => s.method === 'PUT')).toBe(true)
+  })
+
+  it('a hosted Hermes that refuses films is left alone for a while', async () => {
+    const root = folder()
+    const hosted = hostLink({ refuse: 403 })
+    const { f } = film(root)
+    const m = mirrorWith({ 'https://hosted': hosted.link }, f)
+    await expect(m.push(f.id)).rejects.toThrow('refused')
+    await m.push(f.id)
+    expect(hosted.sent.filter(s => s.method === 'PUT')).toHaveLength(1)
+  })
+
+  it('does each phone entry once, in order, and the host hears how each went', async () => {
+    const root = folder()
+    const entries = [
+      { id: 'entry-0001', at: 1, act: { op: 'change', where: 'cut', cut: 'working', frame: 48, text: 'Hold' }, state: 'waiting' },
+      { id: 'entry-0002', at: 2, act: { op: 'export-cut', cut: 'working' }, state: 'waiting' }
+    ]
+    const host = hostLink({ entries, settleFails: 1 })
+    const { f, acts } = film(root)
+    const m = mirrorWith({ 'https://h': host.link }, f)
+    await m.inbox('https://h', [f.id])
+    // the first answer didn't reach the host: done once anyway
+    expect(acts).toEqual([entries[0].act])
+    expect(readMirror(f.data).done.map(d => d.id)).toEqual(['entry-0001'])
+    await m.inbox('https://h', [f.id])
+    expect(acts).toHaveLength(1)
+    const settled = host.sent.filter(s => s.method === 'POST')
+    expect(settled.map(s => [s.path.split('/inbox/')[1].split('?')[0], s.body])).toEqual([
+      ['entry-0001', { ok: true }],
+      ['entry-0001', { ok: true }],
+      ['entry-0002', { ok: false, why: 'Studio on the computer doesn’t take that from the phone.' }]
+    ])
+  })
+
+  it('says why Studio refused an entry, without this computer’s paths', async () => {
+    const root = folder()
+    const host = hostLink({ entries: [{ id: 'entry-0003', at: 1, act: { op: 'approve-cut', key: 'old' }, state: 'waiting' }] })
+    const { f } = film(root, { fail: `That cut is gone now (${join(root, '.conduit-studio', 'cuts', 'x.mp4')})` })
+    await mirrorWith({ 'https://h': host.link }, f).inbox('https://h', [f.id])
+    const why = (host.sent.find(s => s.method === 'POST')!.body as { why: string }).why
+    expect(why).toContain('That cut is gone now')
+    expect(why).not.toContain(root)
+  })
+
+  it('puts a file from the phone on the Shelf under its own name, for the shot it fills', async () => {
+    const root = folder()
+    const host = hostLink({ entries: [{ id: 'entry-0004', at: 1, act: { op: 'add-own', name: 'IMG_0042.mov', bytes: 4, need: 'N-3' }, state: 'waiting', upload: 'entry-0004.mov' }], file: 'clip' })
+    const { f, acts } = film(root)
+    await mirrorWith({ 'https://h': host.link }, f).inbox('https://h', [f.id])
+    expect(host.sent.find(s => s.path.includes('/upload/'))!.path).toBe('/api/plugins/conduit_push/studio/films/a1b2c3d4e5/upload/entry-0004?computer=asuka-computer-1')
+    expect(acts).toEqual([expect.objectContaining({ op: 'add-own', need: 'N-3', read: 'clip', name: 'IMG_0042.mov' })])
+    expect(host.sent.find(s => s.method === 'POST')!.body).toEqual({ ok: true })
+  })
+
+  it('refuses what waits for a film no longer in Studio, so it doesn’t wait forever', async () => {
+    const host = hostLink({ entries: [{ id: 'entry-0005', at: 1, act: { op: 'approve-cut' }, state: 'waiting' }] })
+    await mirrorWith({ 'https://h': host.link }, undefined).inbox('https://h', ['a1b2c3d4e5'])
+    expect(host.sent.find(s => s.method === 'POST')!.body).toEqual({ ok: false, why: 'That film isn’t in Studio on the computer any more.' })
+  })
+
+  it('tells an act Studio answered without doing from one it did', () => {
+    expect(actRefusal('chat-say', { ok: false, why: 'That agent has no conversation in the Room.' })).toBe('That agent has no conversation in the Room.')
+    expect(actRefusal('chat-say', { ok: true })).toBeNull()
+    expect(actRefusal('answer', null)).toBe('That’s no longer in the film.')
+    expect(actRefusal('decline-asset', null)).toBe('That’s no longer in the film.')
+    expect(actRefusal('submit', null)).toBe('Nothing was waiting to be sent.')
+    expect(actRefusal('approve-cut', 0)).toBe('There’s no Working Cut to approve yet.')
+    expect(actRefusal('approve-cut', 3)).toBeNull()
+    expect(actRefusal('change-remove', undefined)).toBeNull()
+  })
+
+  it('says when no Hermes takes the record yet, so it is sent again', async () => {
+    const root = folder()
+    const { f } = film(root)
+    expect(await mirrorWith({}, f).push(f.id)).toBe(false)
+    expect(await mirrorWith({ 'https://h': hostLink().link }, f).push(f.id)).toBe(true)
+  })
+
+  it('removes the small copies no file of the film has now', () => {
+    const dir = join(folder(), 'proxies')
+    mkdirSync(dir, { recursive: true })
+    for (const n of ['keep.mp4', 'old.mp4', 'old.jpg']) writeFileSync(join(dir, n), 'x')
+    pruneProxies(dir, new Set(['keep.mp4']))
+    expect(existsSync(join(dir, 'keep.mp4'))).toBe(true)
+    expect(existsSync(join(dir, 'old.mp4')) || existsSync(join(dir, 'old.jpg'))).toBe(false)
+    pruneProxies(join(dir, 'missing'), new Set())
+  })
+
+  it('keeps its notes beside the film', () => {
+    const data = join(folder(), '.conduit-studio')
+    expect(readMirror(data)).toEqual({ done: [], previews: {} })
+    writeMirror(data, { host: 'https://h', done: Array.from({ length: 1005 }, (_, i) => ({ id: `e${i}`, ok: true })), previews: { 'cuts/a.mp4': '4:1' } })
+    const back = readMirror(data)
+    expect(back.host).toBe('https://h')
+    expect(back.done).toHaveLength(1000)
+    expect(back.done[0].id).toBe('e5')
+    expect(back.previews).toEqual({ 'cuts/a.mp4': '4:1' })
+    mkdirSync(data, { recursive: true })
+    writeFileSync(join(data, 'mirror.json'), 'not json')
+    expect(readMirror(data)).toEqual({ done: [], previews: {} })
+    expect(existsSync(join(data, 'mirror.json'))).toBe(true)
+  })
+})
+
+describe('HermesRelay films', () => {
+  it('hands the films the host names to the mirror, and knows which hosts keep films', async () => {
+    const named: [string, string[]][] = []
+    let polls = 0
+    const link = {
+      isOpen: () => true,
+      http: async (_m: string, path: string) => {
+        if (path.endsWith('/capabilities')) return { capabilities: ['studio', 'studio-films'] }
+        polls++
+        if (polls === 1) return { requests: [], films: ['a1b2c3d4e5', 7] }
+        await new Promise(r => setTimeout(r, 50))
+        return { requests: [], films: [] }
+      },
+      rpc: async () => ({}),
+      studioFile: async () => new Response(''),
+      upload: async () => ({})
+    } as unknown as HermesLink
+    const relay = new HermesRelay({
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: async () => ({ production: { title: 'x' }, out: {} }),
+      incoming: () => folder(),
+      films: (host, ids) => named.push([host, ids])
+    })
+    relay.start()
+    await new Promise(r => setTimeout(r, 100))
+    expect(named).toEqual([['https://h', ['a1b2c3d4e5']]])
+    expect(relay.has('https://h', 'studio-films')).toBe(true)
+    expect(relay.has('https://other', 'studio-films')).toBe(false)
+    relay.stop()
+  })
+})
