@@ -70306,18 +70306,18 @@
   },
   "Sent to your Hermes host; it shows on the shelf once Studio there takes it.": {
     "de": "An deinen Hermes-Host gesendet; es erscheint im Regal, sobald Studio dort es übernimmt.",
-    "es": "Enviado a tu host de Hermes; aparece en el estante cuando Studio allí lo recibe.",
+    "es": "Enviado a tu host de Hermes; aparece en la estantería cuando Studio allí lo recibe.",
     "fr": "Envoyé à ton hôte Hermes ; il apparaît sur l’étagère dès que Studio là-bas le prend.",
     "id": "Dikirim ke host Hermes kamu; muncul di rak setelah Studio di sana menerimanya.",
     "it": "Inviato al tuo host Hermes; compare sullo scaffale quando Studio lì lo prende.",
     "ja": "Hermes ホストに送りました。そこで Studio が受け取ると棚に表示されます。",
     "ko": "Hermes 호스트로 보냈습니다. 그곳의 Studio가 받으면 선반에 표시됩니다.",
     "pl": "Wysłano na twój host Hermes; pojawi się na półce, gdy Studio tam to przyjmie.",
-    "pt-BR": "Enviado para o seu host do Hermes; aparece na estante quando o Studio de lá o receber.",
+    "pt-BR": "Enviado para o seu host do Hermes; aparece na prateleira quando o Studio de lá o receber.",
     "ru": "Отправлено на ваш хост Hermes; появится на полке, когда Studio там его примет.",
     "tr": "Hermes ana makinene gönderildi; oradaki Studio aldığında rafta görünür.",
-    "zh-Hans": "已发送到你的 Hermes 主机；那里的 Studio 接收后会显示在素材架上。",
-    "zh-Hant": "已傳送到你的 Hermes 主機；那裡的 Studio 接收後會顯示在素材架上。"
+    "zh-Hans": "已发送到你的 Hermes 主机；那里的 Studio 接收后会出现在货架上。",
+    "zh-Hant": "已傳送到你的 Hermes 主機；那裡的 Studio 接收後會出現在架上。"
   },
   "This film plays here from its Working Cut, once Studio on your Hermes host has made one.": {
     "de": "Dieser Film spielt hier aus seinem Arbeitsschnitt, sobald Studio auf deinem Hermes-Host einen gemacht hat.",
@@ -70438,5 +70438,20 @@
     "tr": "Hermes ana makinendeki Studio o filmi alamadı.",
     "zh-Hans": "你的 Hermes 主机上的 Studio 无法接收这部影片。",
     "zh-Hant": "你的 Hermes 主機上的 Studio 無法接收這部影片。"
+  },
+  "That’s on the shelf already.": {
+    "de": "Das liegt schon im Regal.",
+    "es": "Eso ya está en la estantería.",
+    "fr": "C’est déjà sur l’étagère.",
+    "id": "Itu sudah ada di rak.",
+    "it": "È già sullo scaffale.",
+    "ja": "それはもう棚にあります。",
+    "ko": "그건 이미 선반에 있습니다.",
+    "pl": "To już jest na półce.",
+    "pt-BR": "Isso já está na prateleira.",
+    "ru": "Это уже на полке.",
+    "tr": "Bu zaten rafta.",
+    "zh-Hans": "它已经在货架上了。",
+    "zh-Hant": "它已經在架上了。"
   }
 }

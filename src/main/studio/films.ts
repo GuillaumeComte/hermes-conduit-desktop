@@ -3,7 +3,7 @@
  * its film. Conduit's main process (index.ts) and the engine on a Hermes host (Conduit Studio on iPhone, stage 3) keep
  * films the same way; only what makes a production and what follows an open differ, and they come in as deps.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProductionEntry } from '../../shared/studio'
 import { catchUpFilms } from './mirror'
@@ -63,7 +63,10 @@ export class Films implements StudioHub {
   write(list: ProductionEntry[]): void {
     const file = this.deps.registryFile()
     mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, JSON.stringify(list, null, 1))
+    // whole or not at all: the plugin on a Hermes host reads it to tell whether the engine holds films
+    const part = `${file}.${process.pid}.part`
+    writeFileSync(part, JSON.stringify(list, null, 1))
+    renameSync(part, file)
   }
 
   /** The production goes to the top of Home's list. */

@@ -176,6 +176,23 @@ describe('a film whose home is the Hermes host', () => {
     expect(pasted.waiting).toBeUndefined()
   })
 
+  it('says a file the engine hasn’t taken yet is on its way, and one the shelf had is taken', async () => {
+    const link = new FakeHost()
+    let clock = 0
+    const { films } = hostFilms(link)
+    ;(films as unknown as { deps: { now: () => number } }).deps.now = () => (clock += 20_000)
+    await films.refresh()
+    await films.view(FILM, 'http://127.0.0.1:9/h/x/file?k=k')
+    link.settle = () => {}
+    const slow = (await films.act(FILM, { op: 'add-own-bytes', name: 'a.png', bytes: new Uint8Array([1]) })) as { added: string[]; waiting?: boolean; landed: number }
+    expect(slow).toEqual({ added: [], landed: 0, waiting: true })
+    // the same bytes again: the engine takes them, the shelf gains nothing
+    link.settle = e => (e.state = 'applied')
+    ;(films as unknown as { deps: { now: () => number } }).deps.now = Date.now
+    const same = (await films.act(FILM, { op: 'add-own-bytes', name: 'a.png', bytes: new Uint8Array([1]) })) as { added: string[]; landed: number }
+    expect(same).toEqual({ added: [], landed: 1 })
+  })
+
   it('leaves out a film whose id could name a folder outside its cache', async () => {
     const link = new FakeHost()
     link.films.push({ id: '../../evil-film', title: 'Out', computer: HOST_COMPUTER, updated: 1, waiting: 0 }, { id: 'a/b/c/d/e/f', title: 'Deep', computer: HOST_COMPUTER, updated: 1, waiting: 0 })
