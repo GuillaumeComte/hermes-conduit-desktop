@@ -71,7 +71,9 @@ export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; 
       }
       timer ??= setTimeout(() => {
         timer = null
-        load()
+        // hidden since the change: asked once it shows again
+        if (document.hidden) missed = true
+        else load()
       }, HOME_REFRESH_MS)
     }
     const shown = () => {

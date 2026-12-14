@@ -276,7 +276,11 @@ export class FilmMirror {
   private timers = new Map<string, FilmTimer>()
   private refused = new Map<string, number>()
   /** Films a host refused for themselves (another computer keeps it, its record too large), asked again after REFUSED_MS. */
-  private filmRefused = new Map<string, number>()
+  private filmRefused = new Map<string, { until: number; code: number }>()
+
+  private refusedUntil(id: string): number {
+    return this.filmRefused.get(id)?.until ?? 0
+  }
   /** One small copy at a time, so FFmpeg never takes the computer from the person. */
   private previewQueue: Promise<void> = Promise.resolve()
   /** Films whose inbox is being done now. */
@@ -394,7 +398,7 @@ export class FilmMirror {
     if (t.running) return
     // a retry waiting after a failed push gives way to the change's own, a couple of seconds after it; one waiting
     // out a refusal of this film doesn't
-    if (t.timer && (!t.retry || (this.filmRefused.get(id) ?? 0) > this.now())) return
+    if (t.timer && (!t.retry || this.refusedUntil(id) > this.now())) return
     if (t.timer) clearTimeout(t.timer)
     t.retry = false
     const wait = Math.max(0, t.last + PUSH_EVERY_MS - this.now())
@@ -414,20 +418,22 @@ export class FilmMirror {
     try {
       placed = await this.push(id)
     } catch (e) {
-      // a refusal that won't change in 30 s is said once, when it's first heard
-      const code = (e as { code?: number }).code
-      if (!REFUSES_FILM.has(code ?? 0) || !this.filmRefused.has(id)) console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
-      if (REFUSES_FILM.has(code ?? 0)) this.filmRefused.set(id, this.now() + REFUSED_MS)
+      // a refusal that won't change in 30 s is said once, when it's first heard, and again when the reason changes
+      const code = (e as { code?: number }).code ?? 0
+      if (!REFUSES_FILM.has(code) || this.filmRefused.get(id)?.code !== code) console.warn('Conduit Studio: a film’s copy on Hermes did not update:', (e as Error).message)
+      if (REFUSES_FILM.has(code)) this.filmRefused.set(id, { until: this.now() + REFUSED_MS, code })
     } finally {
       t.running = false
       if (placed) this.filmRefused.delete(id)
-      if (t.dirty) this.changed(id)
+      // a change while the PUT was out goes up a couple of seconds later, unless the host just refused this film
+      const refused = this.refusedUntil(id) > this.now()
+      if (t.dirty && !refused) this.changed(id)
       // no Hermes to take it yet (still connecting, its plugin not read, refused for a while) or the PUT failed: try
-      // again, a film the host refused for itself after REFUSED_MS
+      // again, a film the host refused for itself after REFUSED_MS, with whatever changed meanwhile
       else if (!placed && !this.stopped && this.deps.film(id)) {
         t.dirty = true
         t.retry = true
-        t.timer = setTimeout(() => void this.flush(id), Math.max(RETRY_MS, (this.filmRefused.get(id) ?? 0) - this.now()))
+        t.timer = setTimeout(() => void this.flush(id), Math.max(RETRY_MS, this.refusedUntil(id) - this.now()))
         t.timer.unref?.()
       }
     }

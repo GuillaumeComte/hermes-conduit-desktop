@@ -745,6 +745,45 @@ describe('a film a host refuses for itself', () => {
       vi.useRealTimers()
     }
   })
+
+  it('waits too when the film changed while the refused PUT was out, and says a new reason', async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const mirror = new FilmMirror({
+        hosts: () => [],
+        link: () => null,
+        computer: () => ({ id: 'asuka-computer-1' }),
+        serves: () => false,
+        film: id => ({ id }) as unknown as MirrorFilm,
+        tools: () => null,
+        incoming: () => tmpdir()
+      })
+      // a rendering film changes all the time: one change lands inside every PUT
+      let code = 409
+      const push = vi.spyOn(mirror, 'push').mockImplementation(async () => {
+        mirror.changed('f1')
+        throw Object.assign(new Error(`refused ${code}`), { code })
+      })
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(RETRY_MS * 4)
+      expect(push).toHaveBeenCalledTimes(1)
+      // after the wait it goes up with what changed; the same reason isn't said again, a new one is
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(push).toHaveBeenCalledTimes(2)
+      expect(warn).toHaveBeenCalledTimes(1)
+      code = 413
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(push).toHaveBeenCalledTimes(3)
+      expect(warn).toHaveBeenCalledTimes(2)
+      mirror.stop()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('phoneFileName', () => {
