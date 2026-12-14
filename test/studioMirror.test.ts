@@ -294,7 +294,8 @@ describe('FilmMirror', () => {
     // done once; a host still listing it hears the same answer again
     expect(readMirror(f.data).done.map(d => d.id)).toEqual(['entry-0005'])
     const settled = host.sent.filter(s => s.method === 'POST').map(s => s.body)
-    expect(settled.length).toBeGreaterThan(0)
+    // one answer per poll
+    expect(settled).toHaveLength(2)
     for (const body of settled) expect(body).toEqual({ ok: false, why: 'That page names folders on this computer, so it’s changed in Studio there.' })
   })
 
