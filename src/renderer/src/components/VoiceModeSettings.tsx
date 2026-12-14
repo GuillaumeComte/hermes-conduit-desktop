@@ -631,7 +631,7 @@ export function VoiceModeSettings({
           </label>
           <p className="meta settings-caption">
             {t(
-              "Each call's transcript is saved to your Hermes server's history and shows under Voice in Sessions, where you can read it or resume the call. Needs an up-to-date Hermes notifier plugin. Shared by every live voice mode. Applies to the next conversation."
+              "Each call's transcript is saved to your Hermes server's history and shows under Voice in Sessions, where you can read it or resume the call. When Hermes called you, or a call from a long chat ran in a side chat, the save also hands that chat what you said after its last request. Off: nothing is saved and the chat gets no recap after you hang up, though requests and answers sent during the call still go through. Needs an up-to-date Hermes notifier plugin. Shared by every live voice mode. Applies to the next conversation."
             )}
           </p>
           <LiveCallStyleSettings mode={mode} profile={profile} />
