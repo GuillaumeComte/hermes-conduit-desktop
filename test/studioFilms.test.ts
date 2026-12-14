@@ -24,6 +24,32 @@ function fake(folder: string): Production {
 }
 
 describe('Films', () => {
+  it('brings up the films opened lately one a tick, skipping one forgotten meanwhile, until told to stop', async () => {
+    const root = tmp()
+    const films = new Films({ registryFile: () => join(root, 'registry.json'), home: () => join(root, 'home'), create: fake })
+    const a = films.openFolder(join(root, 'a'))
+    films.openFolder(join(root, 'b'))
+    films.openFolder(join(root, 'c'))
+    films.closeAll()
+    const up: string[] = []
+    films.catchUp(id => {
+      up.push(id)
+      // forgotten while the first went up: it stays closed
+      if (up.length === 1) films.forget('id-b')
+    }, () => true)
+    await new Promise(r => setTimeout(r, 30))
+    expect(up).toEqual(['id-c', a.id])
+    expect(films.open.has('id-b')).toBe(false)
+    const again: string[] = []
+    let still = true
+    films.catchUp(id => {
+      again.push(id)
+      still = false
+    }, () => still)
+    await new Promise(r => setTimeout(r, 30))
+    expect(again).toHaveLength(1)
+  })
+
   it('keeps Home’s list newest first, opens a film once, and starts an agent’s film in a folder of its own', () => {
     const root = tmp()
     const opened: [string, boolean][] = []

@@ -141,11 +141,11 @@ describe('render blocks', () => {
   })
 })
 
-function production(folder: string, trust?: CommandTrust) {
+function production(folder: string, trust?: CommandTrust, onHost = false) {
   const renderer: SceneRenderer = { render: async () => ({ frames: 0 }), frames: async () => [] }
   const reach: AgentReach = { capabilities: () => ({ live: true, why: '' }), poke: async () => ({ ok: true }) }
   let t = 1_000_000
-  const p = new Production({ folder, tools: () => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }), renderer, reach, watch: false, now: () => (t += 1000), person: 'Eric', trust, clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key` })
+  const p = new Production({ folder, tools: () => ({ ffmpeg: 'ffmpeg', ffprobe: 'ffprobe' }), renderer, reach, watch: false, now: () => (t += 1000), person: 'Eric', trust, onHost, clipPage: (id, scene) => `http://127.0.0.1:1/p/${id}/clip/${scene}?k=key` })
   alive.push(p)
   return p
 }
@@ -255,6 +255,19 @@ describe('a scene whose command cannot be filled', () => {
     expect((p.planView().scenes[0] as { render_state: string }).render_state).toContain('uses {to}, but the scene has no out')
     // allowing it changes nothing: the plan itself can't run
     expect(p.answerCommand(p.view('', null).commands[0].key, true)).toBe(true)
+    await new Promise(r => setTimeout(r, 300))
+    expect(existsSync(join(folder, 'ran'))).toBe(false)
+  }, 20_000)
+})
+
+describe('a film on a Hermes host', () => {
+  it('runs no render command there, even one allowed, and says it waits for a computer', async () => {
+    const folder = tmp()
+    const p = production(folder, undefined, true)
+    p.setPlanFrom({ scenes: [{ id: 'r', render: { cmd: 'sh', args: ['-c', 'touch ran', '{out}'] } }] }, { files: true, by: 'Claude' })
+    expect(await until(() => !!p.view('', null).scenes.r?.error)).toBe(true)
+    expect(p.view('', null).scenes.r.error).toBe('its command renders only on a computer with Conduit Studio open')
+    p.answerCommand(commandKey({ cmd: 'sh', args: ['-c', 'touch ran', '{out}'] }), true)
     await new Promise(r => setTimeout(r, 300))
     expect(existsSync(join(folder, 'ran'))).toBe(false)
   }, 20_000)

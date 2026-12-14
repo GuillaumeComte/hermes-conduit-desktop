@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProductionEntry } from '../../shared/studio'
+import { catchUpFilms } from './mirror'
 import { DATA_DIR, type Production } from './production'
 import type { AgentInfo, StudioHub } from './server'
 
@@ -153,6 +154,27 @@ export class Films implements StudioHub {
     this.write(all.filter(x => x.id !== id))
     if (this.lastUsed === id) this.lastUsed = null
     return all.filter(x => x.id === id)
+  }
+
+  /**
+   * A host started keeping films (Studio started, the link came back, its plugin was updated): the films opened lately
+   * (catchUpFilms) go up now through `changed`, not only when one next changes, so the phone isn't left with an old copy,
+   * or none. One film a tick, so a start with several never holds the process; it stops once `still` turns false, and a
+   * film forgotten meanwhile stays closed.
+   */
+  catchUp(changed: (id: string) => void, still: () => boolean): void {
+    const next = (left: ProductionEntry[]) => {
+      const [e, ...rest] = left
+      if (!e || !still()) return
+      try {
+        const kept = this.open.get(e.id) ?? (this.list().some(x => x.id === e.id) && existsSync(join(e.folder, DATA_DIR)) ? this.openFolder(e.folder, false) : undefined)
+        if (kept) changed(kept.id)
+      } catch (err) {
+        console.warn('Conduit Studio: a film’s copy on Hermes was not brought up to date:', (err as Error).message)
+      }
+      setImmediate(() => next(rest))
+    }
+    next(catchUpFilms(this.list(), Date.now()))
   }
 
   /** Every open production closes (Studio turned off). */

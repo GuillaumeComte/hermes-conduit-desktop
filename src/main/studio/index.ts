@@ -18,7 +18,7 @@ import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { ChatTurns, HermesRelay, reachWith, type HermesLink } from './hermes'
-import { FILMS_CAPABILITY, FilmMirror, catchUpFilms, type MirrorFilm } from './mirror'
+import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from './mirror'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
@@ -199,21 +199,7 @@ export function setStudioHermes(h: typeof hermesHosts): void {
  */
 function catchUp(): void {
   const owner = mirror
-  if (!owner) return
-  // one film a tick, so a start with several to bring up never holds the window
-  const next = (left: ProductionEntry[]) => {
-    const [e, ...rest] = left
-    if (!e || mirror !== owner) return
-    try {
-      // a film forgotten from Home meanwhile stays closed
-      const kept = productions.get(e.id) ?? (films.list().some(x => x.id === e.id) && existsSync(join(e.folder, DATA_DIR)) ? films.openFolder(e.folder, false) : undefined)
-      if (kept) owner.changed(kept.id)
-    } catch (err) {
-      console.warn('Conduit Studio: a film’s copy on Hermes was not brought up to date:', (err as Error).message)
-    }
-    setImmediate(() => next(rest))
-  }
-  next(catchUpFilms(films.list(), Date.now()))
+  if (owner) films.catchUp(id => owner.changed(id), () => mirror === owner)
 }
 
 /** A film as its copy on Hermes needs it: its view, its bots' hosts and the person's acts. */
