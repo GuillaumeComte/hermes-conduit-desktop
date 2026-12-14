@@ -162,7 +162,7 @@ export interface ConnectionDeps {
   deviceRequest?: (url: string, hermes: string, method: string, params: Record<string, unknown>, id: string, botName?: (profile: string) => string) => Promise<UserDeviceAnswer<object>> | null
   /** Hermes withdrew a request (answered, timed out, its turn stopped): a `device.authorize` card goes. */
   deviceCancel?: (url: string, id: string) => void
-  /** This dashboard's socket closed: its `device.authorize` cards go with their requests. */
+  /** This dashboard's socket closed: its `device.authorize` cards go with their requests, and its running `device.exec` commands end (desktop issue 1815). */
   deviceClosed?: (url: string) => void
   store: ConnectionStore
   /** Opens the system browser for passkeys, not an embedded browser. */

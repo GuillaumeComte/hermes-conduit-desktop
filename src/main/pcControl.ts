@@ -352,7 +352,6 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   // Allowed on the dashboard that asked, not a bot of the same name on another one (desktop issue 729).
   if (!settings.on || !pcAllowed(settings.bots, request.host, request.profile)) return { ok: false, code: 'off' }
   if (!driverPath()) return { ok: false, code: 'unavailable', message: 'The driver isn’t downloaded on this computer yet.' }
-  controlUsed.set(pcAllowKey(request.host, request.profile), Date.now())
   const grant: 'allowed' | undefined = request.needs_ok ? 'allowed' : undefined
   // Counted from here, with no wait since the asks were checked, so no ask shows mid-action.
   running++
@@ -366,6 +365,8 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     executor ??= new Executor(await driver())
     // Linux can't keep the bar out of a whole-screen capture, so it steps aside for one (issue 1394).
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
+    // Counted as on the screen once it acts there: a bar or driver that failed first ran nothing.
+    controlUsed.set(pcAllowKey(request.host, request.profile), Date.now())
     const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
     return { ...result, ...(grant ? { grant } : {}) }
   } catch (error) {
@@ -396,7 +397,8 @@ export function stopControl(tell = true) {
   // this computer too: its bar is gone, so it mustn't keep going without one.
   // The bots that used the screen lately, through either route, stop there; another bot's work goes on
   // (desktop issue 1819). Run on this computer finds its own; these are Control from Hermes' ones.
-  screenUses = 0
+  // screenUses isn't zeroed: each command Stop cancels ends and counts itself off, so a bot that starts
+  // one meanwhile keeps its bar (Muse on #1821).
   const since = Date.now() - SCREEN_RECENT_MS
   const controlBots = [...controlUsed].filter(([, at]) => at >= since).map(([key]) => key)
   controlUsed.clear()
