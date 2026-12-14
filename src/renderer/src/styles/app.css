@@ -335,8 +335,13 @@ a:hover {
   justify-content: center;
 }
 
-.round:hover {
+.round:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.round:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .chatlist-search {
@@ -1554,14 +1559,24 @@ a:hover {
   font-weight: 600;
 }
 
+/* The size of .secondary, so a Save beside its Cancel matches it; the sign-in and lock screens' lone button is taller. */
 .primary {
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 20px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 17px;
   border: 0;
   background: var(--accent-fill);
   color: var(--accent-ink);
   font-weight: 600;
+  font-size: 14px;
+}
+
+.signin-card .primary,
+.locked-screen .primary {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  font-size: inherit;
 }
 
 .primary:disabled {
@@ -2117,6 +2132,11 @@ a:hover {
   font-weight: 600;
   font-size: 14px;
   align-self: flex-start;
+}
+
+.secondary:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 @keyframes spin {
@@ -3115,10 +3135,6 @@ html[data-window='quick'] body {
   align-self: auto;
 }
 
-.room-draft-actions .primary {
-  height: 34px;
-  padding: 0 18px;
-}
 
 .draft-error {
   flex: 1;
@@ -5744,11 +5760,6 @@ html[data-window='quick'] body {
   align-items: center;
 }
 
-.job-actions .primary {
-  height: 34px;
-  padding: 0 18px;
-  border-radius: 17px;
-}
 
 .secondary.danger {
   color: var(--danger);
@@ -7429,11 +7440,6 @@ html[data-window='quick'] body {
   gap: 8px;
 }
 
-.pulse-actions .primary {
-  height: 34px;
-  padding: 0 16px;
-  font-size: 14px;
-}
 
 .pulse-actions .secondary {
   align-self: center;
@@ -11746,11 +11752,6 @@ button.cap-row-text {
   gap: 8px;
   margin-top: 14px;
 }
-/* .primary is sized for the sign-in's full-width button: here it matches Not Now. */
-.consent-actions .primary {
-  height: 34px;
-  padding: 0 18px;
-}
 .consent-row {
   display: flex;
   align-items: center;
@@ -12116,8 +12117,29 @@ button.cap-row-text {
   white-space: pre-wrap;
 }
 
-/* Live Pages: the section's rows are Inbox's, each with a window glyph and its title in full strength. */
+/* Live Pages: the section's rows are Inbox's, each with a window glyph and its title in full strength,
+   as cards that fill the window in as many columns as fit. */
+.live-pages-section .needs-inner {
+  max-width: none;
+}
+
+.inbox-list.live-pages-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+}
+
+.live-pages-list .live-page-row {
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.live-pages-list .live-page-row:hover {
+  background: var(--surface-hover, var(--surface));
+}
+
 .live-pages-search {
+  max-width: 480px;
   margin: 0 0 10px;
   padding-left: 0;
   padding-right: 0;
@@ -19837,7 +19859,7 @@ button.rail-brand-button:hover {
 .inbox-row-title {
   font-size: 13.5px;
   font-weight: 500;
-  color: var(--text-muted, var(--muted));
+  color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -19862,14 +19884,14 @@ button.rail-brand-button:hover {
   margin-left: auto;
   flex-shrink: 0;
   font-size: 11.5px;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
 .inbox-row-preview {
   font-size: 12.5px;
   line-height: 1.45;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -20199,14 +20221,15 @@ button.rail-brand-button:hover {
   white-space: nowrap;
 }
 
-/* Inbox feeds (components/Feeds.tsx, hermes-conduit: Inbox feeds): the Inbox as a mailbox, its boxes beside the one picked. */
+/* Inbox feeds (components/Feeds.tsx, hermes-conduit: Inbox feeds): the Inbox as a mailbox, its boxes beside the one picked,
+   across the whole window as a mail app's are; the boxes keep their own scroll beside a long list of reports. */
 .inbox-mailbox-section .needs-inner {
-  max-width: 1080px;
+  max-width: none;
 }
 .inbox-panes {
   display: grid;
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 24px;
   align-items: start;
 }
 .inbox-mailbox {
@@ -20215,6 +20238,10 @@ button.rail-brand-button:hover {
   gap: 4px;
   position: sticky;
   top: 0;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
 }
 .inbox-mailbox ul {
   list-style: none;
@@ -20230,7 +20257,7 @@ button.rail-brand-button:hover {
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
 }
 .inbox-box {
   width: 100%;
@@ -20257,7 +20284,7 @@ button.rail-brand-button:hover {
   flex-shrink: 0;
   width: 15px;
   height: 15px;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
 }
 .inbox-box-name {
   flex: 1;
@@ -20278,7 +20305,7 @@ button.rail-brand-button:hover {
   width: 11px;
   height: 11px;
   margin-right: -4px;
-  color: var(--text-dim, var(--muted));
+  color: var(--text-3);
   transition: transform 0.15s ease;
 }
 .inbox-folder.open .inbox-folder-chevron {
@@ -20304,7 +20331,7 @@ button.rail-brand-button:hover {
   text-align: center;
   font-variant-numeric: tabular-nums;
   background: var(--surface);
-  color: var(--text-muted, var(--muted));
+  color: var(--text-3);
 }
 .inbox-count.critical {
   background: var(--danger);
@@ -20322,6 +20349,7 @@ button.rail-brand-button:hover {
 }
 .inbox-no-feeds p {
   margin: 0;
+  white-space: normal;
 }
 .inbox-pane {
   min-width: 0;
@@ -20476,6 +20504,9 @@ button.rail-brand-button:hover {
   }
   .inbox-mailbox {
     position: static;
+    max-height: none;
+    padding-right: 0;
+    border-right: 0;
   }
 }
 .feed-settings-actions .danger {
