@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STUDIO_PHONE_FILE_PATH, STUDIO_PREVIEW_PATH } from '../src/main/connection'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { actRefusal, FilmMirror, mirrorView, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, FilmMirror, mirrorView, pageIsLocal, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -83,6 +83,34 @@ describe('mirrorView', () => {
     const m = mirrorView({ ...v, plan: { ...v.plan, page: 'http://192.168.1.10:5173/' } }, join(root, '.conduit-studio'))
     expect(m.plan).not.toHaveProperty('page')
     expect(JSON.stringify(m)).not.toContain('192.168.1.10')
+  })
+
+  it('keeps a Plan page’s words whole, hiding only this computer’s folders, and marks a page that named one', () => {
+    const root = folder()
+    const v = viewOf(root, {
+      pages: [
+        { name: 'Start here', text: '/remind the cast: dusk only', edited: 1, versions: [] },
+        { name: 'Look', text: `Grade like ${root}/refs/dusk.png`, edited: 2, versions: [] },
+        { name: 'Notes', text: 'http://127.0.0.1:4100 is where the scene runs', edited: 3, versions: [] }
+      ]
+    })
+    const pages = mirrorView(v, join(root, '.conduit-studio')).pages as Array<{ name: string; text: string; local?: boolean }>
+    // a page that starts like a path or a loopback page is still the page, not a file name or nothing
+    expect(pages[0]).toMatchObject({ name: 'Start here', text: '/remind the cast: dusk only' })
+    expect(pages[0].local).toBeUndefined()
+    expect(pages[2].text).toBe('http://127.0.0.1:4100 is where the scene runs')
+    // the folder is hidden, and the phone is told it can't change that page
+    expect(pages[1]).toMatchObject({ text: 'Grade like …/refs/dusk.png', local: true })
+    expect(JSON.stringify(pages)).not.toContain(root)
+  })
+
+  it('knows a page the phone sees with folders hidden, so a save from the phone is refused', () => {
+    const root = folder()
+    const v = viewOf(root, { pages: [{ name: 'Look', text: `Grade like ${root}/refs`, edited: 2, versions: [] }, { name: 'Cast', text: 'Two', edited: 1, versions: [] }] })
+    const film = { folder: root, view: () => v }
+    expect(pageIsLocal(film, 'Look', [])).toBe(true)
+    expect(pageIsLocal(film, 'Cast', [])).toBe(false)
+    expect(pageIsLocal(film, 'Gone', [])).toBe(false)
   })
 
   it('never names a path that leaves Studio’s folder', () => {
