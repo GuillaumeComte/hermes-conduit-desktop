@@ -365,7 +365,7 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     executor ??= new Executor(await driver())
     // Linux can't keep the bar out of a whole-screen capture, so it steps aside for one (issue 1394).
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
-    // Counted as on the screen once it acts there: a bar or driver that failed first ran nothing.
+    // Counted as on the screen once it acts, or tries to, there: a bar or driver that failed first ran nothing.
     controlUsed.set(pcAllowKey(request.host, request.profile), Date.now())
     const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
     return { ...result, ...(grant ? { grant } : {}) }

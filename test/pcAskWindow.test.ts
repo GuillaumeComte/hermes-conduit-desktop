@@ -528,6 +528,25 @@ describe('the bar for Run on this computer', () => {
     stopControl(false)
   })
 
+  it('keeps a bar that another command showed after a Stop, until that command ends', () => {
+    vi.useFakeTimers()
+    try {
+      stopControl(false)
+      showScreenBar('Furina', 'Home')
+      stopControl(false)
+      showScreenBar('Raiden', 'Home')
+      // The command Stop cancelled counts itself off; Raiden's still holds the bar.
+      endScreenBar()
+      vi.advanceTimersByTime(120_000)
+      expect(liveBars()).toHaveLength(1)
+      endScreenBar()
+      vi.advanceTimersByTime(61_000)
+      expect(liveBars()).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('takes the bar away at once when the user stopped the command', () => {
     stopControl(false)
     showScreenBar('Furina', 'Home')
