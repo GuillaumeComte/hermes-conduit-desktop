@@ -1,11 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STUDIO_PHONE_FILE_PATH, STUDIO_PREVIEW_PATH } from '../src/main/connection'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { actRefusal, FilmMirror, mirrorView, phoneFileName, previewWants, pruneProxies, readMirror, relOf, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, FilmMirror, mirrorView, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -357,11 +357,42 @@ describe('HermesRelay films', () => {
   })
 })
 
+describe('FilmMirror pacing', () => {
+  it('lets a change go up a couple of seconds after it, not after a waiting retry', async () => {
+    vi.useFakeTimers()
+    try {
+      const mirror = new FilmMirror({
+        hosts: () => [],
+        link: () => null,
+        computer: () => ({ id: 'asuka-computer-1' }),
+        serves: () => false,
+        film: id => ({ id }) as unknown as MirrorFilm,
+        tools: () => null,
+        incoming: () => tmpdir()
+      })
+      const push = vi.spyOn(mirror, 'push').mockResolvedValueOnce(false).mockResolvedValue(true)
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(1)
+      // no Hermes took it, so a retry waits; a change meanwhile goes up on its own pace
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(RETRY_MS)
+      expect(push).toHaveBeenCalledTimes(2)
+      mirror.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('phoneFileName', () => {
   it('keeps the phone’s own name, less what a folder can’t hold', () => {
     expect(phoneFileName('IMG_0001.MOV')).toBe('IMG_0001.MOV')
     expect(phoneFileName('..\\..\\evil:name?.png')).toBe('evil-name-.png')
     expect(phoneFileName('take. ')).toBe('take')
+    expect(phoneFileName('动画 café.mp4')).toBe('动画 café.mp4')
     expect(phoneFileName('')).toBe('From the phone')
   })
 

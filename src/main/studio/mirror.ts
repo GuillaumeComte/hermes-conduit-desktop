@@ -123,8 +123,10 @@ export function pruneProxies(dir: string, current: Set<string>): void {
     if (current.has(name)) continue
     try {
       rmSync(join(dir, name), { force: true })
-    } catch {
-      // still open elsewhere (Windows): the next sweep takes it
+    } catch (e) {
+      // still open elsewhere (Windows): the next sweep takes it; anything else is said
+      const code = (e as NodeJS.ErrnoException).code
+      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') console.warn('Conduit Studio: a small copy could not be tidied:', (e as Error).message)
     }
   }
 }
@@ -133,7 +135,7 @@ const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$
 
 /** The name a file from the phone keeps on the computer: its own, less what a folder can't hold (a Windows device name gets a word after it). */
 export function phoneFileName(raw: unknown): string {
-  const name = basename(String(raw ?? '').replace(/\\/g, '/')).replace(/[^\w. -]+/g, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
+  const name = basename(String(raw ?? '').replace(/\\/g, '/')).replace(/[^\p{L}\p{N}_. -]+/gu, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
   if (!name) return 'From the phone'
   return RESERVED_NAME.test(name) ? name.replace(/^[^.]+/, (device) => `${device} file`) : name
 }
