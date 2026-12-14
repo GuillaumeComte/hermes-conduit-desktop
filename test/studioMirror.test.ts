@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { STUDIO_PHONE_FILE_PATH, STUDIO_PREVIEW_PATH } from '../src/main/connection'
 import { HermesRelay, type HermesLink } from '../src/main/studio/hermes'
 import { proxyArgs } from '../src/main/studio/media'
-import { actRefusal, FilmMirror, mirrorView, pageIsLocal, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
+import { actRefusal, CATCH_UP_DAYS, CATCH_UP_FILMS, catchUpFilms, FilmMirror, mirrorView, pageIsLocal, phoneFileName, previewWants, pruneProxies, PUSH_EVERY_MS, readMirror, relOf, RETRY_MS, writeMirror, type MirrorFilm } from '../src/main/studio/mirror'
 import type { StudioView } from '../src/shared/studio'
 
 const dirs: string[] = []
@@ -400,6 +400,69 @@ describe('HermesRelay films', () => {
     expect(relay.has('https://h', 'studio-films')).toBe(true)
     expect(relay.has('https://other', 'studio-films')).toBe(false)
     relay.stop()
+  })
+})
+
+describe('HermesRelay capabilities', () => {
+  it('says what a host lists, and reads it again from nothing once the link comes back', async () => {
+    const listed: [string[], string[]][] = []
+    let open = true
+    let caps = ['studio']
+    const link = {
+      isOpen: () => open,
+      http: async (_m: string, path: string) => {
+        if (path.endsWith('/capabilities')) return { capabilities: caps }
+        await new Promise(r => setTimeout(r, 20))
+        return { requests: [], films: [] }
+      },
+      rpc: async () => ({}),
+      studioFile: async () => new Response(''),
+      upload: async () => ({})
+    } as unknown as HermesLink
+    const relay = new HermesRelay({
+      hosts: () => ['https://h'],
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: async () => ({ production: { title: 'x' }, out: {} }),
+      incoming: () => folder(),
+      listed: (_h, now, before) => listed.push([now, before])
+    })
+    vi.useFakeTimers()
+    try {
+      relay.start()
+      await vi.advanceTimersByTimeAsync(60)
+      expect(listed).toEqual([[['studio'], []]])
+      expect(relay.has('https://h', 'studio-films')).toBe(false)
+      // Hermes restarted with a newer plugin: lost, then back, it's read again and the gain shows
+      open = false
+      caps = ['studio', 'studio-films']
+      await vi.advanceTimersByTimeAsync(100)
+      expect(relay.has('https://h', 'studio-films')).toBe(false)
+      open = true
+      await vi.advanceTimersByTimeAsync(5_200)
+      expect(listed.at(-1)).toEqual([['studio', 'studio-films'], []])
+      expect(relay.has('https://h', 'studio-films')).toBe(true)
+      // a plugin updated in place, the link never lost: the next read lists what it gained
+      caps = ['studio', 'studio-films', 'later']
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 100)
+      expect(listed.at(-1)).toEqual([['studio', 'studio-films', 'later'], ['studio', 'studio-films']])
+      relay.stop()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('catchUpFilms', () => {
+  it('takes the films opened lately, newest first, five at most', () => {
+    const day = 24 * 60 * 60_000
+    const now = 100 * day
+    const list = Array.from({ length: 8 }, (_, i) => ({ id: `f${i}`, title: `F${i}`, folder: `/f${i}`, opened: now - i * day }))
+    list.push({ id: 'old', title: 'Old', folder: '/old', opened: now - (CATCH_UP_DAYS + 1) * day })
+    const picked = catchUpFilms([...list].reverse(), now)
+    expect(picked.map(e => e.id)).toEqual(['f0', 'f1', 'f2', 'f3', 'f4'])
+    expect(CATCH_UP_FILMS).toBe(5)
+    expect(catchUpFilms([list[8]], now)).toEqual([])
   })
 })
 

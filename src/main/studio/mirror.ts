@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
-import { fpsOf, type StudioView } from '../../shared/studio'
+import { fpsOf, type ProductionEntry, type StudioView } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
 import { capped, forRemote, remoteMessage, type HermesLink } from './hermes'
 import { pageNameKey } from './pages'
@@ -39,6 +39,19 @@ const KEEP_DONE = 1000
 export const PHONE_OPS = new Set(['change', 'change-edit', 'change-remove', 'submit', 'approve-cut', 'approve-asset', 'decline-asset', 'answer', 'keep-suggestion', 'dismiss-suggestion', 'page-save', 'chat-say', 'add-own'])
 /** Parts of the view only this computer's window uses: its log, the render commands it asks about, its server's addresses and its folder. */
 const LOCAL_ONLY = ['log', 'commands', 'files', 'folder', 'page', 'sceneUrl'] as const
+
+/** The films opened here lately whose copy is brought up to date when a host starts keeping films (index.ts catchUp). */
+export const CATCH_UP_FILMS = 5
+export const CATCH_UP_DAYS = 30
+
+/** Of Home's list, the films a host that starts keeping films gets now: opened in the last CATCH_UP_DAYS, newest first, at most CATCH_UP_FILMS. */
+export function catchUpFilms(list: ProductionEntry[], now: number): ProductionEntry[] {
+  const since = now - CATCH_UP_DAYS * 24 * 60 * 60_000
+  return list
+    .filter(e => e.opened >= since)
+    .sort((a, b) => b.opened - a.opened)
+    .slice(0, CATCH_UP_FILMS)
+}
 
 const norm = (p: string) => p.replace(/\\/g, '/')
 

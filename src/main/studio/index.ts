@@ -18,7 +18,7 @@ import { resolvedLanguage } from '../settings'
 import { keepWindowPlace, openingPlace } from '../windowPlaces'
 import { pcControlState } from '../pcControl'
 import { ChatTurns, HermesRelay, reachWith, type HermesLink } from './hermes'
-import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from './mirror'
+import { FILMS_CAPABILITY, FilmMirror, catchUpFilms, type MirrorFilm } from './mirror'
 import { toolVersion, type Tools } from './media'
 import { DATA_DIR, POSTER, Production, forgetGlance, glanceOf, type CommandTrust } from './production'
 import { fileTrust } from './trust'
@@ -197,7 +197,8 @@ function retitle(p: Production): void {
   writeRegistry(list.map(e => (e.id === p.id ? { ...e, title: p.title } : e)))
 }
 
-function openProduction(folder: string): Production {
+/** Opens a production; `keep` false leaves its place in Home's list alone (opened only to bring its copy on Hermes up to date). */
+function openProduction(folder: string, keep = true): Production {
   for (const p of productions.values()) if (p.folder === folder) return p
   const p = new Production({ folder, tools: () => tools, renderer: electronSceneRenderer(), reach, trust: commandTrust, clipPage: (id, scene) => server?.clipPage(id, scene) ?? 'about:blank' })
   p.on('change', () => {
@@ -206,10 +207,22 @@ function openProduction(folder: string): Production {
     mirror?.changed(p.id)
   })
   productions.set(p.id, p)
-  remember(p)
+  if (keep) remember(p)
   if (tools) p.start()
   mirror?.changed(p.id)
   return p
+}
+
+/**
+ * A host started keeping films (Conduit started, the link came back, its plugin was updated): the films opened here
+ * lately go up now, not only when one next changes, so the phone isn't left with an old copy, or none, until the
+ * person opens each one in Studio.
+ */
+function catchUp(): void {
+  for (const e of catchUpFilms(readRegistry(), Date.now())) {
+    const p = productions.get(e.id) ?? (existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder, false) : undefined)
+    if (p) mirror?.changed(p.id)
+  }
 }
 
 /** A film as its copy on Hermes needs it: its view, its bots' hosts and the person's acts. */
@@ -762,7 +775,10 @@ export function startStudio(): Promise<void> {
       },
       incoming: () => join(dataDir(), 'incoming'),
       running: (host, id) => chatTurns.has(host, id),
-      films: (host, ids) => void mirror?.inbox(host, ids)
+      films: (host, ids) => void mirror?.inbox(host, ids),
+      listed: (_host, caps, before) => {
+        if (caps.includes(FILMS_CAPABILITY) && !before.includes(FILMS_CAPABILITY)) catchUp()
+      }
     })
     const filmsRelay = relay
     mirror = new FilmMirror({
