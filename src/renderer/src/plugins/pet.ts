@@ -41,9 +41,9 @@ export function pluginPet(pluginId: string, pluginName: string, tracked: (dispos
         console.warn(`[plugin:${pluginId}] pet.say: more than ${RATE} lines in 10 seconds; this one was dropped`)
         return () => {}
       }
-      said.push(now)
       const words = petText(text)
       if (!words) return () => {}
+      said.push(now)
       const ttl = typeof options.ttlMs === 'number' && Number.isFinite(options.ttlMs) ? Math.min(MAX_TTL, Math.max(MIN_TTL, options.ttlMs)) : DEFAULT_TTL
       const tone = TONES.has(options.tone as Tone) ? (options.tone as Tone) : undefined
       const id = typeof options.id === 'string' && options.id ? options.id : `line-${++counter}`

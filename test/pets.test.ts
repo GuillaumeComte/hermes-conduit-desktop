@@ -135,4 +135,13 @@ describe('a plugin’s line on the pet (ctx.pet)', () => {
     expect(warn).toHaveBeenCalledTimes(2)
     warn.mockRestore()
   })
+
+  it('doesn’t count an empty line against the limit', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pet = pluginPet('quiet', 'Quiet', dispose => dispose)
+    for (let i = 0; i < 12; i++) pet.say('   ')
+    pet.say('still heard')
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
 })

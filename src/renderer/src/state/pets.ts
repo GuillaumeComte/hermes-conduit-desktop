@@ -17,7 +17,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { atom, type ReadableAtom } from 'nanostores'
 import { t } from '../../../shared/i18n'
-import { gateway, keptGateway } from '../gateway'
+import { gateway, keptGateway, shownHostRpc } from '../gateway'
 import { isMissingMethod } from './missingMethod'
 
 export type PetState = 'idle' | 'run' | 'review' | 'wave' | 'jump' | 'failed' | 'waiting'
@@ -222,10 +222,14 @@ export function rereadPets(host?: string) {
   for (const key of watchers.keys()) if (host === undefined || keyParts(key).host === host) void readPet(key)
 }
 
-/** A dashboard's pets forgotten, as its Hermes changed (a switch, a sign-in): the next look reads them fresh. */
-export function forgetPets(host = '') {
-  unsupported.delete(host)
-  const kept = Object.fromEntries(Object.entries(pets.get()).filter(([key]) => keyParts(key).host !== host))
+/**
+ * A dashboard's pets forgotten, as its Hermes changed (a switch, a sign-in), or every dashboard's with no `host`:
+ * the next look reads them fresh, and a Hermes once without pets is asked again.
+ */
+export function forgetPets(host?: string) {
+  if (host === undefined) unsupported.clear()
+  else unsupported.delete(host)
+  const kept = Object.fromEntries(Object.entries(pets.get()).filter(([key]) => host !== undefined && keyParts(key).host !== host))
   pets.set(kept)
   rereadPets(host)
 }
@@ -250,34 +254,37 @@ const listen = (store: ReadableAtom<unknown>) => (callback: () => void) => store
 
 // —— The picker's calls ————————————————————————————————————————————————————————
 
+/** The picker's calls go to the dashboard it was opened on (`host`, Edit Bot's), refused once that isn't shown. */
+const pickerRpc = (host?: string) => (host ? shownHostRpc(host) : gateway.rpc)
+
 /** Every pet the gallery has, and which this bot has installed and picked. Installed ones only when the gallery can't be reached. */
-export async function petGallery(profile: string): Promise<PetGallery> {
-  const result = await gateway.rpc<Partial<PetGallery> | null>('pet.gallery', { profile })
+export async function petGallery(profile: string, host?: string): Promise<PetGallery> {
+  const result = await pickerRpc(host)<Partial<PetGallery> | null>('pet.gallery', { profile })
   return { enabled: Boolean(result?.enabled), active: result?.active ?? '', pets: result?.pets ?? [] }
 }
 
 /** A pet's first idle frame as a picture, for the picker (Conduit's page can't load the gallery's own files). */
-export async function petThumb(profile: string, slug: string, url?: string): Promise<string | null> {
-  const result = await gateway.rpc<{ ok?: boolean; dataUri?: string } | null>('pet.thumb', { profile, slug, url: url ?? '' })
+export async function petThumb(profile: string, slug: string, url?: string, host?: string): Promise<string | null> {
+  const result = await pickerRpc(host)<{ ok?: boolean; dataUri?: string } | null>('pet.thumb', { profile, slug, url: url ?? '' })
   return result?.ok && result.dataUri ? result.dataUri : null
 }
 
 /** Gives the bot this pet: Hermes installs it if it has to and makes it the bot's own (`display.pet`). */
-export async function choosePet(profile: string, slug: string): Promise<void> {
-  await gateway.rpc('pet.select', { profile, slug })
-  await readPet(petKey('', profile))
+export async function choosePet(profile: string, slug: string, host?: string): Promise<void> {
+  await pickerRpc(host)('pet.select', { profile, slug })
+  rereadPets()
 }
 
 /** Puts the bot's pet away (`display.pet.enabled` off); it stays installed to pick again. */
-export async function turnOffPet(profile: string): Promise<void> {
-  await gateway.rpc('pet.disable', { profile })
-  await readPet(petKey('', profile))
+export async function turnOffPet(profile: string, host?: string): Promise<void> {
+  await pickerRpc(host)('pet.disable', { profile })
+  rereadPets()
 }
 
 /** Whether this dashboard's Hermes has pets at all. */
-export async function petsServed(profile = 'default'): Promise<boolean> {
+export async function petsServed(profile = 'default', host?: string): Promise<boolean> {
   try {
-    await gateway.rpc('pet.info.meta', { profile })
+    await pickerRpc(host)('pet.info.meta', { profile })
     return true
   } catch (error) {
     return !isMissingMethod(error)

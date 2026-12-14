@@ -436,7 +436,7 @@ export function BotEditor({ bot, among = [], host: hostProp, onClose, onSaved }:
 
         <section className="pset-section">
           <h2>{t('Pet')}</h2>
-          <PetPicker profile={bot.name} botTitle={draft.title.trim() || bot.title} />
+          <PetPicker profile={bot.name} botTitle={draft.title.trim() || bot.title} host={pageHost} />
           <p className="meta">{t('The bot’s own pet from Hermes’ petdex gallery, shown by its face and floating over the window while its chat is open. Hermes’ terminal and Hermes Desktop show the same one.')}</p>
         </section>
 

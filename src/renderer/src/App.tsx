@@ -100,6 +100,7 @@ import { useComputerInUse } from './state/computerInUse'
 import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
+import { forgetPets } from './state/pets'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
@@ -420,7 +421,10 @@ export function App() {
     forgetKeptAnswers(hostList ? hostList.split('\n') : [])
     void forgetKeptLarge(hostList ? hostList.split('\n') : [])
     forgetHostCaches(hostList ? hostList.split('\n') : [])
+    forgetPets()
   }, [hostList])
+  // Another dashboard shown: the pets on screen are its bots', not the last one's.
+  useEffect(() => forgetPets(''), [url])
 
   // Connection shows only when something's wrong, on the dashboard button (Eric, 2026-11-26), worked out here so
   // the title bar's brand, which stands in for the rail's while a banner is up, shows it too (desktop#594).

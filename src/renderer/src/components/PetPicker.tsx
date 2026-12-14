@@ -29,7 +29,7 @@ import { PetSprite } from './PetSprite'
  * opens on the bot's installed pets and Hermes' picks, and a search finds the
  * rest.
  */
-export function PetPicker({ profile, botTitle }: { profile: string; botTitle: string }) {
+export function PetPicker({ profile, botTitle, host }: { profile: string; botTitle: string; host?: string }) {
   const pet = usePet(profile)
   const read = usePetRead(profile)
   const [served, setServed] = useState<boolean | null>(null)
@@ -42,7 +42,7 @@ export function PetPicker({ profile, botTitle }: { profile: string; botTitle: st
   useEffect(() => {
     let live = true
     setServed(null)
-    void petsServed(profile).then(yes => live && setServed(yes))
+    void petsServed(profile, host).then(yes => live && setServed(yes))
     return () => {
       live = false
     }
@@ -52,14 +52,15 @@ export function PetPicker({ profile, botTitle }: { profile: string; botTitle: st
     if (!open) return
     let live = true
     setGallery(null)
-    petGallery(profile).then(
+    setError(null)
+    petGallery(profile, host).then(
       next => live && setGallery(next),
       e => live && setError(e instanceof Error ? e.message : String(e))
     )
     return () => {
       live = false
     }
-  }, [open, profile])
+  }, [open, profile, host])
 
   const shown = useMemo(() => (gallery ? rankedPets(gallery, query) : []), [gallery, query])
 
@@ -71,8 +72,8 @@ export function PetPicker({ profile, botTitle }: { profile: string; botTitle: st
     setBusy(slug ?? '')
     setError(null)
     try {
-      if (slug) await choosePet(profile, slug)
-      else await turnOffPet(profile)
+      if (slug) await choosePet(profile, slug, host)
+      else await turnOffPet(profile, host)
       setGallery(g => (g ? { ...g, active: slug ?? '', enabled: !!slug, pets: g.pets.map(p => (p.slug === slug ? { ...p, installed: true } : p)) } : g))
     } catch (e) {
       setError(slug ? t('Hermes couldn’t give {bot} that pet: {error}', { bot: botTitle, error: e instanceof Error ? e.message : String(e) }) : t('Hermes couldn’t put the pet away: {error}', { error: e instanceof Error ? e.message : String(e) }))
@@ -114,6 +115,7 @@ export function PetPicker({ profile, botTitle }: { profile: string; botTitle: st
                 key={entry.slug}
                 entry={entry}
                 profile={profile}
+                host={host}
                 chosen={gallery?.enabled === true && gallery.active === entry.slug}
                 busy={busy === entry.slug}
                 disabled={busy !== null}
@@ -131,7 +133,7 @@ export function PetPicker({ profile, botTitle }: { profile: string; botTitle: st
 /** Thumbnails asked for once each while the picker lives; a failed one is asked again on the next look. */
 const thumbs = new Map<string, Promise<string | null>>()
 
-function PetChoice({ entry, profile, chosen, busy, disabled, onPick }: { entry: PetGalleryEntry; profile: string; chosen: boolean; busy: boolean; disabled: boolean; onPick: () => void }) {
+function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { entry: PetGalleryEntry; profile: string; host?: string; chosen: boolean; busy: boolean; disabled: boolean; onPick: () => void }) {
   const [thumb, setThumb] = useState<string | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -142,7 +144,7 @@ function PetChoice({ entry, profile, chosen, busy, disabled, onPick }: { entry: 
       const key = `${profile}\n${entry.slug}`
       let pending = thumbs.get(key)
       if (!pending) {
-        pending = petThumb(profile, entry.slug, entry.spritesheetUrl).catch(() => null)
+        pending = petThumb(profile, entry.slug, entry.spritesheetUrl, host).catch(() => null)
         thumbs.set(key, pending)
         void pending.then(found => {
           if (!found) thumbs.delete(key)

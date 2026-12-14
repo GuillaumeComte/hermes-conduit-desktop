@@ -179,7 +179,11 @@ export function useTurnBeat(activity: PetActivity): Pick<PetActivity, 'done' | '
   useEffect(() => {
     const ended = was.current && !activity.running
     was.current = activity.running
-    if (!ended) return
+    // A new turn ends the beat at once: it never outlives the pause between turns.
+    if (!ended) {
+      if (activity.running) setBeat(current => (current.done || current.failed ? {} : current))
+      return
+    }
     setBeat(activity.failed ? { failed: true } : { done: true })
     const timer = setTimeout(() => setBeat({}), BEAT_MS)
     return () => clearTimeout(timer)
