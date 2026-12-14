@@ -108,7 +108,17 @@ export const PRESS_PROBE = `function (el, key, typing) {
     };
     var BUTTONS = 'button, input[type="submit"], input[type="button"], input[type="image"], input[type="reset"], [role="button"], [role="menuitem"], [role="option"], [role="tab"], summary';
     var LINKS = 'a[href], [role="link"]';
-    var pressed = el.closest ? (el.closest(BUTTONS) || el.closest(LINKS)) : null;
+    // Up past a component's edge too: a control inside a shadow root may sit in a button or link around it.
+    var closestOf = function (node, selector) {
+      for (var n = node; n; ) {
+        var hit = n.closest ? n.closest(selector) : null;
+        if (hit) { return hit; }
+        var root = n.getRootNode ? n.getRootNode() : null;
+        n = root && root.host ? root.host : null;
+      }
+      return null;
+    };
+    var pressed = el.closest ? (closestOf(el, BUTTONS) || closestOf(el, LINKS)) : null;
     var isField = function (node) {
       if (!node || !node.tagName) { return false; }
       if (node.isContentEditable === true) { return true; }
@@ -161,9 +171,20 @@ export const PRESS_PROBE = `function (el, key, typing) {
     };
     var pays = (function () {
       if (/(^|[\\/_.-])(checkout|payments?|pay|billing|purchase|place-?order|order-?(review|confirm|confirmation|summary))([\\/_.-]|$)/i.test(view.location.pathname)) { return true; }
-      var inputs = doc.querySelectorAll('input');
+      // The page and its open shadow roots, nested ones too: the hands reach controls there (desktop#1617).
+      var scopes = [doc];
+      for (var r = 0; r < scopes.length && r < 200; r++) {
+        var every = scopes[r].querySelectorAll('*');
+        for (var e = 0; e < every.length; e++) { if (every[e].shadowRoot) { scopes.push(every[e].shadowRoot); } }
+      }
+      var gather = function (selector) {
+        var found = [];
+        for (var s = 0; s < scopes.length; s++) { found = found.concat(Array.prototype.slice.call(scopes[s].querySelectorAll(selector))); }
+        return found;
+      };
+      var inputs = gather('input');
       for (var i = 0; i < inputs.length && i < 400; i++) { if (secretKind(inputs[i]) === 'card') { return true; } }
-      var frames = doc.querySelectorAll('iframe[src]');
+      var frames = gather('iframe[src]');
       for (var j = 0; j < frames.length && j < 60; j++) {
         var host = '';
         try { host = new URL(frames[j].src, view.location.href).hostname; } catch (err) { continue; }
