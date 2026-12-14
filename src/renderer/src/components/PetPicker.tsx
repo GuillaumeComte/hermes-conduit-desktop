@@ -1,0 +1,215 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '@shared/i18n'
+import {
+  $petSize,
+  $petsShown,
+  PET_SIZE_MAX,
+  PET_SIZE_MIN,
+  choosePet,
+  setPetSize,
+  showPets,
+  useStore,
+  petGallery,
+  petStateFor,
+  petThumb,
+  petsServed,
+  rankedPets,
+  turnOffPet,
+  usePet,
+  usePetRead,
+  type PetGallery,
+  type PetGalleryEntry
+} from '../state/pets'
+import { PetSprite } from './PetSprite'
+
+/**
+ * A bot's pet, picked from Hermes' petdex gallery: the bot's own, kept in its
+ * profile's `display.pet`, so Hermes' terminal and Hermes Desktop show the
+ * same one. None puts it away; it stays installed to pick again. The gallery
+ * opens on the bot's installed pets and Hermes' picks, and a search finds the
+ * rest.
+ */
+export function PetPicker({ profile, botTitle, host }: { profile: string; botTitle: string; host?: string }) {
+  const pet = usePet(profile)
+  const read = usePetRead(profile)
+  const [served, setServed] = useState<boolean | null>(null)
+  const [open, setOpen] = useState(false)
+  const [gallery, setGallery] = useState<PetGallery | null>(null)
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    setServed(null)
+    void petsServed(profile, host).then(yes => live && setServed(yes))
+    return () => {
+      live = false
+    }
+  }, [profile])
+
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    setGallery(null)
+    setError(null)
+    petGallery(profile, host).then(
+      next => live && setGallery(next),
+      e => live && setError(e instanceof Error ? e.message : String(e))
+    )
+    return () => {
+      live = false
+    }
+  }, [open, profile, host])
+
+  const shown = useMemo(() => (gallery ? rankedPets(gallery, query) : []), [gallery, query])
+
+  if (served === false) {
+    return <p className="meta">{t('This Hermes has no pets yet. Update Hermes to give {bot} one.', { bot: botTitle })}</p>
+  }
+
+  const pick = async (slug: string | null) => {
+    setBusy(slug ?? '')
+    setError(null)
+    try {
+      if (slug) await choosePet(profile, slug, host)
+      else await turnOffPet(profile, host)
+      setGallery(g => (g ? { ...g, active: slug ?? '', enabled: !!slug, pets: g.pets.map(p => (p.slug === slug ? { ...p, installed: true } : p)) } : g))
+    } catch (e) {
+      setError(slug ? t('Hermes couldn’t give {bot} that pet: {error}', { bot: botTitle, error: e instanceof Error ? e.message : String(e) }) : t('Hermes couldn’t put the pet away: {error}', { error: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="pet-picker">
+      <div className="pet-current">
+        <span className="pet-current-art">{pet ? <PetSprite info={pet} state={petStateFor({})} height={56} /> : null}</span>
+        <span className="pet-current-name">{pet ? (pet.displayName ?? pet.slug) : read ? t('None') : t('Loading…')}</span>
+        <button className="ask-btn" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          {open ? t('Done') : pet ? t('Change…') : t('Choose…')}
+        </button>
+        {pet ? (
+          <button className="ask-btn" disabled={busy !== null} onClick={() => void pick(null)}>
+            {t('None')}
+          </button>
+        ) : null}
+      </div>
+      {error ? <p className="meta warns">{error}</p> : null}
+      {open ? (
+        <div className="pet-gallery">
+          <input
+            className="cap-search pet-search"
+            type="search"
+            value={query}
+            placeholder={t('Search pets')}
+            aria-label={t('Search pets')}
+            onChange={e => setQuery(e.target.value)}
+          />
+          {!gallery && !error ? <p className="meta">{t('Loading…')}</p> : null}
+          {gallery && !shown.length ? <p className="meta">{query ? t('No pets match “{query}”.', { query }) : t('The gallery couldn’t be read, and {bot} has no pets installed.', { bot: botTitle })}</p> : null}
+          <div className="pet-grid" role="group" aria-label={t('Pets')}>
+            {shown.map(entry => (
+              <PetChoice
+                key={entry.slug}
+                entry={entry}
+                profile={profile}
+                host={host}
+                chosen={gallery?.enabled === true && gallery.active === entry.slug}
+                busy={busy === entry.slug}
+                disabled={busy !== null}
+                onPick={() => void pick(entry.slug)}
+              />
+            ))}
+          </div>
+          {gallery && !query && gallery.pets.length > shown.length ? <p className="meta">{t('Search to see all {count} pets.', { count: gallery.pets.length })}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** Thumbnails asked for once each while the picker lives; a failed one is asked again on the next look. */
+const thumbs = new Map<string, Promise<string | null>>()
+
+function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { entry: PetGalleryEntry; profile: string; host?: string; chosen: boolean; busy: boolean; disabled: boolean; onPick: () => void }) {
+  const [thumb, setThumb] = useState<string | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const element = button.current
+    if (!element) return
+    let live = true
+    const load = () => {
+      const key = `${profile}\n${entry.slug}`
+      let pending = thumbs.get(key)
+      if (!pending) {
+        pending = petThumb(profile, entry.slug, entry.spritesheetUrl, host).catch(() => null)
+        thumbs.set(key, pending)
+        void pending.then(found => {
+          if (!found) thumbs.delete(key)
+        })
+      }
+      void pending.then(found => live && setThumb(found))
+    }
+    // Only the ones scrolled into view are fetched: the gallery has thousands.
+    const io =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver(([seen]) => {
+            if (!seen?.isIntersecting) return
+            io?.disconnect()
+            load()
+          })
+    if (io) io.observe(element)
+    else load()
+    return () => {
+      live = false
+      io?.disconnect()
+    }
+  }, [entry.slug, entry.spritesheetUrl, profile])
+  return (
+    <button ref={button} className={`pet-choice${chosen ? ' on' : ''}`} aria-pressed={chosen} disabled={disabled} onClick={onPick} title={entry.displayName}>
+      <span className="pet-choice-art">{thumb ? <img src={thumb} alt="" draggable={false} /> : null}</span>
+      <span className="pet-choice-name">{busy ? t('Adopting…') : entry.displayName}</span>
+    </button>
+  )
+}
+
+/**
+ * Settings › Appearance › Pets: whether this computer shows pets, how big the
+ * floating one is, and the pet of the bot picked at the top of Settings.
+ * The switch and the size are this computer's; the pet is the bot's own.
+ */
+export function PetsSetting({ bot }: { bot: { name: string; title: string } | null }) {
+  const shown = useStore($petsShown)
+  const size = useStore($petSize)
+  const profile = bot?.name ?? 'default'
+  const title = bot?.title ?? 'Hermes'
+  return (
+    <section className="pset-section">
+      <h2 data-setting="appearance.pets">{t('Pets')}</h2>
+      <p className="meta">{t('A small animated pet for each bot, from Hermes’ petdex gallery. It reacts to what the bot is doing: thinking, running a step, waiting on you, done.')}</p>
+      <label className="toggle" data-setting="appearance.showPets">
+        <input type="checkbox" role="switch" checked={shown} onChange={e => showPets(e.target.checked)} />
+        {t('Show pets on this computer')}
+      </label>
+      {shown ? (
+        <label className="bg-slider pet-size">
+          <span className="bg-slider-name">{t('Size')}</span>
+          <input
+            type="range"
+            min={PET_SIZE_MIN * 100}
+            max={PET_SIZE_MAX * 100}
+            step={10}
+            value={Math.round(size * 100)}
+            onChange={e => setPetSize(Number(e.target.value) / 100)}
+          />
+          <span className="bg-slider-value">{Math.round(size * 100)}%</span>
+        </label>
+      ) : null}
+      <p className="pet-for">{t("{bot}’s pet", { bot: title })}</p>
+      <PetPicker profile={profile} botTitle={title} />
+    </section>
+  )
+}

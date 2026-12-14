@@ -204,7 +204,7 @@ async function load(record: PluginRecord): Promise<void> {
     if (!current()) return
     const taken = $plugins.get().find(each => each.state === 'on' && each.id === shape.id && !(each.host === host && each.folder === folder))
     if (taken) throw new Error(`Another plugin that is on already has the id "${shape.id}"`)
-    const { ctx, dispose } = createPluginContext({ id: shape.id, host })
+    const { ctx, dispose } = createPluginContext({ id: shape.id, name: typeof shape.name === 'string' ? shape.name : undefined, host })
     loaded.set(key, dispose)
     try {
       ;(shape.register as (ctx: unknown) => void)(ctx)

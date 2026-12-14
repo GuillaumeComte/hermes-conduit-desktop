@@ -8,16 +8,19 @@
 import type { ReactNode } from 'react'
 import { $contributions, pluginBackendPath, type Contribution } from './contributions'
 import { shownHostHttp } from '../gateway'
+import { pluginPet } from './pet'
 import { forgetPluginStrings, host as sdkHost, listAppActions, pluginText, registerPluginStrings, runAppAction, SETTINGS_PLUGINS_AREA } from './sdk'
 
 export interface PluginContextOptions {
   id: string
+  /** Its name as the plugin gives it, shown over its lines in the pet's bubble. */
+  name?: string
   /** The dashboard the plugin was read from: its backend calls go there and nowhere else. */
   host: string
 }
 
 type Dispose = () => void
-export function createPluginContext({ id, host }: PluginContextOptions): { ctx: Record<string, unknown>; dispose: Dispose } {
+export function createPluginContext({ id, name, host }: PluginContextOptions): { ctx: Record<string, unknown>; dispose: Dispose } {
   const source = `plugin:${id}`
   const disposers = new Set<Dispose>()
   const tracked = (dispose: Dispose): Dispose => {
@@ -147,7 +150,7 @@ export function createPluginContext({ id, host }: PluginContextOptions): { ctx: 
       )
     },
     files: refusing({ dataFolder: () => 'data' }),
-    pet: { visible: false, say: () => () => {}, clear: () => {} },
+    pet: pluginPet(id, name ?? id, tracked),
     preview: refusing({}),
     // Results are values, at once, as Hermes Desktop gives them.
     runAction: (action: string) => {

@@ -20,6 +20,7 @@ import { HideListButton } from "./HideListButton";
 import { Icon } from "./icons";
 import { Orb } from "./Orb";
 import { orbForDoing } from "../state/liveDoing";
+import { FacePet } from "./FacePet";
 import { inviteRowLine, type RoomInvite } from "../state/roomInvites";
 import { copyLine, copyRoom, isOver, type RoomCopy } from "../state/roomCopies";
 import { draftLine, type RoomDraft } from "../state/roomDrafts";
@@ -1180,6 +1181,7 @@ export function BotsHome({
         <FaceDrop tileKey={tile.key} center={pinned}>
           <BotAvatar bot={bot} size={pinned ? 52 : 30} moving host={tile.own ? undefined : tile.host} />
           {needs || busy ? <WorkRing needs={needs} bot={bot.name} /> : null}
+          <FacePet profile={bot.name} host={tile.own ? undefined : tile.host} height={pinned ? 30 : 20} activity={{ needsYou: needs > 0, running: busy, doing: doingNow }} />
           {dropTarget === tile.key ? (
             <span className="drop-plus" aria-hidden="true">
               <Icon name="plus" />
