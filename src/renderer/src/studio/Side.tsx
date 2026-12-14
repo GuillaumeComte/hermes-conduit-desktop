@@ -17,7 +17,7 @@ import { timecode } from './Timecode'
 import type { Here } from './Film'
 import { stateWord as shelfWord } from './Shelf'
 import { Shape, toolWord } from './Held'
-import { ago, didLine } from './did'
+import { ago, DidLine } from './did'
 import { AgentFace, useLookOf } from './looks'
 
 const AUDIO = /^(mp3|wav|m4a|aac|ogg|flac)$/
@@ -257,7 +257,7 @@ export function Side({
           )}
         </div>
         {/* what it said it's doing is shown only while it works; idle, the last thing it did, with its time */}
-        {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.did ? <div className="status">{didLine(a.did)}</div> : null}
+        {a.status && onWork(a) ? <div className="dim small">{a.name}</div> : a.did ? <div className="status"><DidLine did={a.did} /></div> : null}
         {a.steps?.length && onWork(a) ? (
           <ol className="steps">
             {a.steps.map((x, i) => (

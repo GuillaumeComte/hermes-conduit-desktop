@@ -3517,12 +3517,12 @@ export class Production extends EventEmitter {
       ...(seconds ? { seconds } : {}),
       ...(str(a.note, 600) ? { note: str(a.note, 600) } : {}),
       ...(str(a.tool, MAX_TOOL) ? { tool: str(a.tool, MAX_TOOL) } : {}),
-      // asking again without a shot keeps the one it was for
-      ...(beat ? { beat } : open?.beat ? { beat: open.beat } : {})
+      ...(beat ? { beat } : {})
     } as const
     // another prompt for the same ask keeps the one it replaces, for the person to look back on
     if (open && open.prompt !== prompt) open.earlier = [{ prompt: open.prompt, by: open.promptBy ?? open.by, at: this.now() }, ...(open.earlier ?? [])].slice(0, MAX_EARLIER)
-    const n: Need = open ? Object.assign(open, { shape: undefined, seconds: undefined, note: undefined, tool: undefined, beat: undefined, promptBy: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
+    // asking again changes what it gives and keeps the rest (its shape, length, note, tool and shot)
+    const n: Need = open ? Object.assign(open, { promptBy: undefined }, fields) : { id: `W-${this.now().toString(36)}${this.needs().length}`, slot, by: agentId, created: this.now(), ...fields }
     // another agent asking for the same slot shares the ask, and hears its answer too
     if (open && open.by !== agentId && !open.also?.includes(agentId)) open.also = [...(open.also ?? []), agentId]
     if (!open) this.needs().unshift(n)

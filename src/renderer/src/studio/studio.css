@@ -507,6 +507,15 @@ button.ghost.pressed {
   overflow: hidden;
   display: block;
 }
+/* its glow colour as a ring inside the edge, over the picture, as the main window's faces draw it */
+.face.pictured::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--face) 25%, transparent);
+  pointer-events: none;
+}
 .menu-anchor {
   position: relative;
 }
@@ -2287,6 +2296,14 @@ button.link-inline {
   flex-direction: column;
   gap: 4px;
   width: 120px;
+}
+.sd-given {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.sd-given .prompt-box {
+  flex: 1;
 }
 .sd-ref img {
   width: 120px;
@@ -4139,7 +4156,8 @@ button.ghost.blue {
   text-align: left;
   color: var(--ink-2);
 }
-.pl-item.on {
+.pl-item.on,
+.pl-item.on:hover:not(:disabled) {
   background: var(--raised-2);
   color: var(--ink);
   box-shadow: none;
@@ -4351,7 +4369,8 @@ button.ghost.blue {
   text-align: left;
   font-weight: 400;
 }
-.pg-versions button.on {
+.pg-versions button.on,
+.pg-versions button.on:hover:not(:disabled) {
   background: var(--raised-2);
   color: var(--ink);
   box-shadow: none;

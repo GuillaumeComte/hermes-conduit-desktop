@@ -421,7 +421,12 @@ describe('the Shelf, drawn', () => {
     act$.mockImplementationOnce(() => new Promise(r => (landed = r)))
     act(() => button('Send to').click())
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.readOnly).toBe(true)
+    // and it can't be put away until it settles
+    expect(button('Cancel').disabled).toBe(true)
+    act(() => void element.querySelector('.review .ask textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(element.querySelector('.review .ask')).not.toBeNull()
     await act(async () => landed({ error: 'Still gone' }))
+    expect(element.querySelector('.review .ask .stale')?.textContent).toBe('Still gone')
     expect(element.querySelector<HTMLTextAreaElement>('.review .ask textarea')!.readOnly).toBe(false)
     // a version gone from the shelf takes its draft with it
     expect(drafts.current.has('hero1')).toBe(true)

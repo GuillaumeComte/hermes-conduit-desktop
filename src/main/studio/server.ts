@@ -200,7 +200,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_need',
     description:
-      "Ask the person for an asset you can't make yourself (a still, a shot, a sound) that they will make elsewhere: give the slot it fills and the prompt you would give a generator. Studio shows it on the shelf as needed and, with beat, on that shot in the Plan's shot list and under For you to generate, with the prompt to copy; the person may rewrite the prompt before making it. The file they drop on it becomes that slot's version, approved, and you're told at once, with the prompt it was made from when they changed it (and in studio_notes, needs_answered). Asking again for the same slot updates the ask and keeps the prompt it replaces.",
+      "Ask the person for an asset you can't make yourself (a still, a shot, a sound) that they will make elsewhere: give the slot it fills and the prompt you would give a generator. Studio shows it on the shelf as needed and, with beat, on that shot in the Plan's shot list and under For you to generate, with the prompt to copy; the person may rewrite the prompt before making it. The file they drop on it becomes that slot's version, approved, and you're told at once, with the prompt it was made from when they changed it (and in studio_notes, needs_answered). Asking again for the same slot changes what you give and keeps the rest (kind, shape, seconds, note, beat, tool), and keeps the prompt it replaces.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -801,7 +801,7 @@ export class StudioServer {
         return p.boardView() as unknown as Out
       case 'studio_plan': {
         const before = p.plan().scenes.map(x => x.id)
-        if (changesPlan(a)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
+        if (changesPlan(a, remote)) p.setPlanFrom(a, { files: !remote, by: p.touch(agent)?.name ?? 'an agent' })
         // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
         const now = new Set(p.plan().scenes.map(x => x.id))
         const dropped = before.filter(id => !now.has(id))
@@ -828,7 +828,7 @@ export class StudioServer {
     }
     })()
     // what the person would see it do, for the Room to show while it's idle
-    const did = didOf(name, a, out)
+    const did = didOf(name, a, out, remote)
     if (did) p.did(agent, did)
     return out
   }
@@ -836,10 +836,11 @@ export class StudioServer {
 
 /** The studio_plan keys that change the plan; a call with none of them only reads it. */
 const PLAN_KEYS = ['scenes', 'edit', 'remove', 'rate', 'music', 'page', 'musicIn', 'musicGain', 'musicFadeIn', 'musicFadeOut', 'audio', 'set']
-const changesPlan = (a: Record<string, unknown>) => PLAN_KEYS.some(k => a[k] !== undefined)
+/** A bot on another computer can't give a scene a page (a file), so `page` alone from it changes nothing. */
+const changesPlan = (a: Record<string, unknown>, remote: boolean) => PLAN_KEYS.some(k => a[k] !== undefined && !(remote && k === 'page'))
 
 /** What a tool call did that the person would see, when it did something (a read does nothing). */
-export function didOf(name: string, a: Record<string, unknown>, out: Out): Omit<AgentDid, 'at'> | null {
+export function didOf(name: string, a: Record<string, unknown>, out: Out, remote = false): Omit<AgentDid, 'at'> | null {
   const s = (v: unknown) => (typeof v === 'string' ? v : undefined)
   switch (name) {
     case 'studio_ack':
@@ -855,7 +856,7 @@ export function didOf(name: string, a: Record<string, unknown>, out: Out): Omit<
     case 'studio_need':
       return { kind: 'need', what: s(a.slot) }
     case 'studio_plan':
-      return changesPlan(a) ? { kind: 'plan' } : null
+      return changesPlan(a, remote) ? { kind: 'plan' } : null
     case 'studio_board':
       return a.beats !== undefined || a.idea !== undefined ? { kind: 'board' } : null
     case 'studio_page':

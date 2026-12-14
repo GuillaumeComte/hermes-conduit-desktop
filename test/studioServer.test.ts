@@ -9,7 +9,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DATA_DIR, POSTER, Production, STATUS_STALE_MS, glanceOf, type AgentReach, type SceneRenderer } from '../src/main/studio/production'
 import { StudioServer, STUDIO_TOOLS, argsFromText, didOf, type AgentInfo, type StudioHub } from '../src/main/studio/server'
-import { HermesRelay, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
+import { ChatTurns, HermesRelay, TURN_MAX_MS, capped, forRemote, reachWith, remoteMessage, type HermesLink, type StudioCall } from '../src/main/studio/hermes'
 import { KIT_FILE } from '../src/main/studio/kit'
 import { listSources, readCopies, unusedRanges } from '../src/main/studio/sources'
 import { cutKey } from '../src/main/studio/media'
@@ -523,11 +523,11 @@ describe('the person adds what they made elsewhere', () => {
     expect(() => p.need(nahida.id, { slot: 'Lantern sky' })).toThrow(/prompt/)
     expect(() => p.need(nahida.id, { slot: 'Lantern sky', prompt: 'x', kind: 'gif' })).toThrow(/kind/)
     const n = p.need(nahida.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns, warm, soft focus', shape: '16:9' })
-    // asking again for the slot updates the open ask
+    // asking again for the slot updates the open ask, keeping what it leaves out
     const again = p.need(nahida.id, { slot: 'Lantern sky', prompt: 'A night sky full of paper lanterns, drifting up', kind: 'video', seconds: 4 })
     expect(again.id).toBe(n.id)
     expect(p.view('', null).needs).toEqual([expect.objectContaining({ slot: 'Lantern sky', kind: 'video', seconds: 4, prompt: 'A night sky full of paper lanterns, drifting up', by: nahida.id })])
-    expect(again.shape).toBeUndefined()
+    expect(again.shape).toBe('16:9')
     // another agent asking for the same slot shares the ask, and hears its answer too
     const furina = p.join({ kind: 'hermes', name: 'Furina', profile: 'furina' })
     expect(p.need(furina.id, { slot: 'Lantern sky', prompt: 'Lanterns over the river' }).id).toBe(n.id)
@@ -566,10 +566,10 @@ describe('the person adds what they made elsewhere', () => {
     expect(() => p.need(nahida.id, { slot: 'Carriage still', prompt: 'x', beat: 'nope' })).toThrow(/no shot called nope/)
     const n = p.need(nahida.id, { slot: 'Carriage still', prompt: 'Empty train carriage at dusk, city sliding past', beat: 'carriage', tool: 'Midjourney' })
     expect(n).toMatchObject({ beat: 'carriage', tool: 'Midjourney' })
-    // asking again with another prompt keeps the one it replaces; left out, the shot stays
+    // asking again with another prompt keeps the one it replaces; left out, the shot and the tool stay
     const again = p.need(nahida.id, { slot: 'Carriage still', prompt: 'Empty train carriage at dusk, warm light' })
     expect(again).toMatchObject({ id: n.id, beat: 'carriage', prompt: 'Empty train carriage at dusk, warm light', earlier: [expect.objectContaining({ prompt: 'Empty train carriage at dusk, city sliding past', by: nahida.id })] })
-    expect(again.tool).toBeUndefined()
+    expect(again.tool).toBe('Midjourney')
     // the person rewrites it before making it: kept too, and theirs now
     expect(() => p.editNeed(n.id, '  ')).toThrow(/Write the prompt/)
     expect(() => p.editNeed(n.id, 'p'.repeat(4001))).toThrow(/at most 4000/)
@@ -2136,6 +2136,9 @@ describe('the MCP server', () => {
     expect(didOf('studio_publish', {}, { unchanged: true })).toBeNull()
     expect(didOf('studio_publish', {}, { title: 'Sky', version: 2 })).toEqual({ kind: 'publish', what: 'Sky v2' })
     expect(didOf('studio_plan', {}, {})).toBeNull()
+    // a page is a file: from a bot on another computer it changes nothing
+    expect(didOf('studio_plan', { page: 'x.png' }, {}, true)).toBeNull()
+    expect(didOf('studio_plan', { page: 'x.png' }, {})).toEqual({ kind: 'plan' })
     // closing a closed note again changes nothing, and keeping one open answers it rather than closing it
     expect(didOf('studio_ack', { done: true }, { already: true })).toBeNull()
     expect(didOf('studio_ack', { done: false }, {})).toEqual({ kind: 'reply' })
@@ -2617,6 +2620,53 @@ describe('Hermes bots through their plugin', () => {
     hp.set({ open: false })
     expect(reach.capabilities(a)).toMatchObject({ live: false })
     expect(reach.capabilities({ ...a, kind: 'mcp' })).toEqual({ live: false, why: 'local' })
+  })
+
+  it('shows a bot working while a turn runs in its chat, between Studio calls', async () => {
+    let now = 1_000
+    const turns = new ChatTurns(() => now)
+    const r = new HermesRelay({
+      hosts: () => [HOST],
+      link: () => hp.link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: (name, args, info) => server.callFor(name, args, info),
+      incoming: () => join(p.folder, 'incoming'),
+      running: (host, id) => turns.has(host, id)
+    })
+    await hp.call('join')
+    const a = Object.values(p.view('', null).agents)[0] as unknown as Agent
+    expect(r.capabilities(a).busy).toBeUndefined()
+    // another chat's turn, or another dashboard's, isn't this bot's
+    expect(turns.note(HOST, { type: 'message.start', session_id: 'other' })).toBe(true)
+    expect(turns.note('http://elsewhere', { type: 'message.start', session_id: a.sessionId! })).toBe(true)
+    expect(r.capabilities(a).busy).toBeUndefined()
+    expect(turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })).toBe(true)
+    expect(turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })).toBe(false)
+    expect(r.capabilities(a).busy).toBe(true)
+    // still going: anything from the turn keeps it, past the limit
+    now += TURN_MAX_MS - 1
+    expect(turns.note(HOST, { type: 'message.delta', session_id: a.sessionId! })).toBe(false)
+    now += TURN_MAX_MS - 1
+    expect(r.capabilities(a).busy).toBe(true)
+    // an error mid-turn doesn't end it; the turn's end does, however it ends
+    expect(turns.note(HOST, { type: 'error', session_id: a.sessionId! })).toBe(false)
+    expect(r.capabilities(a).busy).toBe(true)
+    expect(turns.note(HOST, { type: 'message.complete', session_id: a.sessionId! })).toBe(true)
+    expect(r.capabilities(a).busy).toBeUndefined()
+    for (const end of ['message.interrupted', 'session.interrupted']) {
+      turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })
+      expect(turns.note(HOST, { type: end, session_id: a.sessionId! })).toBe(true)
+      expect(r.capabilities(a).busy).toBeUndefined()
+    }
+    // a turn whose end never came is over after the limit, and the sweep names it so its bot shows idle again
+    turns.note(HOST, { type: 'message.start', session_id: a.sessionId! })
+    now += TURN_MAX_MS + 1
+    // a read before the sweep says it's over but leaves it for the sweep to name
+    expect(r.capabilities(a).busy).toBeUndefined()
+    expect(turns.sweep()).toContainEqual({ host: HOST, sessionId: a.sessionId! })
+    expect(turns.sweep()).toEqual([])
+    expect(r.capabilities(a).busy).toBeUndefined()
+    expect(turns.note(HOST, { type: 'error' })).toBe(false)
   })
 
   it('tells the bot its changes in conduit_studio words', async () => {

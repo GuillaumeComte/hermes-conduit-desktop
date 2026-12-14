@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { LOOKS_FOR_MS, LooksCache } from '../src/main/studio/looks'
+import { LOOKS_FOR_MS, LOOKS_WAIT_MS, LooksCache } from '../src/main/studio/looks'
 
 const link = (answer: () => Promise<unknown>, open = true) => {
   const rpc = vi.fn(async (method: string, params?: Record<string, unknown>) => (method === 'profiles.list' ? answer() : { url: `pic:${String(params?.name)}` }))
@@ -32,6 +32,27 @@ describe('Studio bot looks, per dashboard', () => {
     expect(closed.calls).not.toHaveBeenCalled()
   })
 
+  it('gives the faces it had while a read again hangs, and the new ones once it lands', async () => {
+    vi.useFakeTimers()
+    try {
+      const c = new LooksCache()
+      await c.forHost('h', link(async () => roster), false)
+      let land: (v: unknown) => void = () => undefined
+      const hung = link(() => new Promise(r => (land = r)))
+      const meanwhile = c.forHost('h', hung, true)
+      await vi.advanceTimersByTimeAsync(LOOKS_WAIT_MS)
+      expect(await meanwhile).toMatchObject({ profiles: roster })
+      const newer = { profiles: [{ name: 'furina', has_avatar: true }] }
+      land(newer)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await c.forHost('h', hung, false)).toMatchObject({ profiles: newer })
+      // a read again that fails gives what it had
+      expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: newer })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('tries a failed read again next time, and a late failure never drops a newer read', async () => {
     const c = new LooksCache()
     expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), false)).toBeUndefined()
@@ -43,10 +64,28 @@ describe('Studio bot looks, per dashboard', () => {
     const first = c.forHost('h', slow, true)
     const second = c.forHost('h', l, true)
     fail(new Error('late'))
-    expect(await first).toBeUndefined()
+    // it gives the faces read before it
+    expect(await first).toMatchObject({ profiles: roster })
     expect(await second).toMatchObject({ profiles: roster })
     const calls = l.calls.mock.calls.length
     expect(await c.forHost('h', l, false)).toMatchObject({ profiles: roster })
     expect(l.calls.mock.calls.length).toBe(calls)
+    // a replaced read that lands late never puts its older faces back
+    const older = { profiles: [{ name: 'old', has_avatar: false }] }
+    let late: (v: unknown) => void = () => undefined
+    const behind = c.forHost('h', link(() => new Promise(r => (late = r))), true)
+    const newer = { profiles: [{ name: 'new', has_avatar: false }] }
+    expect(await c.forHost('h', link(async () => newer), true)).toMatchObject({ profiles: newer })
+    late(older)
+    await behind
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: newer })
+    // but when the read that replaced it failed, its faces are still the newest there are
+    const later = { profiles: [{ name: 'later', has_avatar: false }] }
+    let land: (v: unknown) => void = () => undefined
+    const slowOne = c.forHost('h', link(() => new Promise(r => (land = r))), true)
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: newer })
+    land(later)
+    expect(await slowOne).toMatchObject({ profiles: later })
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: later })
   })
 })

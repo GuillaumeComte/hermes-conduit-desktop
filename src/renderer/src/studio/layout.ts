@@ -155,8 +155,10 @@ export interface BoardRow {
 }
 
 /**
- * The Board's rows: each beat with the Working Cut's shots from its scene up to the next beat's (shots before the
- * first beat with a scene get a row of their own), or, with no beats, the film in rows of `per` shots.
+ * The shot list's rows: each beat is a shot, with its scene's run in the Working Cut (a scene two beats name is the
+ * first one's; the second shows none). A shot of the film no beat names is a row of its own, after the beat whose
+ * shot comes before it (before them all when none does), so a list that covers part of the film never stretches its
+ * last shot over the rest. With no beats, the film in rows of `per` shots.
  */
 export function boardRows(board: Beat[], c: Pick<CutState, 'items'> | undefined, per = 8): BoardRow[] {
   const items = c?.items ?? []
@@ -165,20 +167,23 @@ export function boardRows(board: Beat[], c: Pick<CutState, 'items'> | undefined,
     for (let i = 0; i < items.length; i += per) rows.push({ beat: null, shots: items.slice(i, i + per).map((_, k) => i + k) })
     return rows
   }
-  // where each beat's scene starts in the film, in film order
-  const at = board.map(b => (b.scene ? items.findIndex(x => x.id === b.scene) : -1))
-  const starts = [...new Set(at.filter(i => i >= 0))].sort((x, y) => x - y)
-  const until = (i: number) => starts.find(s => s > i) ?? items.length
-  const rows: BoardRow[] = []
-  if (starts.length && starts[0] > 0) rows.push({ beat: null, shots: Array.from({ length: starts[0] }, (_, k) => k) })
-  // a scene two beats name is the first one's: the second shows no shots rather than the same ones again
-  const claimed = new Set<number>()
-  board.forEach((b, k) => {
-    const i = claimed.has(at[k]) ? -1 : at[k]
-    if (i >= 0) claimed.add(i)
-    rows.push({ beat: b, shots: i < 0 ? [] : Array.from({ length: until(i) - i }, (_, n) => i + n) })
+  const owner = new Map<number, number>()
+  const own = board.map((b, k) => {
+    const i = b.scene ? items.findIndex(x => x.id === b.scene) : -1
+    if (i < 0 || owner.has(i)) return []
+    const run: number[] = []
+    for (let j = i; j < items.length && items[j].id === b.scene && !owner.has(j); j++) (run.push(j), owner.set(j, k))
+    return run
   })
-  return rows
+  // each shot no beat names goes after the beat that owns the nearest shot before it
+  const after = new Map<number, number[]>()
+  let last = -1
+  items.forEach((_, j) => {
+    if (owner.has(j)) last = owner.get(j)!
+    else after.set(last, [...(after.get(last) ?? []), j])
+  })
+  const loose = (k: number) => (after.get(k) ?? []).map(j => ({ beat: null, shots: [j] }))
+  return [...loose(-1), ...board.flatMap((b, k) => [{ beat: b, shots: own[k] }, ...loose(k)])]
 }
 
 /** Seconds as minutes and seconds, 4:04. */

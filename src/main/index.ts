@@ -76,7 +76,7 @@ import { createChatWindow } from './chatWindows'
 import { LIVE_CALL_WINDOW_ID, dockedChatRequest, dockedChatUrl, dockedFrameHost, onTopKey, openedChatWindow } from '../shared/chatWindows'
 import { keepOnTop } from './chatWindowsOnTop'
 import { ScreenWindowSet } from './screenWindowSet'
-import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote } from './studio'
+import { onStudioAsksSettings, onStudioBesideChanged, openStudioWindow, setStudioChats, setStudioHermes, startStudio, stopStudio, studioBeside, studioBesideNote, studioGatewayEvent } from './studio'
 import { createScreenWindow } from './screenWindows'
 import { installSharedBrowser } from './sharedBrowserApp'
 import { keepWindowPlace, openingPlace, placeNow, saveWindowPlaces } from './windowPlaces'
@@ -950,6 +950,7 @@ const keptHosts: KeptHosts = new KeptHosts({
     // Its chats on the main window's Chats list are read again now, not on the minute's poll, as on the phone.
     if (event.type === 'sessions.changed' && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.keptChatsChanged, url)
     sendToFarWindows(url, IPC.event, event, event.session_id)
+    studioGatewayEvent(url, event)
   },
   onRequests: (url, requests) => sendToFarWindows(url, IPC.requestsChanged, requests),
   windowRequest: (url, method, params, id) => sharedBrowser.request(url, method, params, id),
@@ -991,6 +992,7 @@ const connection = new Connection({
   onEvent: (event: GatewayEventMessage) => {
     if (shownHost) sharedBrowser.event(shownHost, event)
     sendGatewayEvent(IPC.event, event, event.session_id)
+    if (shownHost) studioGatewayEvent(shownHost, event)
   },
   onRequests: requests => sendGatewayEvent(IPC.requestsChanged, requests),
   windowRequest: (method, params, id) => (shownHost ? sharedBrowser.request(shownHost, method, params, id) : null),
