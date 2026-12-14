@@ -338,7 +338,7 @@ export function closePcAsk(session: string) {
 
 const stopLabel = () => (process.platform === 'darwin' ? '⌘⌥⇧S' : 'Ctrl+Alt+Shift+S')
 
-/** Executor codes for an action refused before it called the driver. */
+/** Refusal codes for an action that didn't act on the screen. */
 const LOCAL_REFUSALS = new Set(['no_target', 'stale', 'unsupported_action'])
 
 /** Runs one action the plugin handed over. The renderer asked first (askPc, and the phone) when it needed asking. */
@@ -373,10 +373,12 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
     // Counted as on the screen once it acts, or tries to, there: a bar or driver that failed first ran nothing.
     const key = pcAllowKey(request.host, request.profile)
     const before = controlUsed.get(key)
-    controlUsed.set(key, Date.now())
+    const stamped = Date.now()
+    controlUsed.set(key, stamped)
     const result = await executor.run(request.session, { action: request.action, args: request.args ?? {} })
-    // Refused here before it reached the screen (no capture yet, a stale element, an action this computer lacks): not counted.
-    if (!result.ok && LOCAL_REFUSALS.has(String(result.code))) {
+    // Refused without acting on the screen (no capture yet, a stale element, an action this computer lacks): not
+    // counted, unless another action for this bot marked it meanwhile.
+    if (!result.ok && LOCAL_REFUSALS.has(String(result.code)) && controlUsed.get(key) === stamped) {
       if (before === undefined) controlUsed.delete(key)
       else controlUsed.set(key, before)
     }

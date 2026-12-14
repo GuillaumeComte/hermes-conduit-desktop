@@ -571,6 +571,7 @@ describe('the bar for Run on this computer', () => {
     const run = runPcRequest(request('s43', { needs_ok: false }))
     await tick()
     stopControl(false)
+    expect(started).toBeDefined()
     started()
     expect(await run).toMatchObject({ ok: false, code: 'stopped' })
     expect(drive.runs).toHaveLength(0)
