@@ -38,7 +38,14 @@ let notify: Notify = () => undefined
 let onStopped: () => void = () => undefined
 /** Screen commands Run on this computer has running now, and who hears a Stop that ends them. */
 let screenUses = 0
-let onScreenStopped: () => void = () => undefined
+let onScreenStopped: (controlBots: string[]) => void = () => undefined
+/**
+ * When each bot last acted through Control from Hermes (by its allow key), so a Stop also ends what the same
+ * bot runs through Run on this computer: one Stop ends both routes for the bots on the screen.
+ */
+const controlUsed = new Map<string, number>()
+/** As Run on this computer counts a bot on the screen (thisComputer.ts SCREEN_RECENT_MS). */
+const CONTROL_RECENT_MS = 10 * 60_000
 let downloading: { progress: number } | null = null
 let failed = false
 let active: { bot: string; host: string; chat: string } | null = null
@@ -87,7 +94,7 @@ export function pcControlState(): PcControlState {
 
 const changed = () => notify(pcControlState())
 
-export function initPcControl(listeners: { notify: Notify; stopped: () => void; screenStopped?: () => void }) {
+export function initPcControl(listeners: { notify: Notify; stopped: () => void; screenStopped?: (controlBots: string[]) => void }) {
   notify = listeners.notify
   onStopped = listeners.stopped
   onScreenStopped = listeners.screenStopped ?? (() => undefined)
@@ -346,6 +353,7 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   // Allowed on the dashboard that asked, not a bot of the same name on another one (desktop issue 729).
   if (!settings.on || !pcAllowed(settings.bots, request.host, request.profile)) return { ok: false, code: 'off' }
   if (!driverPath()) return { ok: false, code: 'unavailable', message: 'The driver isn’t downloaded on this computer yet.' }
+  controlUsed.set(pcAllowKey(request.host, request.profile), Date.now())
   const grant: 'allowed' | undefined = request.needs_ok ? 'allowed' : undefined
   // Counted from here, with no wait since the asks were checked, so no ask shows mid-action.
   running++
@@ -387,10 +395,13 @@ export function stopControl(tell = true) {
   hideBar()
   // Any Stop, the phone's and turning it off included, ends a bot using the screen through Run on
   // this computer too: its bar is gone, so it mustn't keep going without one.
-  if (screenUses) {
-    screenUses = 0
-    onScreenStopped()
-  }
+  // The bots that used the screen lately, through either route, stop there; another bot's work goes on
+  // (desktop issue 1819). Run on this computer finds its own; these are Control from Hermes' ones.
+  screenUses = 0
+  const since = Date.now() - CONTROL_RECENT_MS
+  const controlBots = [...controlUsed].filter(([, at]) => at >= since).map(([key]) => key)
+  controlUsed.clear()
+  onScreenStopped(controlBots)
   // Turned off: the driver process goes too, and starts again when it's next needed.
   if (!pcControlSettings().on) {
     executor = null

@@ -426,9 +426,11 @@ export class DeviceAuthority {
    * are on the screen, or were in the last ten minutes, lose their grants, commands and drivers; another bot's commands and grants, which no bar
    * named, go on (desktop issue 1819). Settings' Stop is `revoke()`, every bot's.
    */
-  stopScreen(): void {
+  stopScreen(also: readonly string[] = []): void {
     const since = this.now() - SCREEN_RECENT_MS
     const using = new Set([...this.screenAgents].filter(([, at]) => at >= since).map(([agent]) => agent))
+    // Bots Control from Hermes drove the screen for: theirs stop here too.
+    for (const agent of also) using.add(agent)
     if (using.size) this.revoke(agent => !using.has(agent))
   }
 }
@@ -569,8 +571,8 @@ export function stopThisComputer(): void {
 }
 
 /** The bar's Stop, the phone's and Control turned off: only the bots that used the screen stop (DeviceAuthority.stopScreen). */
-export function stopThisComputerScreen(): void {
-  authority?.stopScreen()
+export function stopThisComputerScreen(controlBots: readonly string[] = []): void {
+  authority?.stopScreen(controlBots)
 }
 
 const ASK_URL = 'conduit-device://'

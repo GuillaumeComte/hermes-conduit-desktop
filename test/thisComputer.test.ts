@@ -421,6 +421,21 @@ describe('Run on this computer: what a Hermes is told', () => {
     expect(await run(5)).toEqual(['make'])
   })
 
+  it('the bar’s Stop also ends what a bot Control from Hermes drove runs through Run on this computer', async () => {
+    const h = harness(on('atlas', 'nova'), ['chat', 'chat'])
+    const grantOf = async (profile: string) => {
+      const answer = await h.authority.authorize(HOST, 'hermes', `r-${profile}`, authorize(profile))
+      return answer.ok ? answer.result.grant! : ''
+    }
+    const atlas = await grantOf('atlas')
+    const nova = await grantOf('nova')
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'atlas', session_id: 's1', exec_id: 'a', grant: atlas, command: 'make' } as never)
+    void h.authority.exec(HOST, { device_id: DEVICE, profile: 'nova', session_id: 's1', exec_id: 'n', grant: nova, command: 'make test' } as never)
+    await Promise.resolve()
+    h.authority.stopScreen([`${HOST}\natlas`])
+    expect(h.cancelled).toEqual(['make'])
+  })
+
   it('ends the commands of a dashboard whose socket closed, not another’s, and keeps the grant (issue 1815)', async () => {
     const two = 'https://two.example.com'
     const h = harness({ on: true, bots: [`${HOST}\natlas`, `${two}\nnova`] }, ['chat', 'chat'])

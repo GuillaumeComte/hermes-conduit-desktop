@@ -1328,10 +1328,9 @@ function registerIpc(): void {
     notify: state => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlChanged, state),
     stopped: () => {
       mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send(IPC.pcControlStopped)
-      // One bar, one Stop: it also ends what the bots that used the screen run here through Run on this computer.
-      stopThisComputerScreen()
     },
-    screenStopped: () => stopThisComputerScreen()
+    // One bar, one Stop: it also ends what the bots that used the screen run here through Run on this computer.
+    screenStopped: controlBots => stopThisComputerScreen(controlBots)
   })
   // Only the main window runs the poll loop and Settings. A docked chat shows another
   // dashboard's pages, so it must never hand over an action or change the setting.
