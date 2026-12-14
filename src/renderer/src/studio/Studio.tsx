@@ -435,7 +435,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           ) : null}
         </div>
       ) : null}
-      {v.home ? <div className="film-home">{t('This film lives on your Hermes host, where its cuts are made. You direct it here as you do on your phone; exports, Sources, Codex and Claude Code work on films on this computer.')}</div> : null}
+      {v.home ? <div className="film-home">{t('This film lives on your Hermes host, where its cuts are made. You direct it here as you do on your phone; to save passes, approve versions, or use exports, Sources, Codex and Claude Code, move it to this computer.')}</div> : null}
       {v.problem ? <div className="problem">{v.problem}</div> : null}
       {askFailed ? <div className="problem">{askFailed}</div> : null}
       {v.commands
@@ -465,7 +465,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             </button>
           </div>
         ))}
-      {setup || (empty && shown !== 'plan') ? <SceneSetup v={v} /> : null}
+      {/* a film on the Hermes host is set up by the bot making it there */}
+      {!v.home && (setup || (empty && shown !== 'plan')) ? <SceneSetup v={v} /> : null}
       <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `min(${sideW}px, 60vw, 960px)` } : undefined}>
         {shown === 'plan' ? (
           <Plan

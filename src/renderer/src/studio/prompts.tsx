@@ -111,9 +111,11 @@ export function NeedCard({ v, n, shot }: { v: StudioView; n: Need; shot?: string
             <button className="ghost" title={t('Change the prompt before you make it; the agent hears which one you used')} onClick={() => (setError(''), setEditing(n.prompt))}>
               {t('Edit')}
             </button>
-            <button className="ghost" onClick={() => void host().act(v.id, { op: 'drop-need', id: n.id })}>
-              {t('Not needed')}
-            </button>
+            {v.home ? null : (
+              <button className="ghost" onClick={() => void host().act(v.id, { op: 'drop-need', id: n.id })}>
+                {t('Not needed')}
+              </button>
+            )}
             <span className="grow" />
             <button className="on" onClick={() => void host().act(v.id, { op: 'add-own', need: n.id }).then(r => setError(r.error ?? ''))}>
               {t('Add the file…')}

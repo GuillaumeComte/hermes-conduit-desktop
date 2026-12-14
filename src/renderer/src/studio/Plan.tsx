@@ -115,9 +115,11 @@ export function Plan({ v, to, focus, onFocused, onScene }: { v: StudioView; to?:
           {waiting ? <span className="pl-count due">{waiting}</span> : null}
         </button>
         <span className="grow" />
-        <button className="pl-item folder" title={v.folder} onClick={() => void host().act(v.id, { op: 'page-folder' })}>
-          {t('Open the Plan folder')}
-        </button>
+        {v.home ? null : (
+          <button className="pl-item folder" title={v.folder} onClick={() => void host().act(v.id, { op: 'page-folder' })}>
+            {t('Open the Plan folder')}
+          </button>
+        )}
       </nav>
       {place === 'shots' ? (
         <ShotList v={v} onOpen={shot => setPlace({ shot })} />
@@ -199,7 +201,7 @@ function PageView({ v, name, to }: { v: StudioView; name: string; to?: string })
         ) : (
           <>
             {agent ? <button onClick={() => void ask()}>{page ? t('Ask {name} to update it', { name: agent.name }) : t('Ask {name} to write it', { name: agent.name })}</button> : null}
-            {page?.versions.length ? (
+            {page?.versions.length && !v.home ? (
               <button aria-pressed={versions} onClick={() => setVersions(!versions)}>
                 {t('Versions')}
               </button>
