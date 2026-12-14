@@ -25,6 +25,7 @@ import {
   maskedToken,
   mergedReports,
   rereadReports,
+  markedReports,
   reportsReadKey,
   reportsReadOutcome,
   parseFeedAnswer,
@@ -247,6 +248,8 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
   loadedNow.current = loaded
   const cursorsNow = useRef(cursors)
   cursorsNow.current = cursors
+  const feedsNow = useRef(feeds.rows)
+  feedsNow.current = feeds.rows
   const feedRow = scope.kind === 'feed' ? scope.row : null
   const all = !feedRow
   const unread = all || unreadOnly
@@ -303,7 +306,9 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     const same = shownFor.current === query
     shownFor.current = query
     // Read from the latest rows and cursors (a page Load More added meanwhile included), set together.
-    const next = rereadReports(same ? loadedNow.current : [], same ? cursorsNow.current : new Map(), answers)
+    // All unread drops a kept row whose feed is muted since.
+    const mutedNow = (row: ReportRow) => all && feedsNow.current.some(f => feedStoreKey(f.store) === feedStoreKey(row.store) && f.feed.id === row.report.feed && f.feed.muted)
+    const next = rereadReports(same ? loadedNow.current : [], same ? cursorsNow.current : new Map(), answers, mutedNow)
     setReports(next.rows)
     setCursors(next.cursors)
     const outcome = reportsReadOutcome(next.rows.length, failure)
@@ -389,13 +394,21 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
       const was = stores.get(key)
       if (!was || row.report.at > was.upTo) stores.set(key, { store: row.store, upTo: row.report.at })
     }
+    const marked: { store: FeedStore; upTo: number }[] = []
     for (const { store, upTo } of stores.values()) {
       try {
         await http(store)('POST', feedsPath(store.profile, ['reports', 'read-all']), feedRow ? { feed: feedRow.feed.id, up_to: upTo } : { up_to: upTo, unmuted: true })
+        marked.push({ store, upTo })
       } catch {
         failed = true
       }
     }
+    // On the rows shown first, through the ref too: a store whose read fails next keeps them read.
+    setReports(current => {
+      const next = markedReports(current, marked, feedRow?.feed.id ?? null)
+      loadedNow.current = next
+      return next
+    })
     if (failed) void tell(t("Couldn't update the read state."))
     feeds.reload()
     void load()

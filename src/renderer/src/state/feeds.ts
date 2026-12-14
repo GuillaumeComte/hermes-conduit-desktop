@@ -331,14 +331,16 @@ export type ReportsAnswer =
 export function rereadReports(
   current: readonly ReportRow[],
   cursors: ReadonlyMap<string, string>,
-  answers: readonly ReportsAnswer[]
+  answers: readonly ReportsAnswer[],
+  // A kept row the list no longer shows, such as a feed muted since in All unread (hermes-conduit#4455).
+  dropsKept: (row: ReportRow) => boolean = () => false
 ): { rows: ReportRow[]; cursors: Map<string, string> } {
   const pages: { store: FeedStore; reports: readonly FeedReport[] }[] = []
   const next = new Map<string, string>()
   for (const answer of answers) {
     const key = feedStoreKey(answer.store)
     if ('failed' in answer) {
-      pages.push({ store: answer.store, reports: current.filter(row => feedStoreKey(row.store) === key).map(row => row.report) })
+      pages.push({ store: answer.store, reports: current.filter(row => feedStoreKey(row.store) === key && !dropsKept(row)).map(row => row.report) })
       const kept = cursors.get(key)
       if (kept) next.set(key, kept)
     } else {
@@ -347,6 +349,18 @@ export function rereadReports(
     }
   }
   return { rows: mergedReports(pages), cursors: next }
+}
+
+/**
+ * Mark All as Read's marks that went through, on the rows shown: each store's reports up to the newest it marked, a
+ * feed's page that feed's only. A read right after that fails keeps them read (hermes-conduit#4455).
+ */
+export function markedReports(rows: readonly ReportRow[], marks: readonly { store: FeedStore; upTo: number }[], feed: string | null): ReportRow[] {
+  return rows.map(row => {
+    const key = feedStoreKey(row.store)
+    const marked = marks.some(mark => feedStoreKey(mark.store) === key && row.report.at <= mark.upTo) && (feed === null || row.report.feed === feed)
+    return marked && !row.report.read ? { ...row, report: { ...row.report, read: true } } : row
+  })
 }
 
 /** Which read a report list's rows answer: its scope and filters. A failed store keeps its rows only for the same one. */

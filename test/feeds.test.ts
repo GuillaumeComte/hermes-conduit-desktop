@@ -20,6 +20,7 @@ import {
   reportLinkOpens,
   reportPrompt,
   rereadReports,
+  markedReports,
   reportsReadKey,
   reportsReadOutcome,
   shownReports,
@@ -246,6 +247,27 @@ describe('Feeds of several stores', () => {
     expect(gone.rows.map(r => r.report.at)).toEqual([80])
     expect(gone.cursors).toEqual(new Map([[feedStoreKey(far), '80:r_8']]))
     expect(rereadReports([], new Map(), [{ store: far, failed: true }])).toEqual({ rows: [], cursors: new Map() })
+  })
+
+  it('drops a kept row whose feed is muted since, and keeps Mark All as Read’s marks on kept rows (hermes-conduit#4455)', () => {
+    const report = (id: string, at: number, feed = 'f_000000000001') => parseReport({ id, feed, title: id, at })!
+    const shown = mergedReports([
+      { store: far, reports: [report('r_0000000000000008', 80), report('r_0000000000000006', 60, 'f_000000000002')] },
+      { store: here, reports: [report('r_0000000000000009', 90)] }
+    ])
+    const cursors = new Map([[feedStoreKey(far), '60:r_6']])
+    const muted = rereadReports(shown, cursors, [{ store: far, failed: true }], row => row.report.feed === 'f_000000000002')
+    expect(muted.rows.map(r => r.report.id)).toEqual(['r_0000000000000008'])
+
+    const marked = markedReports(shown, [{ store: far, upTo: 70 }], null)
+    expect(marked.map(r => [r.report.id, r.report.read])).toEqual([
+      ['r_0000000000000009', false],
+      ['r_0000000000000008', false],
+      ['r_0000000000000006', true]
+    ])
+    expect(markedReports(shown, [{ store: far, upTo: 100 }], 'f_000000000001').filter(r => r.report.read).map(r => r.report.id)).toEqual(['r_0000000000000008'])
+    const after = rereadReports(marked, cursors, [{ store: far, failed: true }])
+    expect(after.rows.find(r => r.report.id === 'r_0000000000000006')?.report.read).toBe(true)
   })
 
   it('keeps a failed store’s rows only for the same read, and says why in a line unless nothing is left (desktop#1692)', () => {
