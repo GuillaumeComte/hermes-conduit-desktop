@@ -12,8 +12,8 @@
  * - Codex and Claude Code are the computer's, and a docked chat is the window's: what only the window does is refused;
  * - the one Hermes it reaches is the one that started it, whatever address a film's bots were seen at elsewhere.
  */
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { platform } from 'node:os'
 import { HermesRelay, reachWith, type HermesLink } from '../main/studio/hermes'
 import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from '../main/studio/mirror'
@@ -149,7 +149,8 @@ export class HostEngine {
   moves(): void {
     const engineDir = join(this.deps.root, 'engine')
     const movesDir = join(engineDir, 'moves')
-    for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY)) {
+    const here = (film: string) => this.films.open.has(film) || this.films.list().some(e => e.id === film)
+    for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {
       try {
         const p = this.films.openFolder(a.folder)
         settleMove(movesDir, a.move, { film: p.id })
@@ -164,20 +165,38 @@ export class HostEngine {
     } catch {
       return
     }
+    const filmsDir = join(this.deps.root, 'films')
     for (const name of names.filter(n => n.endsWith('.json'))) {
       const id = basename(name, '.json')
+      const file = join(releases, name)
+      // a folder an earlier try couldn't set aside (a file in it still held open) is tried again, the film already gone
+      let pending: string | undefined
+      try {
+        const r = JSON.parse(readFileSync(file, 'utf8')) as { folder?: unknown }
+        if (typeof r.folder === 'string' && dirname(resolve(r.folder)) === resolve(filmsDir)) pending = r.folder
+      } catch {
+        // written by the plugin with only its time
+      }
       const entry = this.films.known(id)
-      for (const r of this.films.forget(id)) {
-        void this.mirror.forget(id, join(r.folder, '.conduit-studio')).catch(() => {})
+      const folders = pending
+        ? [pending]
+        : this.films.forget(id).map(r => {
+            void this.mirror.forget(id, join(r.folder, '.conduit-studio')).catch(() => {})
+            return r.folder
+          })
+      let left: string | undefined
+      for (const folder of folders) {
         try {
           const aside = join(engineDir, 'released')
           mkdirSync(aside, { recursive: true })
-          if (existsSync(r.folder)) renameSync(r.folder, join(aside, `${basename(r.folder)}-${Date.now()}`))
+          if (existsSync(folder)) renameSync(folder, join(aside, `${basename(folder)}-${Date.now()}`))
         } catch (e) {
-          console.warn(`Conduit Studio engine: ${entry?.title ?? id} moved away, but its folder stayed:`, (e as Error).message)
+          if (!pending) console.warn(`Conduit Studio engine: ${entry?.title ?? id} moved away, but its folder stayed for now:`, (e as Error).message)
+          left = folder
         }
       }
-      rmSync(join(releases, name), { force: true })
+      if (left) writeFileSync(file, JSON.stringify({ film: id, folder: left }))
+      else rmSync(file, { force: true })
     }
   }
 

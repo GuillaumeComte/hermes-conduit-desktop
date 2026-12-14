@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STUDIO_MOVE_FILE_PATH, STUDIO_MOVE_UPLOAD_PATH } from '../src/main/connection'
-import { bringHere, filmFiles, freeFolder, movedState, sendToHost, settleMove, takeArrivals, type MoveLink } from '../src/main/studio/move'
+import { bringHere, filmFiles, freeFolder, insideFilm, movedState, sendToHost, settleMove, takeArrivals, type MoveLink } from '../src/main/studio/move'
 
 const BASE = '/api/plugins/conduit_push'
 const tmp = () => mkdtempSync(join(tmpdir(), 'studio-move-'))
@@ -64,6 +64,37 @@ describe('moving a film', () => {
     expect(JSON.parse(readFileSync(join(moves, a.move, 'adopted.json'), 'utf8'))).toEqual({ film: 'a1b2c3d4e5' })
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
     expect(freeFolder(join(root, 'films'), 'A/B:C')).toBe(join(root, 'films', 'A-B-C'))
+    // the same film sent again is refused, and the first stays the only one
+    const again = join(moves, 'fedcba9876543210fedc')
+    mkdirSync(join(again, 'staging'), { recursive: true })
+    writeFileSync(join(again, 'manifest.json'), JSON.stringify({ film: 'a1b2c3d4e5', folder: 'Anime' }))
+    writeFileSync(join(again, 'ready.json'), JSON.stringify({ from: 'C:\\PC\\Anime' }))
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'a1b2c3d4e5')).toEqual([])
+    expect(JSON.parse(readFileSync(join(again, 'failed.json'), 'utf8')).why).toMatch(/already/)
+    expect(existsSync(join(root, 'films', 'Anime 3'))).toBe(false)
+  })
+
+  it('reads and writes only inside the film, whatever the other side names', async () => {
+    expect(['cuts/a.mp4', '.conduit-studio/state.json'].every(insideFilm)).toBe(true)
+    expect(['../x', 'a/../../x', '/etc/passwd', 'C:/x', 'a\\b', '', 'a//b', './a'].some(insideFilm)).toBe(false)
+    const folder = film()
+    const link: MoveLink = {
+      http: async <T,>(_m: string, path: string) =>
+        (path === `${BASE}/studio/moves` ? { move: '0123456789abcdef0123', need: ['../../secret'], need_bytes: 1, reused_bytes: 0, free_bytes: 10 ** 10, fits: true } : { ok: true }) as T,
+      studioFile: async () => new Response(''),
+      upload: async () => {
+        throw new Error('nothing is sent')
+      }
+    }
+    await expect(sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })).rejects.toThrow(/isn’t in this film/)
+    const home = tmp()
+    const out: MoveLink = {
+      http: async <T,>() => ({ folder: 'Duel', from: '/x', files: [{ path: '../../outside.txt', size: 1 }], bytes: 1 }) as T,
+      studioFile: async () => new Response('x'),
+      upload: async () => ({})
+    }
+    await expect(bringHere({ link: out, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/outside the film/)
+    expect(existsSync(join(home, '..', 'outside.txt'))).toBe(false)
   })
 
   it('sends only what the host lacks, after the person’s yes on the sizes', async () => {

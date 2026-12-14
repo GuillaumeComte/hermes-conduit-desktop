@@ -111,7 +111,7 @@ export interface Arrival {
  * The moves the plugin finished for the engine: each one's folder put among the engine's films and its record made
  * to fit there; the engine opens it and says so (adopted.json), or why not (failed.json).
  */
-export function takeArrivals(moves: string, films: string, hermes: string): Arrival[] {
+export function takeArrivals(moves: string, films: string, hermes: string, here: (film: string) => boolean = () => false): Arrival[] {
   const out: Arrival[] = []
   let names: string[]
   try {
@@ -125,6 +125,11 @@ export function takeArrivals(moves: string, films: string, hermes: string): Arri
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film: string; folder: string }
       const { from } = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8')) as { from: string }
+      // sent twice (a retry after a slow engine): the film the first one brought stays the only one
+      if (here(manifest.film)) {
+        settleMove(moves, move, { why: 'That film is already on your Hermes host.' })
+        continue
+      }
       mkdirSync(films, { recursive: true })
       const target = freeFolder(films, manifest.folder || 'Film')
       renameSync(join(dir, 'staging'), target)
@@ -165,11 +170,18 @@ export interface MoveSizes {
 
 export interface MoveLink {
   http<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T>
-  studioFile(path: string): Promise<Response>
+  studioFile(path: string, signal?: AbortSignal, timeoutMs?: number): Promise<Response>
   upload(path: string, bytes: Uint8Array<ArrayBuffer>, timeoutMs?: number): Promise<unknown>
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** One file's transfer, as long as a large clip needs over a slow link (a file is at most MAX_MOVE_FILE). */
+const FILE_MS = 1_800_000
+
+/** A path inside a film's folder as the other side names it ('cuts/a.mp4'): never absolute, never a way out. */
+export function insideFilm(path: unknown): path is string {
+  return typeof path === 'string' && path.length > 0 && path.length < 1024 && !/[\\\0:]/.test(path) && path.split('/').every(x => x !== '' && x !== '.' && x !== '..')
+}
 
 /**
  * Sends a film's folder to the Hermes host: its files' hashes first, so the host links what it already has, the
@@ -187,6 +199,12 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
   }
   const r = await link.http<{ move: string; need: string[]; need_bytes: number; reused_bytes: number; free_bytes: number; fits: boolean }>('POST', `${BASE}/studio/moves`, { film: film.id, title: film.title, folder: film.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), files }, 300_000)
   const drop = () => link.http('DELETE', `${BASE}/studio/moves/${r.move}`).catch(() => {})
+  // the host asks only for files this side listed; anything else is never read
+  const sent = new Set(files.map(f => f.path))
+  if (!Array.isArray(r.need) || r.need.some(p => typeof p !== 'string' || !sent.has(p))) {
+    await drop()
+    throw new Error('Your Hermes host asked for a file that isn’t in this film.')
+  }
   const sizes = { send: r.need_bytes, reused: r.reused_bytes, free: r.free_bytes, fits: r.fits }
   if (!(await o.confirm(sizes)) || !r.fits) {
     await drop()
@@ -196,7 +214,7 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     let done = 0
     for (const path of r.need) {
       const bytes = new Uint8Array(await readFile(join(film.folder, ...path.split('/'))))
-      await link.upload(`${BASE}/studio/moves/${r.move}/file?${new URLSearchParams({ path })}`, bytes, 1_800_000)
+      await link.upload(`${BASE}/studio/moves/${r.move}/file?${new URLSearchParams({ path })}`, bytes, FILE_MS)
       done += bytes.byteLength
       o.progress?.(done, r.need_bytes)
     }
@@ -223,6 +241,8 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
 export async function bringHere(o: { link: MoveLink; film: string; home: string; hermes: string; free: (dir: string) => number; confirm: (s: MoveSizes) => Promise<boolean>; progress?: (done: number, total: number) => void }): Promise<string | null> {
   const { link } = o
   const r = await link.http<{ folder: string; from: string; files: MoveFile[]; bytes: number }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
+  // every file lands inside the new folder, whatever the host names
+  if (!Array.isArray(r.files) || r.files.some(f => !insideFilm(f?.path))) throw new Error('Your Hermes host named a file outside the film.')
   mkdirSync(o.home, { recursive: true })
   const free = o.free(o.home)
   const fits = r.bytes + 2 * 1024 ** 3 <= free
@@ -233,7 +253,7 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
     for (const f of r.files) {
       const path = join(target, ...f.path.split('/'))
       mkdirSync(join(path, '..'), { recursive: true })
-      const response = await link.studioFile(`${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/file?${new URLSearchParams({ path: f.path })}`)
+      const response = await link.studioFile(`${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/file?${new URLSearchParams({ path: f.path })}`, undefined, FILE_MS)
       if (!response.body) throw new Error(`${f.path} didn’t arrive.`)
       await streamToFile(response.body as import('node:stream/web').ReadableStream<Uint8Array>, path)
       done += f.size
