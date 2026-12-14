@@ -133,9 +133,9 @@ export function pruneProxies(dir: string, current: Set<string>): void {
 
 const RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i
 
-/** The name a file from the phone keeps on the computer: its own, less what a folder can't hold (a Windows device name gets a word after it). */
+/** The name a file from the phone keeps on the computer: its own (composed, so an accent typed as a separate mark stays), less what a folder can't hold (a Windows device name gets a word after it). */
 export function phoneFileName(raw: unknown): string {
-  const name = basename(String(raw ?? '').replace(/\\/g, '/')).replace(/[^\p{L}\p{N}_. -]+/gu, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
+  const name = basename(String(raw ?? '').normalize('NFC').replace(/\\/g, '/')).replace(/[^\p{L}\p{M}\p{N}_. -]+/gu, '-').replace(/^\.+/, '').replace(/[. ]+$/, '')
   if (!name) return 'From the phone'
   return RESERVED_NAME.test(name) ? name.replace(/^[^.]+/, (device) => `${device} file`) : name
 }

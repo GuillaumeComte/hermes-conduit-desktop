@@ -393,6 +393,10 @@ describe('phoneFileName', () => {
     expect(phoneFileName('..\\..\\evil:name?.png')).toBe('evil-name-.png')
     expect(phoneFileName('take. ')).toBe('take')
     expect(phoneFileName('动画 café.mp4')).toBe('动画 café.mp4')
+    // an accent sent as a separate mark (e + U+0301) is kept, composed
+    expect(phoneFileName('cafe\u0301.mov')).toBe('caf\u00e9.mov')
+    // a mark that composes with nothing stays too, never a dash
+    expect(phoneFileName('\u0915\u094d\u0937.png')).toBe('\u0915\u094d\u0937.png')
     expect(phoneFileName('')).toBe('From the phone')
   })
 
