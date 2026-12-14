@@ -226,8 +226,9 @@ function catchUp(): void {
     const [e, ...rest] = left
     if (!e || mirror !== owner) return
     try {
-      const p = productions.get(e.id) ?? (existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder, false) : undefined)
-      if (p) owner.changed(p.id)
+      // a film forgotten from Home meanwhile stays closed
+      const kept = productions.get(e.id) ?? (readRegistry().some(x => x.id === e.id) && existsSync(join(e.folder, DATA_DIR)) ? openProduction(e.folder, false) : undefined)
+      if (kept) owner.changed(kept.id)
     } catch (err) {
       console.warn('Conduit Studio: a film’s copy on Hermes was not brought up to date:', (err as Error).message)
     }

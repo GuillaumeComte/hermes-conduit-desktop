@@ -525,6 +525,54 @@ describe('HermesRelay hosts', () => {
   })
 })
 
+describe('HermesRelay stopped mid-read', () => {
+  it('keeps nothing from a capabilities read that ends after the dashboard left', async () => {
+    const listed: string[][] = []
+    let hosts = ['https://h']
+    let reads = 0
+    const link = {
+      isOpen: () => true,
+      http: async (_m: string, path: string, _b?: unknown, _t?: number, signal?: AbortSignal) => {
+        if (path.endsWith('/capabilities')) {
+          reads++
+          // the first read is still out when the dashboard goes; it answers anyway
+          if (reads === 1) await new Promise(r => setTimeout(r, 40))
+          return { capabilities: ['studio', 'studio-films'] }
+        }
+        await new Promise((r, no) => {
+          const t = setTimeout(r, 1_000)
+          signal?.addEventListener('abort', () => (clearTimeout(t), no(new Error('aborted'))))
+        })
+        return { requests: [], films: [] }
+      },
+      rpc: async () => ({}),
+      studioFile: async () => new Response(''),
+      upload: async () => ({})
+    } as unknown as HermesLink
+    const relay = new HermesRelay({
+      hosts: () => hosts,
+      link: () => link,
+      computer: () => ({ id: 'asuka-computer-1', name: 'Asuka', platform: 'windows' }),
+      call: async () => ({ production: { title: 'x' }, out: {} }),
+      incoming: () => folder(),
+      listed: (_h, _now, before) => listed.push(before)
+    })
+    relay.start()
+    await new Promise(r => setTimeout(r, 10))
+    hosts = []
+    relay.sync()
+    await new Promise(r => setTimeout(r, 60))
+    expect(listed).toEqual([])
+    expect(relay.has('https://h', 'studio-films')).toBe(false)
+    hosts = ['https://h']
+    relay.sync()
+    await new Promise(r => setTimeout(r, 30))
+    expect(listed).toEqual([[]])
+    expect(relay.has('https://h', 'studio-films')).toBe(true)
+    relay.stop()
+  })
+})
+
 describe('catchUpFilms', () => {
   it('takes the films opened lately, newest first, five at most', () => {
     const day = 24 * 60 * 60_000
