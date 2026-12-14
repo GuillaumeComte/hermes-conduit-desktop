@@ -53,12 +53,42 @@ function Poster({ p, className }: { p: ProductionCard; className: string }) {
 const sizeOf = (p: ProductionCard): string =>
   p.glance?.shots ? [t('{n} shots', { n: p.glance.shots }), p.glance.seconds ? mmss(p.glance.seconds) : ''].filter(Boolean).join(' · ') : t('Nothing cut yet')
 
+const HOME_REFRESH_MS = 400
+
 export function Home({ onOpen, onAgents, tip }: { onOpen: (id: string) => void; onAgents: () => void; tip: ReactNode }) {
   const [list, setList] = useState<ProductionCard[] | null>(null)
   const load = useCallback(() => void host().list().then(setList), [])
   useEffect(() => {
     load()
-    return host().onChanged(load)
+    // a render's progress changes a film many times a second: Home asks again at most every HOME_REFRESH_MS, and not
+    // at all while the window is hidden, until it shows again
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let missed = false
+    const soon = () => {
+      if (document.hidden) {
+        missed = true
+        return
+      }
+      timer ??= setTimeout(() => {
+        timer = null
+        // hidden since the change: asked once it shows again
+        if (document.hidden) missed = true
+        else load()
+      }, HOME_REFRESH_MS)
+    }
+    const shown = () => {
+      if (!document.hidden && missed) {
+        missed = false
+        load()
+      }
+    }
+    document.addEventListener('visibilitychange', shown)
+    const off = host().onChanged(soon)
+    return () => {
+      off()
+      document.removeEventListener('visibilitychange', shown)
+      if (timer) clearTimeout(timer)
+    }
   }, [load])
   const open = (id: string) => void host().open(id).then(got => got && onOpen(got))
   const openFolder = () => void host().openFolder().then(id => id && onOpen(id))

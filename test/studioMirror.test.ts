@@ -713,6 +713,79 @@ describe('FilmMirror pacing', () => {
   })
 })
 
+describe('a film a host refuses for itself', () => {
+  it('is sent again after a while, not every 30 s, and not on each change meanwhile', async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const mirror = new FilmMirror({
+        hosts: () => [],
+        link: () => null,
+        computer: () => ({ id: 'asuka-computer-1' }),
+        serves: () => false,
+        film: id => ({ id }) as unknown as MirrorFilm,
+        tools: () => null,
+        incoming: () => tmpdir()
+      })
+      // another computer keeps it there (409): the host won't say otherwise in 30 s
+      const push = vi.spyOn(mirror, 'push').mockRejectedValue(Object.assign(new Error('Another computer keeps this film'), { code: 409 }))
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(1)
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(RETRY_MS * 4)
+      expect(push).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(push).toHaveBeenCalledTimes(2)
+      // said once, not on every try
+      expect(warn).toHaveBeenCalledTimes(1)
+      mirror.stop()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('waits too when the film changed while the refused PUT was out, and says a new reason', async () => {
+    vi.useFakeTimers()
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const mirror = new FilmMirror({
+        hosts: () => [],
+        link: () => null,
+        computer: () => ({ id: 'asuka-computer-1' }),
+        serves: () => false,
+        film: id => ({ id }) as unknown as MirrorFilm,
+        tools: () => null,
+        incoming: () => tmpdir()
+      })
+      // a rendering film changes all the time: one change lands inside every PUT
+      let code = 409
+      const push = vi.spyOn(mirror, 'push').mockImplementation(async () => {
+        mirror.changed('f1')
+        throw Object.assign(new Error(`refused ${code}`), { code })
+      })
+      mirror.changed('f1')
+      await vi.advanceTimersByTimeAsync(PUSH_EVERY_MS)
+      expect(push).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(RETRY_MS * 4)
+      expect(push).toHaveBeenCalledTimes(1)
+      // after the wait it goes up with what changed; the same reason isn't said again, a new one is
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(push).toHaveBeenCalledTimes(2)
+      expect(warn).toHaveBeenCalledTimes(1)
+      code = 413
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(push).toHaveBeenCalledTimes(3)
+      expect(warn).toHaveBeenCalledTimes(2)
+      mirror.stop()
+      warn.mockRestore()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('phoneFileName', () => {
   it('keeps the phone’s own name, less what a folder can’t hold', () => {
     expect(phoneFileName('IMG_0001.MOV')).toBe('IMG_0001.MOV')

@@ -82,6 +82,7 @@ import {
   type ProductionGlance,
   filmChatTitle,
   roomTalk,
+  shownState,
   CHAT_LINES,
   CHAT_LINE_CHARS,
   type ChatLine
@@ -430,7 +431,7 @@ export class Production extends EventEmitter {
 
   plan(): Plan {
     try {
-      const p = JSON.parse(readFileSync(join(this.data, 'cut.json'), 'utf8')) as Plan
+      const p = JSON.parse(this.cutText()) as Plan
       const rate = cutRate(p.rate)
       // a plain number (cut.json before times had rates, or one written by hand) is frames at the Cut's rate
       const time = (v: unknown): RationalTime | undefined => timeOf(v, rate ?? STUDIO_FPS)
@@ -476,14 +477,29 @@ export class Production extends EventEmitter {
   /** The plan's version: its content's hash, so a change can say which plan it was made against. */
   planVersion(): string {
     try {
-      return createHash('sha1').update(readFileSync(join(this.data, 'cut.json'))).digest('hex').slice(0, 10)
+      const text = this.cutText()
+      if (this.cutRead?.version) return this.cutRead.version
+      const version = createHash('sha1').update(text).digest('hex').slice(0, 10)
+      if (this.cutRead) this.cutRead.version = version
+      return version
     } catch {
       return 'none'
     }
   }
 
+  /** cut.json as it is on disk, read again only when its time or size changed (a view reads it several times). */
+  private cutRead: { key: string; text: string; version?: string } | null = null
+  private cutText(): string {
+    const file = join(this.data, 'cut.json')
+    const st = statSync(file)
+    const key = `${st.mtimeMs}:${st.size}`
+    if (this.cutRead?.key !== key) this.cutRead = { key, text: readFileSync(file, 'utf8') }
+    return this.cutRead.text
+  }
+
   setPlan(plan: Plan): void {
     writeFileSync(join(this.data, 'cut.json'), JSON.stringify(plan, null, 1))
+    this.cutRead = null
     this.planChanged()
   }
 
@@ -3276,6 +3292,7 @@ export class Production extends EventEmitter {
     const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
     if (n.suggest.state === 'trying' && !stayed) {
       writeFileSync(join(this.data, 'cut.json'), n.suggest.was ?? '')
+      this.cutRead = null
       this.planChanged()
     }
     Object.assign(n.suggest, { state: 'dismissed', decided: this.now(), ...(stayed ? { stayed: true } : {}) })
@@ -4001,6 +4018,16 @@ export class Production extends EventEmitter {
   }
 
   // ---- what the window draws
+
+  /** What Home's card shows of an open production: its render and the agents at work, without building its view. */
+  glance(): { rendering: StudioView['rendering']; working: { id: string; name: string; doing?: string }[] } {
+    return {
+      rendering: this.job ? { ...this.job } : null,
+      working: Object.values(this.s.agents)
+        .filter(a => shownState({ state: this.agentState(a), steps: a.steps }) === 'working')
+        .map(a => ({ id: a.id, name: a.name, ...(a.status ? { doing: a.status } : {}) }))
+    }
+  }
 
   view(files: string, problem: string | null): StudioView {
     const version = this.planVersion()

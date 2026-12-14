@@ -423,3 +423,20 @@ describe.skipIf(!hasFfmpeg || process.platform === 'win32')('a scene another too
     expect(existsSync(join(folder, 'ran'))).toBe(false)
   }, 60_000)
 })
+
+describe('what Home and the view read of a production', () => {
+  it('reads the cut plan again only once it changes, and a card’s glance carries no view', () => {
+    const p = production(tmp())
+    p.setPlanFrom({ scenes: [{ id: 'a' }] }, { files: true, by: 'Claude' })
+    const v1 = p.planVersion()
+    expect(p.planVersion()).toBe(v1)
+    expect(p.plan().scenes.map(s => s.id)).toEqual(['a'])
+    // written by a tool outside Studio (an agent editing the file): seen at once
+    writeFileSync(join(p.data, 'cut.json'), JSON.stringify({ scenes: [{ id: 'a' }, { id: 'bb' }] }))
+    expect(p.plan().scenes.map(s => s.id)).toEqual(['a', 'bb'])
+    expect(p.planVersion()).not.toBe(v1)
+    // the same render and agents the view would say
+    const v = p.view('', null)
+    expect(p.glance()).toEqual({ rendering: v.rendering, working: [] })
+  })
+})
