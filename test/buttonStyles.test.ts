@@ -16,8 +16,8 @@ function files(dir: string, ext: string): string[] {
 const css = ['theme.css', 'app.css', 'plugins.css'].map(name => readFileSync(join(renderer, 'styles', name), 'utf8')).join('\n')
 const mainWindow = files(renderer, '.tsx').filter(path => !path.startsWith(join(renderer, 'studio') + sep))
 const named = (path: string) => relative(renderer, path).split(sep).join('/')
-// A class that leads a compound selector (.link of .link.danger) or qualifies a button (button.ghost), not one that only qualifies another class (the danger of .link.danger).
-const defined = new Set([...css.matchAll(/(?:^|[\s,>+~(]|\bbutton)\.([A-Za-z_][\w-]*)/gm)].map(match => match[1]))
+// A class that leads a compound selector (.link of .link.danger) or qualifies a button (button.ghost), not one that only qualifies another class (the danger of .link.danger) or is ruled out (:not(.on)).
+const defined = new Set([...css.matchAll(/(?:^|[\s,>+~]|:(?:is|where)\(|(?<![\w-])button)\.([A-Za-z_][\w-]*)/gm)].map(match => match[1]))
 
 function rule(selector: string): string {
   const at = css.indexOf(`\n${selector} {`)
