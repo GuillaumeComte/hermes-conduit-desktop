@@ -93,7 +93,7 @@ const electron = vi.hoisted(() => {
   }
 })
 vi.mock('electron', () => electron)
-const drive = vi.hoisted(() => ({ path: null as string | null, runs: [] as { action: string; done: () => void }[] }))
+const drive = vi.hoisted(() => ({ path: null as string | null, runs: [] as { action: string; done: (result?: Record<string, unknown> | Error) => void }[] }))
 vi.mock('../src/main/pcDriver', () => ({
   artifactFor: () => null,
   deleteDriver: vi.fn(),
@@ -106,7 +106,9 @@ vi.mock('../src/main/pcExecutor', () => ({
   OWN_TITLES: ['Conduit control'],
   Executor: class {
     run(_session: string, step: { action: string }) {
-      return new Promise(resolve => drive.runs.push({ action: step.action, done: () => resolve({ ok: true }) }))
+      return new Promise((resolve, reject) =>
+        drive.runs.push({ action: step.action, done: result => (result instanceof Error ? reject(result) : resolve(result ?? { ok: true })) })
+      )
     }
     forget() {}
   }
@@ -116,6 +118,7 @@ vi.mock('../src/main/settings', () => ({
   pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
 }))
 
+import { driver } from '../src/main/pcDriver'
 import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
 import type { PcRequest } from '../src/shared/ipc'
 
@@ -528,11 +531,49 @@ describe('the bar for Run on this computer', () => {
     stopControl(false)
   })
 
+  it('keeps a bar that another command showed after a Stop, until that command ends', () => {
+    vi.useFakeTimers()
+    try {
+      stopControl(false)
+      showScreenBar('Furina', 'Home')
+      stopControl(false)
+      showScreenBar('Raiden', 'Home')
+      // The command Stop cancelled counts itself off; Raiden's still holds the bar.
+      endScreenBar()
+      vi.advanceTimersByTime(120_000)
+      expect(liveBars()).toHaveLength(1)
+      endScreenBar()
+      vi.advanceTimersByTime(61_000)
+      expect(liveBars()).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('takes the bar away at once when the user stopped the command', () => {
     stopControl(false)
     showScreenBar('Furina', 'Home')
     endScreenBar(true)
     expect(liveBars()).toHaveLength(0)
+  })
+
+  it('doesn’t run an action the user stopped while the driver started', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    // A driver that died starts again at the next action.
+    const died = runPcRequest(request('s44', { needs_ok: false }))
+    await tick()
+    drive.runs.at(-1)!.done(new Error('gone'))
+    await died
+    drive.runs.length = 0
+    let started!: () => void
+    vi.mocked(driver).mockImplementationOnce(() => new Promise(resolve => { started = () => resolve({} as never) }))
+    const run = runPcRequest(request('s43', { needs_ok: false }))
+    await tick()
+    stopControl(false)
+    started()
+    expect(await run).toMatchObject({ ok: false, code: 'stopped' })
+    expect(drive.runs).toHaveLength(0)
   })
 
   it('every Stop tells Run on this computer, which ends the bots on the screen lately (issue 1819)', async () => {
@@ -546,6 +587,8 @@ describe('the bar for Run on this computer', () => {
       stopControl(false)
       expect(screenStopped).toHaveBeenCalledTimes(2)
       expect(liveBars()).toHaveLength(0)
+      // The command that Stop cancelled counts itself off.
+      endScreenBar(true)
       // A bot Control from Hermes acted for is named by its allow key, so its Run on this computer work stops too.
       drive.path = '/driver'
       const run = runPcRequest(request('s40', { needs_ok: false }))
@@ -568,6 +611,13 @@ describe('the bar for Run on this computer', () => {
       stopControl(false)
       expect(screenStopped).toHaveBeenLastCalledWith([])
       clock.mockRestore()
+      // Refused here before it reached the screen: not named.
+      const refused = runPcRequest(request('s42', { needs_ok: false }))
+      await tick()
+      drive.runs.at(-1)!.done({ ok: false, code: 'no_target' })
+      await refused
+      stopControl(false)
+      expect(screenStopped).toHaveBeenLastCalledWith([])
     } finally {
       initPcControl({ notify: () => undefined, stopped: () => undefined })
     }
