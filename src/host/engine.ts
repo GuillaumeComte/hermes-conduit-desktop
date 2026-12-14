@@ -1,0 +1,163 @@
+/**
+ * Conduit Studio's engine on the person's own Hermes host (Conduit Studio on iPhone, stage 3): the films a bot makes
+ * there live there, so the phone directs them, and new cuts get made, with the person's computer off. A film lives where
+ * its footage is made, on the person's computer or their own host, never a service outside their machines (Eric,
+ * 2026-12-14).
+ *
+ * It is the desktop's own engine (src/main/studio), run under Node by the Conduit plugin, with nothing of Electron:
+ * the same films (films.ts), the same acts (acts.ts), the same relay for bots' calls (hermes.ts) and the same copy for
+ * the phone (mirror.ts). To the plugin it is one more computer, `hermes-host`, reached over stdio (stdioLink.ts):
+ *
+ * - FFmpeg does every render; a scene page or a render command waits for a computer, saying so (Production.onHost);
+ * - Codex and Claude Code are the computer's, and a docked chat is the window's: what only the window does is refused;
+ * - the one Hermes it reaches is the one that started it, whatever address a film's bots were seen at elsewhere.
+ */
+import { join } from 'node:path'
+import { platform } from 'node:os'
+import { HermesRelay, reachWith, type HermesLink } from '../main/studio/hermes'
+import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from '../main/studio/mirror'
+import { ON_A_COMPUTER, Production, type SceneRenderer } from '../main/studio/production'
+import type { Tools } from '../main/studio/media'
+import { FilmChats } from '../main/studio/filmChat'
+import { Films } from '../main/studio/films'
+import { actOn, NOT_HERE, type Act, type ActHooks } from '../main/studio/acts'
+import { localReach } from '../main/studio/reach'
+import { StudioServer } from '../main/studio/server'
+
+/** The engine as a computer to the plugin. */
+export const HOST_COMPUTER = { id: 'hermes-host', name: 'Hermes host' } as const
+/** The one Hermes the engine reaches, as its relay and mirror name it. */
+export const HOST_KEY = 'hermes-host'
+
+/** No browser here: a scene page renders on a computer. */
+export const hostRenderer: SceneRenderer = {
+  render: async () => {
+    throw new Error(`a scene page ${ON_A_COMPUTER}`)
+  },
+  frames: async () => {
+    throw new Error(`a scene page ${ON_A_COMPUTER}`)
+  }
+}
+
+export interface HostEngineDeps {
+  /** Studio's folder in the Hermes home ($HERMES_HOME/studio): films/, registry.json and the engine's own files. */
+  root: string
+  link: HermesLink
+  /** FFmpeg and FFprobe, as the plugin found them. */
+  tools: Tools | null
+  /** Off in tests: no fs.watch on films. */
+  watch?: boolean
+}
+
+export class HostEngine {
+  readonly films: Films
+  private server: StudioServer
+  private relay: HermesRelay
+  private mirror: FilmMirror
+  private chats: FilmChats
+  private hooks: ActHooks
+  private timer: ReturnType<typeof setInterval> | null = null
+
+  constructor(private deps: HostEngineDeps) {
+    const { root, link } = deps
+    const engineDir = join(root, 'engine')
+    this.chats = new FilmChats({ link: () => link })
+    const holderOf = (a: { id: string }) => [...this.films.open.values()].find(p => p.agentById(a.id) === a)
+    const reach = reachWith(localReach, () => ({
+      capabilities: a => this.relay.capabilities(a),
+      poke: (a, text) => {
+        const p = holderOf(a)
+        return p ? this.chats.poke(p, a, text, (b, t) => this.relay.poke(b, t)) : this.relay.poke(a, text)
+      }
+    }))
+    this.films = new Films({
+      registryFile: () => join(root, 'registry.json'),
+      home: () => join(root, 'films'),
+      create: folder => {
+        const p = new Production({ folder, tools: () => deps.tools, renderer: hostRenderer, reach, onHost: true, watch: deps.watch, clipPage: () => 'about:blank' })
+        p.on('change', () => this.mirror.changed(p.id))
+        return p
+      },
+      opened: p => {
+        if (deps.tools) p.start()
+        this.mirror.changed(p.id)
+      }
+    })
+    this.hooks = {
+      retitled: p => this.films.retitle(p),
+      cutApproved: (p, key, n) => void this.chats.approved(p, key, n)
+    }
+    this.server = new StudioServer(this.films)
+    const hosts = () => (link.isOpen() ? [HOST_KEY] : [])
+    this.relay = new HermesRelay({
+      hosts,
+      // whatever address a film's bots were seen at, the Hermes here is the one that started the engine
+      link: () => link,
+      computer: () => ({ ...HOST_COMPUTER, platform: platform() }),
+      call: (name, args, info) => this.server.callFor(name, args, info),
+      incoming: () => join(engineDir, 'incoming'),
+      films: (host, ids) => void this.mirror.inbox(host, ids),
+      listed: (_host, caps, before) => {
+        if (caps.includes(FILMS_CAPABILITY) && !before.includes(FILMS_CAPABILITY)) {
+          this.catchUp()
+          void this.mirror.tryForgotten()
+        }
+      }
+    })
+    this.mirror = new FilmMirror({
+      hosts,
+      link: () => link,
+      computer: () => ({ id: HOST_COMPUTER.id }),
+      serves: host => this.relay.has(host, FILMS_CAPABILITY),
+      film: id => {
+        const p = this.films.byId(id)
+        return p && this.mirrorFilm(p)
+      },
+      tools: () => deps.tools,
+      incoming: () => join(engineDir, 'incoming'),
+      forgottenFile: () => join(engineDir, 'forgotten-films.json')
+    })
+  }
+
+  start(): void {
+    this.relay.start()
+    // a note nobody opened in two minutes gets one more poke while its bot sits idle
+    this.timer = setInterval(() => {
+      for (const p of this.films.open.values()) void p.repoke().catch(() => {})
+    }, 30_000)
+    this.timer.unref?.()
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.mirror.stop()
+    this.relay.stop()
+    this.films.closeAll()
+  }
+
+  /** What the person did to a film (from the phone), as Studio's window does it; what only the window does is refused. */
+  async act(p: Production, a: Act): Promise<unknown> {
+    this.films.lastUsed = p.id
+    const done = await actOn(p, a, this.hooks)
+    if (done === NOT_HERE) throw new Error(`Only Studio on a computer does that (${a.op}).`)
+    return done
+  }
+
+  private catchUp(): void {
+    const owner = this.mirror
+    this.films.catchUp(id => owner.changed(id), () => this.mirror === owner && this.deps.link.isOpen())
+  }
+
+  private mirrorFilm(p: Production): MirrorFilm {
+    return {
+      id: p.id,
+      title: p.title,
+      folder: p.folder,
+      data: p.data,
+      view: () => p.view('', this.deps.tools ? null : 'Studio on the Hermes host needs FFmpeg to render.'),
+      botHosts: () => [HOST_KEY],
+      act: a => this.act(p, a as Act)
+    }
+  }
+}

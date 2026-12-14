@@ -16,6 +16,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "build:demo": "vite build -c vite.demo.config.mts",
+    "build:host": "vite build -c vite.host.config.mts",
     "test:demo": "node scripts/demo-smoke.mjs",
     "preview": "electron-vite preview",
     "install:linux-desktop": "pnpm build && node scripts/install-linux-desktop.mjs",

@@ -249,7 +249,15 @@ export interface ProductionDeps {
   trust?: CommandTrust
   /** Whether the file system ignores case in paths (tests set it; else Windows and the Mac do). */
   foldCase?: boolean
+  /**
+   * The production lives on the person's Hermes host (Studio's engine there, src/host/engine.ts): its bots read that
+   * it's there, and what only a computer does (a scene page, a render command) waits for one, saying so.
+   */
+  onHost?: boolean
 }
+
+/** What a scene page or a render command says on a Hermes host, where Studio runs no browser and no commands. */
+export const ON_A_COMPUTER = 'renders only on a computer with Conduit Studio open'
 
 export interface CommandTrust {
   get(folder: string, key: string): CommandAnswer | undefined
@@ -2003,6 +2011,12 @@ export class Production extends EventEmitter {
       sc.error = unrun
       return 'held'
     }
+    if (this.deps.onHost) {
+      const why = `its command ${ON_A_COMPUTER}`
+      if (sc.error !== why) this.log(`${id}: ${why}`)
+      sc.error = why
+      return 'held'
+    }
     const key = commandKey(spec)
     const said = this.answer(key)
     if (said?.allowed !== true) {
@@ -3740,7 +3754,7 @@ export class Production extends EventEmitter {
     const talks = !!chatOf && roomTalk(chatOf) === 'stream'
     if (remote)
       return [
-        `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s computer, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
+        `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s ${this.deps.onHost ? 'Hermes host' : 'computer'}, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
         `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames, counted from 0 as the person sees them in the Shelf: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${

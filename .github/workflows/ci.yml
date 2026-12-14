@@ -35,6 +35,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # Studio's engine for a Hermes host (src/host): one file the plugin carries, started under the oldest Node it allows
+      - run: pnpm build:host
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/host-engine-smoke.mjs
 
   demo:
     # The website demo (src/renderer/demo, hermesconduit.app/demo/): the app
