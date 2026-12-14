@@ -372,9 +372,11 @@ export function Side({
               {gone.map(a => (
                 <span key={a.id} className="chip" title={a.name}>
                   <span className="name">{a.name}</span>
-                  <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
-                    ×
-                  </button>
+                  {v.home ? null : (
+                    <button className="x" title={t('forget')} aria-label={`${t('forget')} ${a.name}`} onClick={() => act({ op: 'forget-agent', agent: a.id })}>
+                      ×
+                    </button>
+                  )}
                 </span>
               ))}
             </div>
@@ -629,7 +631,7 @@ export function Thread({
               <Ic n="compare" s={13} />
               {t('Compare before and after')}
             </button>
-          ) : sg.state === 'open' && sg.plan ? (
+          ) : sg.state === 'open' && sg.plan && !v.home ? (
             <button className="ghost blue" disabled={busy} onClick={() => void decide('try-suggestion')}>
               {t('Try it')}
             </button>
@@ -651,7 +653,7 @@ export function Thread({
           {agent && !agent.live ? ` ${t('{name} only sees this when it next checks Studio.', { name: agent.name })}` : ''}
         </div>
       ) : null}
-      {movable ? (
+      {movable && !v.home ? (
         <label className="row move dim small">
           <span>{t('Move to')}</span>
           <select

@@ -3,7 +3,7 @@
  * its film. Conduit's main process (index.ts) and the engine on a Hermes host (Conduit Studio on iPhone, stage 3) keep
  * films the same way; only what makes a production and what follows an open differ, and they come in as deps.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProductionEntry } from '../../shared/studio'
 import { catchUpFilms } from './mirror'
@@ -21,6 +21,11 @@ export interface FilmsDeps {
   opened?(p: Production, keep: boolean): void
   /** A production was started by an agent or the person. */
   started?(p: Production): void
+  /**
+   * Every film stays in the list until it is forgotten (Studio's engine on the Hermes host, where the list is the only
+   * way to find a film), instead of the newest KEEP_FILMS; and every film catches up, not only the ones opened lately.
+   */
+  keepAll?: boolean
 }
 
 /** At most this many films in Home's list. */
@@ -58,13 +63,17 @@ export class Films implements StudioHub {
   write(list: ProductionEntry[]): void {
     const file = this.deps.registryFile()
     mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, JSON.stringify(list, null, 1))
+    // whole or not at all: the plugin on a Hermes host reads it to tell whether the engine holds films
+    const part = `${file}.${process.pid}.part`
+    writeFileSync(part, JSON.stringify(list, null, 1))
+    renameSync(part, file)
   }
 
   /** The production goes to the top of Home's list. */
   remember(p: Production): void {
     const list = this.list().filter(e => e.id !== p.id && e.folder !== p.folder)
-    this.write([{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list].slice(0, KEEP_FILMS))
+    const next = [{ id: p.id, title: p.title, folder: p.folder, opened: Date.now() }, ...list]
+    this.write(this.deps.keepAll ? next : next.slice(0, KEEP_FILMS))
   }
 
   /** A renamed production keeps its place in the list, under its new name. */
@@ -174,7 +183,8 @@ export class Films implements StudioHub {
       }
       setImmediate(() => next(rest))
     }
-    next(catchUpFilms(this.list(), Date.now()))
+    // on the host a bot's film must be open for its next call to find it (forAgent looks among the open ones)
+    next(this.deps.keepAll ? [...this.list()].sort((a, b) => b.opened - a.opened) : catchUpFilms(this.list(), Date.now()))
   }
 
   /** Every open production closes (Studio turned off). */

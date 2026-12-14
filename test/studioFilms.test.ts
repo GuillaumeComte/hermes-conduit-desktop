@@ -74,6 +74,21 @@ describe('Films', () => {
     expect(films.byId(a.id)).toBeUndefined()
   })
 
+  it('on the Hermes host keeps every film in its list and brings every one back, however many or old', async () => {
+    const root = tmp()
+    const films = new Films({ registryFile: () => join(root, 'registry.json'), home: () => join(root, 'home'), create: fake, keepAll: true })
+    for (let i = 0; i < KEEP_FILMS + 3; i++) films.openFolder(join(root, `f${i}`))
+    expect(films.list()).toHaveLength(KEEP_FILMS + 3)
+    // one opened long ago comes back too: a returning bot finds its film only among the open ones
+    films.write(films.list().map(e => (e.id === 'id-f0' ? { ...e, opened: 1 } : e)))
+    films.closeAll()
+    const up: string[] = []
+    films.catchUp(id => up.push(id), () => true)
+    await new Promise(r => setTimeout(r, 200))
+    expect(up).toHaveLength(KEEP_FILMS + 3)
+    expect(up.at(-1)).toBe('id-f0')
+  })
+
   it('names a folder after a title without what folders can’t hold', () => {
     expect(folderNameOf('  a/b\\c:*?  ')).toBe('a b c')
     expect(folderNameOf('...')).toBe('Production')

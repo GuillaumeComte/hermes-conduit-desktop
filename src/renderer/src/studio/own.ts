@@ -8,6 +8,10 @@ import { host } from './api'
 
 export interface Added {
   added: string[]
+  /** Sent to a film on the Hermes host, whose engine hasn't put it on the shelf yet. */
+  waiting?: boolean
+  /** Taken on a film on the Hermes host though nothing new is on the shelf: it had that file already. */
+  already?: boolean
   error?: string
 }
 
@@ -24,11 +28,15 @@ export async function addOwnFiles(id: string, files: File[], need?: string): Pro
   }
   const added: string[] = []
   const errors: string[] = []
+  let waiting = false
+  let landed = 0
   if (paths.length) {
     const r = await host().act(id, { op: 'add-own', paths: need ? paths.slice(0, 1) : paths, ...(need ? { need } : {}) })
     if (r.error) errors.push(r.error)
-    const ok = r.ok as { added?: string[]; failed?: string[] } | null
+    const ok = r.ok as { added?: string[]; failed?: string[]; waiting?: boolean; landed?: number } | null
     added.push(...(ok?.added ?? []))
+    if (ok?.waiting) waiting = true
+    landed += ok?.landed ?? 0
     errors.push(...(ok?.failed ?? []))
   }
   const take = need && paths.length ? [] : loose.slice(0, need ? 1 : 20)
@@ -38,13 +46,18 @@ export async function addOwnFiles(id: string, files: File[], need?: string): Pro
     try {
       const r = await host().act(id, { op: 'add-own-bytes', name: f.name || 'pasted.png', bytes: new Uint8Array(await f.arrayBuffer()), ...(need ? { need } : {}) })
       if (r.error) errors.push(r.error)
-      else added.push(...((r.ok as { added?: string[] } | null)?.added ?? []))
+      else {
+        const ok = r.ok as { added?: string[]; waiting?: boolean; landed?: number } | null
+        added.push(...(ok?.added ?? []))
+        if (ok?.waiting) waiting = true
+        landed += ok?.landed ?? 0
+      }
     } catch (e) {
       // a dropped file moved or deleted before it was read
       errors.push(t('Couldn’t read {name}: {why}', { name: f.name || 'pasted.png', why: (e as Error).message }))
     }
   }
-  return { added, ...(errors.length ? { error: errors.join('\n') } : {}) }
+  return { added, ...(waiting ? { waiting } : {}), ...(landed && !added.length ? { already: true } : {}), ...(errors.length ? { error: errors.join('\n') } : {}) }
 }
 
 /** A drop target for files (an asset an agent needs): its own drop wins over the window's. */
@@ -84,7 +97,17 @@ export function useOwnFiles(id: string, onAdded: (ids: string[]) => void): { dra
     let clear: ReturnType<typeof setTimeout> | undefined
     const say = (r: Added) => {
       clearTimeout(clear)
-      setSaid(r.error ? r.error : r.added.length === 1 ? t('Added to the shelf as yours.') : t('Added {n} to the shelf as yours.', { n: r.added.length }))
+      setSaid(
+        r.error
+          ? r.error
+          : r.waiting && !r.added.length
+            ? t('Sent to your Hermes host; it shows on the shelf once Studio there takes it.')
+            : r.already
+              ? t('That’s on the shelf already.')
+            : r.added.length === 1
+              ? t('Added to the shelf as yours.')
+              : t('Added {n} to the shelf as yours.', { n: r.added.length })
+      )
       clear = setTimeout(() => setSaid(''), r.error ? 8000 : 3500)
       if (r.added.length) added.current(r.added)
     }

@@ -9,6 +9,8 @@
  *   production its folder is in.
  * - GET /p/<id>/file/<path>: a production's renders, Cuts, frames and shelf
  *   files, for the Studio window's players (with byte ranges, for seeking).
+ * - GET /h/<id>/file/<path>: the same for a film that lives on the Hermes
+ *   host, fetched from there once and kept (hostFilms.ts).
  *
  * Everything an agent can do goes through the tools: get the person's
  * changes, close them, publish to the shelf and fetch from it, write the
@@ -480,6 +482,9 @@ export class StudioServer {
   /** The production a local agent joined, so its later calls stay there wherever its folder is. */
   private chose = new Map<string, string>()
 
+  /** A file of a film that lives on the Hermes host, fetched to this computer (hostFilms.ts), else null. */
+  hostFile: ((id: string, rel: string) => Promise<string | null>) | null = null
+
   constructor(private hub: StudioHub) {}
 
   /** Listens on a free port; `endpointFiles` get its address and key (only this user can read them). */
@@ -519,6 +524,11 @@ export class StudioServer {
     return `http://127.0.0.1:${this.port}/p/${encodeURIComponent(id)}/file?k=${this.key}`
   }
 
+  /** The same for a film that lives on the Hermes host: its files come from there (hostFilms.ts). */
+  hostFilesBase(id: string): string {
+    return `http://127.0.0.1:${this.port}/h/${encodeURIComponent(id)}/file?k=${this.key}`
+  }
+
   private authorized(req: IncomingMessage, url: URL): boolean {
     const given = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '') || url.searchParams.get('k') || ''
     const a = Buffer.from(given)
@@ -533,6 +543,17 @@ export class StudioServer {
     if (!this.authorized(req, url)) return send(res, 401, { error: 'Studio needs its key' })
     const file = /^\/p\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
     if (req.method === 'GET' && file) return this.serveFile(req, res, decodeURIComponent(file[1]), file[2].split('/').map(decodeURIComponent).join('/'))
+    const hosted = /^\/h\/([^/]+)\/file\/(.+)$/.exec(url.pathname)
+    if (req.method === 'GET' && hosted) {
+      let f: string | null = null
+      try {
+        f = (await this.hostFile?.(decodeURIComponent(hosted[1]), hosted[2].split('/').map(decodeURIComponent).join('/'))) ?? null
+      } catch (e) {
+        return send(res, 502, { error: (e as Error).message })
+      }
+      if (!f) return send(res, 404, { error: 'no such file' })
+      return this.serveAbs(req, res, f)
+    }
     const source = /^\/p\/([^/]+)\/source$/.exec(url.pathname)
     if (req.method === 'GET' && source) {
       const f = this.hub.byId(decodeURIComponent(source[1]))?.sourceForWindow(url.searchParams.get('f') ?? '')

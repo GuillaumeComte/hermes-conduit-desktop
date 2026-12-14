@@ -389,12 +389,17 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             <>
               <div className="menu-back" onMouseDown={() => setMore(false)} />
               <div className="menu" role="menu" style={{ right: 0, top: 38 }}>
-                <button role="menuitem" onClick={() => (setMore(false), setSetup(!setup))}>
-                  {setup ? t('Hide scene setup') : t('Scenes…')}
-                </button>
-                <button role="menuitem" title={v.folder} onClick={() => (setMore(false), void host().act(v.id, { op: 'reveal' }))}>
-                  {t('Show folder')}
-                </button>
+                {/* a film on the Hermes host has no scene page or folder on this computer */}
+                {v.home ? null : (
+                  <>
+                    <button role="menuitem" onClick={() => (setMore(false), setSetup(!setup))}>
+                      {setup ? t('Hide scene setup') : t('Scenes…')}
+                    </button>
+                    <button role="menuitem" title={v.folder} onClick={() => (setMore(false), void host().act(v.id, { op: 'reveal' }))}>
+                      {t('Show folder')}
+                    </button>
+                  </>
+                )}
                 <button role="menuitem" onClick={() => (setMore(false), setAgents(true))}>
                   {t('Bring in an agent')}
                 </button>
@@ -409,6 +414,7 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
           <Ic n="panel" s={16} />
         </button>
       </header>
+      {v.home ? <div className="film-home">{t('This film lives on your Hermes host, where its cuts are made. You direct it here as you do on your phone; to save passes, approve versions, or use exports, Sources, Codex and Claude Code, move it to this computer.')}</div> : null}
       {v.problem ? <div className="problem">{v.problem}</div> : null}
       {askFailed ? <div className="problem">{askFailed}</div> : null}
       {v.commands
@@ -438,7 +444,8 @@ function Production({ id, onHome }: { id: string; onHome: () => void }) {
             </button>
           </div>
         ))}
-      {setup || (empty && shown !== 'plan') ? <SceneSetup v={v} /> : null}
+      {/* a film on the Hermes host is set up by the bot making it there */}
+      {!v.home && (setup || (empty && shown !== 'plan')) ? <SceneSetup v={v} /> : null}
       <main className={sideOpen ? '' : 'side-shut'} style={sideOpen && sideW ? { ['--side-w' as string]: `min(${sideW}px, 60vw, 960px)` } : undefined}>
         {shown === 'plan' ? (
           <Plan

@@ -140,6 +140,10 @@ export const DISPLAY_SOCKET_PATH = '/api/display/ws'
 export const STUDIO_PREVIEW_PATH = /^\/api\/plugins\/conduit_push\/studio\/films\/[A-Za-z0-9_-]{8,64}\/preview\?/
 /** A file the person sent from the phone for a film, which Conduit Studio downloads (studio/mirror.ts). */
 export const STUDIO_PHONE_FILE_PATH = /^\/api\/plugins\/conduit_push\/studio\/films\/[A-Za-z0-9_-]{8,64}\/upload\/[A-Za-z0-9_-]{8,64}\?/
+/** A film that lives on the Hermes host: its files at full quality, which Studio's window plays (studio/hostFilms.ts). */
+export const STUDIO_HOST_FILE_PATH = /^\/api\/plugins\/conduit_push\/studio\/films\/[A-Za-z0-9_-]{8,64}\/(?:file|preview)\?/
+/** The person's own file for a film that lives on the Hermes host, which goes to it as the phone's does. */
+export const STUDIO_HOST_UPLOAD_PATH = /^\/api\/plugins\/conduit_push\/studio\/films\/[A-Za-z0-9_-]{8,64}\/upload\?/
 
 export type SocketFactory = (url: string, headers: Record<string, string>) => WebSocketLike
 
@@ -885,7 +889,7 @@ export class Connection {
    */
   async upload(path: string, bytes: Uint8Array<ArrayBuffer>, timeoutMs = 600_000): Promise<unknown> {
     const preview = STUDIO_PREVIEW_PATH.test(path)
-    if (!preview && !path.startsWith('/api/plugins/conduit_push/studio/blob?')) throw new Error('Only Studio files can be uploaded.')
+    if (!preview && !STUDIO_HOST_UPLOAD_PATH.test(path) && !path.startsWith('/api/plugins/conduit_push/studio/blob?')) throw new Error('Only Studio files can be uploaded.')
     const response = await this.request(preview ? 'PUT' : 'POST', path, undefined, requestSignal(undefined, timeoutMs), 'application/json', { headers: {}, body: bytes })
     const text = await response.text()
     let parsed: unknown = null
@@ -904,7 +908,7 @@ export class Connection {
    * Bounded like the bot's own wait for the call (ten minutes), so a plugin that never answers can't hold it.
    */
   async studioFile(path: string, signal?: AbortSignal, timeoutMs = 600_000): Promise<Response> {
-    if (!path.startsWith('/api/plugins/conduit_push/studio/blob?') && !STUDIO_PHONE_FILE_PATH.test(path)) throw new Error('Only Studio files can be downloaded.')
+    if (!path.startsWith('/api/plugins/conduit_push/studio/blob?') && !STUDIO_PHONE_FILE_PATH.test(path) && !STUDIO_HOST_FILE_PATH.test(path)) throw new Error('Only Studio files can be downloaded.')
     const response = await this.request('GET', path, undefined, requestSignal(signal, timeoutMs), '*/*')
     if (!response.ok) {
       const text = await response.text().catch(() => '')

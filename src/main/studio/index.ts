@@ -25,6 +25,7 @@ import { fileTrust } from './trust'
 import { CodexHost, savedThread, type CodexProduction } from './codex'
 import { ClaudeHost, savedClaude } from './claude'
 import { FilmChats } from './filmChat'
+import { HOST_CAPABILITY, HostFilms, relOfHost } from './hostFilms'
 import { Films } from './films'
 import { actOn, NOT_HERE, type Act, type ActHooks } from './acts'
 import { LooksCache, type HostLooks } from './looks'
@@ -150,6 +151,8 @@ let claude: ClaudeHost | null = null
 let filmChats: FilmChats | null = null
 /** Each open film's copy on the person's Hermes host, for the phone (mirror.ts). */
 let mirror: FilmMirror | null = null
+/** The films whose home is the person's Hermes host, which the window opens through the plugin (hostFilms.ts). */
+let hostFilms: HostFilms | null = null
 /** The open production an agent object belongs to (a production pokes its own agents). */
 const holderOf = (a: { id: string }) => [...productions.values()].find(p => p.agentById(a.id) === a)
 const reach = reachWith(
@@ -414,6 +417,7 @@ const hooks: ActHooks = {
 }
 
 async function act(id: string, a: Act): Promise<unknown> {
+  if (hostFilms?.has(id)) return hostAct(hostFilms, id, a)
   const p = films.byId(id)
   if (!p) throw new Error('That production is no longer open.')
   films.lastUsed = id
@@ -516,6 +520,56 @@ async function act(id: string, a: Act): Promise<unknown> {
   return null
 }
 
+/** What the window does in a film whose home is the Hermes host: what needs this computer (a dialog, a chat page, the bots' faces) here, the rest there (hostFilms.ts). */
+async function hostAct(hosted: HostFilms, id: string, a: Act): Promise<unknown> {
+  const v = server ? await hosted.view(id, server.hostFilesBase(id)) : null
+  if (!v?.home) throw new Error(t('That film is no longer on your Hermes host.'))
+  const home = v.home
+  switch (a.op) {
+    case 'chat-open': {
+      const agent = v.agents.find(x => x.id === String(a.agent))
+      if (!agent) throw new Error('That agent left this production.')
+      if (agent.kind !== 'hermes' || !agent.chat) throw new Error(t('Its chat for this film starts with the first note it gets.'))
+      const url = chatPage({ id: agent.chat, host: home.host, profile: agent.profile || 'default', title: agent.chatName ?? filmChatTitle(v.title), author: agent.name, studio: true })
+      if (!url) throw new Error('Conduit’s chats aren’t open on this computer right now.')
+      return { url }
+    }
+    case 'agent-looks': {
+      // the engine's bots are on the dashboard the film is read from
+      const agents: Record<string, { host: string; profile: string }> = {}
+      for (const x of v.agents) if (x.kind === 'hermes') agents[x.id] = { host: home.host, profile: x.profile || 'default' }
+      const look = Object.keys(agents).length ? await looks.forHost(home.host, hermesHosts.link(home.host), a.fresh === true) : null
+      return { agents, hosts: look ? { [home.host]: look } : {} }
+    }
+    case 'save-cut': {
+      const rel = relOfHost(id, String(a.file))
+      const from = rel ? await hosted.file(id, rel) : null
+      if (!from) throw new Error(t('That Cut was made again since. Save the one showing now.'))
+      if (!studioWindow) return null
+      const r = await dialog.showSaveDialog(studioWindow, {
+        defaultPath: join(videosDir(), cutCopyName(v.title, String(a.name ?? ''), new Date())),
+        filters: [{ name: t('Video'), extensions: ['mp4'] }]
+      })
+      if (r.canceled || !r.filePath) return null
+      await copyFile(from, r.filePath)
+      return { saved: r.filePath }
+    }
+    case 'add-own': {
+      if (Array.isArray(a.paths)) return hosted.act(id, a)
+      if (!studioWindow) return null
+      const need = typeof a.need === 'string' ? v.needs.find(n => n.id === a.need && !n.filled && !n.dropped) : undefined
+      const r = await dialog.showOpenDialog(studioWindow, {
+        properties: need ? ['openFile'] : ['openFile', 'multiSelections'],
+        filters: [need ? { name: need.kind === 'video' ? t('Clips') : need.kind === 'audio' ? t('Sounds') : t('Stills'), extensions: NEED_FILE[need.kind] } : { name: t('Stills, clips and sounds'), extensions: Object.values(NEED_FILE).flat() }]
+      })
+      if (r.canceled) return null
+      return hosted.act(id, { ...a, paths: r.filePaths })
+    }
+    default:
+      return hosted.act(id, a)
+  }
+}
+
 const looks = new LooksCache()
 
 /**
@@ -564,6 +618,7 @@ export function startStudio(): Promise<void> {
           catchUp()
           void mirror?.tryForgotten()
         }
+        if (caps.includes(HOST_CAPABILITY) && !before.includes(HOST_CAPABILITY)) void hostFilms?.refresh()
       }
     })
     const filmsRelay = relay
@@ -581,6 +636,18 @@ export function startStudio(): Promise<void> {
       forgottenFile: () => join(dataDir(), 'forgotten-films.json')
     })
     relay.start()
+    hostFilms = new HostFilms({
+      hosts: () => hermesHosts.hosts(),
+      link: host => hermesHosts.link(host),
+      serves: host => filmsRelay.has(host, HOST_CAPABILITY),
+      hostName: () => t('Hermes host'),
+      cacheDir: () => join(dataDir(), 'host-films'),
+      changed: id => studioWindow?.webContents.send(STUDIO_IPC.changed, id),
+      listChanged: () => studioWindow?.webContents.send(STUDIO_IPC.changed, '')
+    })
+    const hosted = hostFilms
+    s.hostFile = (id, rel) => hosted.file(id, rel)
+    hosted.start()
     filmChats = new FilmChats({ link: host => hermesHosts.link(host) })
     codex = new CodexHost({
       mcp: (productionId, key) => {
@@ -621,6 +688,8 @@ export async function stopStudio(): Promise<void> {
   probeNode(false)
   mirror?.stop()
   mirror = null
+  hostFilms?.stop()
+  hostFilms = null
   relay?.stop()
   relay = null
   filmChats = null
@@ -651,9 +720,16 @@ function registerStudioIpc(): void {
   ipcReady = true
   // registered once; while Studio is off there is no window to ask, and each answers nothing
   const live = (e: IpcMainInvokeEvent) => !!server && fromStudio(e)
-  ipcMain.handle(STUDIO_IPC.list, e => (live(e) ? films.list().map(card) : []))
+  ipcMain.handle(STUDIO_IPC.list, async e => {
+    if (!live(e)) return []
+    const here = films.list().map(card)
+    // the films whose home is the Hermes host follow, each as its record on the host last said
+    const hosted = hostFilms && server ? await Promise.all(hostFilms.list().map(f => hostFilms!.card(f.id, server!.hostFilesBase(f.id)))) : []
+    return [...here, ...hosted.filter(c => !!c)]
+  })
   // a poster as a data address: Home shows productions that aren't open, which have no address on Studio's server
   ipcMain.handle(STUDIO_IPC.poster, (e, id: string) => {
+    if (live(e) && server && hostFilms?.has(id)) return hostFilms.poster(id, server.hostFilesBase(id)).catch(() => null)
     const r = live(e) ? films.list().find(x => x.id === id) : undefined
     if (!r) return null
     try {
@@ -669,13 +745,15 @@ function registerStudioIpc(): void {
     return films.openFolder(r.filePaths[0]).id
   })
   ipcMain.handle(STUDIO_IPC.open, (e, id: string) => {
+    if (live(e) && hostFilms?.has(id)) return id
     const p = live(e) ? films.byId(id) : undefined
     // opened from Home: it moves to the top, so Home leads with what the person last worked on
     if (p) films.remember(p)
     return p?.id ?? null
   })
   ipcMain.handle(STUDIO_IPC.forget, (e, id: string) => {
-    if (!live(e)) return
+    // a film whose home is the Hermes host isn't this computer's to forget
+    if (!live(e) || hostFilms?.has(id)) return
     // a Codex Studio started for it stops too; its thread stays in the folder for a later resume
     codex?.stop(id)
     claude?.stop(id)
@@ -685,7 +763,15 @@ function registerStudioIpc(): void {
       void mirror?.forget(id, join(r.folder, DATA_DIR)).catch(() => {})
     }
   })
-  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => (live(e) ? view(id) : null))
+  ipcMain.handle(STUDIO_IPC.view, (e, id: string) => {
+    if (!live(e)) return null
+    if (hostFilms?.has(id) && server) {
+      hostFilms.show(id)
+      return hostFilms.view(id, server.hostFilesBase(id))
+    }
+    hostFilms?.show(null)
+    return view(id)
+  })
   ipcMain.handle(STUDIO_IPC.act, async (e, id: string, a: Act) => {
     if (!live(e)) return { error: 'no' }
     try {

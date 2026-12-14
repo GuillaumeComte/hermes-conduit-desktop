@@ -49,6 +49,11 @@ export interface HostEngineDeps {
   watch?: boolean
 }
 
+/** The plugin's words for a platform (studio_store.py's PLATFORMS), from Node's. */
+export function platformWord(p: string): 'windows' | 'mac' | 'linux' {
+  return p === 'win32' ? 'windows' : p === 'darwin' ? 'mac' : 'linux'
+}
+
 export class HostEngine {
   readonly films: Films
   private server: StudioServer
@@ -72,6 +77,7 @@ export class HostEngine {
     }))
     this.films = new Films({
       registryFile: () => join(root, 'registry.json'),
+      keepAll: true,
       home: () => join(root, 'films'),
       create: folder => {
         const p = new Production({ folder, tools: () => deps.tools, renderer: hostRenderer, reach, onHost: true, watch: deps.watch, clipPage: () => 'about:blank' })
@@ -93,7 +99,7 @@ export class HostEngine {
       hosts,
       // whatever address a film's bots were seen at, the Hermes here is the one that started the engine
       link: () => link,
-      computer: () => ({ ...HOST_COMPUTER, platform: platform() }),
+      computer: () => ({ ...HOST_COMPUTER, platform: platformWord(platform()) }),
       call: (name, args, info) => this.server.callFor(name, args, info),
       incoming: () => join(engineDir, 'incoming'),
       films: (host, ids) => void this.mirror.inbox(host, ids),
