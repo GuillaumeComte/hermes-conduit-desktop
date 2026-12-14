@@ -93,9 +93,12 @@ export function Shelf({ v, focus, drafts, onStage }: { v: StudioView; focus: She
         <Ic n="plus" s={14} />
         {t('Add your own…')}
       </button>
-      <button className="ghost" title={t('Files you put in this folder go on the shelf as yours')} onClick={() => void host().act(v.id, { op: 'inbox' })}>
-        {t('Inbox folder')}
-      </button>
+      {/* the Inbox folder is on the film's own machine */}
+      {v.home ? null : (
+        <button className="ghost" title={t('Files you put in this folder go on the shelf as yours')} onClick={() => void host().act(v.id, { op: 'inbox' })}>
+          {t('Inbox folder')}
+        </button>
+      )}
       <span className="dim small grow">{t('Or drop or paste them anywhere in Studio.')}</span>
       {error ? <span className="stale small">{error}</span> : null}
     </div>
