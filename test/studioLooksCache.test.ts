@@ -79,5 +79,13 @@ describe('Studio bot looks, per dashboard', () => {
     late(older)
     await behind
     expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: newer })
+    // but when the read that replaced it failed, its faces are still the newest there are
+    const later = { profiles: [{ name: 'later', has_avatar: false }] }
+    let land: (v: unknown) => void = () => undefined
+    const slowOne = c.forHost('h', link(() => new Promise(r => (land = r))), true)
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: newer })
+    land(later)
+    expect(await slowOne).toMatchObject({ profiles: later })
+    expect(await c.forHost('h', link(async () => Promise.reject(new Error('down'))), true)).toMatchObject({ profiles: later })
   })
 })

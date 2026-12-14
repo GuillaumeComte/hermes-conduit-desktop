@@ -44,8 +44,8 @@ export class LooksCache {
       kept = entry
       this.read.set(host, entry)
       // only this read's own entry goes: a newer one started meanwhile stays
-      // a read that a newer one replaced never puts its older faces back
-      look.then(l => this.read.get(host) === entry && this.last.set(host, l), () => this.read.get(host) === entry && this.read.delete(host))
+      // a read that a newer one replaced never puts its older faces back, unless that newer one failed and left nothing
+      look.then(l => { const now = this.read.get(host); if (now === entry || !now) this.last.set(host, l) }, () => this.read.get(host) === entry && this.read.delete(host))
     }
     // that dashboard couldn't say: its bots keep their letters for now (or the faces it gave before)
     const reading = kept.look.catch(() => this.last.get(host))
