@@ -128,8 +128,8 @@ export class ChatTurns {
     const k = `${host}\n${sessionId}`
     const at = this.running.get(k)
     if (at === undefined) return false
-    if (this.now() - at > TURN_MAX_MS) return (this.running.delete(k), false)
-    return true
+    // past the limit it's over; the sweep takes it away, so its bot is told exactly once
+    return this.now() - at <= TURN_MAX_MS
   }
 }
 
