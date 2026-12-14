@@ -69,8 +69,7 @@ export const proseStrippingCode = (text: string) => text.replace(/```[\s\S]*?```
  * quotes come out first, so a numbered quote's first line (`1. > …`) counts as a quote too (issue 1672).
  */
 export const withoutQuotedLines = (text: string) =>
-  ownWords(text)
-    .replace(/\r\n/g, '\n')
+  ownWords(text.replace(/\r\n/g, '\n'))
     .split('\n')
     .filter(line => !/^[ \t]*>/.test(line))
     .join('\n')

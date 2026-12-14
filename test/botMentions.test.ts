@@ -67,6 +67,8 @@ describe('bot mentions', () => {
     // A numbered quote's first line is a quote too (issue 1672); a comment is the sender's own.
     const quoted = quotedMessage([{ author: 'H', text: 'Ask @scout' }, { author: 'H', text: 'two' }], 'thoughts?')
     expect(withMentionNote(quoted, roster, 'default')).toBe(quoted)
+    const pasted = quoted.replace(/\n/g, '\r\n')
+    expect(withMentionNote(pasted, roster, 'default')).toBe(pasted)
     const commented = quotedMessage([{ author: 'H', text: 'one', comment: '@scout look' }, { author: 'H', text: 'two' }], '')
     expect(withMentionNote(commented, roster, 'default')).toContain('agent profile "scout"')
   })
