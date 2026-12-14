@@ -84,6 +84,8 @@ export interface RelayDeps {
   running?(host: string, sessionId: string): boolean
   /** Films kept on that host with something from the phone waiting (FilmMirror.inbox). */
   films?(host: string, ids: string[]): void
+  /** A dashboard's plugin listed its capabilities: `before` is what it listed last, empty after Conduit started or the link was lost. */
+  listed?(host: string, caps: string[], before: string[]): void
 }
 
 /** A turn left with no word of its end for this long is taken as over (a lost event never leaves a bot working). */
@@ -267,20 +269,30 @@ export class HermesRelay {
     return this.loops.has(host) && !!this.caps.get(host)?.includes(capability)
   }
 
-  private async serves(host: string, link: HermesLink): Promise<boolean> {
+  /**
+   * Whether a dashboard's plugin has Studio, read from its capabilities. `again` is the read every RECHECK_MS of one
+   * that has it (a plugin updated in place, without a restart, lists what it gained): one that doesn't answer keeps
+   * what it listed, so a blip never stops the poll.
+   */
+  private async serves(host: string, link: HermesLink, again = false): Promise<boolean> {
     const until = this.without.get(host)
-    if (until && Date.now() < until) return false
+    if (!again && until && Date.now() < until) return false
     try {
       const status = await link.http<{ capabilities?: unknown }>('GET', `${BASE}/capabilities`, undefined, 15_000)
       const caps = Array.isArray(status?.capabilities) ? status.capabilities : []
       if (caps.includes(STUDIO_CAPABILITY)) {
         this.without.delete(host)
-        this.caps.set(host, caps.filter((c): c is string => typeof c === 'string'))
+        const before = this.caps.get(host) ?? []
+        const now = caps.filter((c): c is string => typeof c === 'string')
+        this.caps.set(host, now)
+        this.deps.listed?.(host, now, before)
         return true
       }
     } catch {
       /* no plugin, or it didn't answer: asked again later */
+      if (again) return true
     }
+    this.caps.delete(host)
     this.without.set(host, Date.now() + RECHECK_MS)
     return false
   }
@@ -288,19 +300,24 @@ export class HermesRelay {
   private async poll(host: string, signal: AbortSignal): Promise<void> {
     let backoff = 2_000
     let checked = false
+    let checkedAt = 0
     while (!signal.aborted) {
       const link = this.deps.link(host)
       if (!link?.isOpen()) {
         checked = false
+        // what it listed is read again once it's back (a restarted Hermes may have a newer plugin)
+        this.caps.delete(host)
         await wait(5_000, signal)
         continue
       }
-      if (!checked) {
-        if (!(await this.serves(host, link))) {
+      if (!checked || Date.now() - checkedAt >= RECHECK_MS) {
+        if (!(await this.serves(host, link, checked))) {
+          checked = false
           await wait(RECHECK_MS, signal)
           continue
         }
         checked = true
+        checkedAt = Date.now()
       }
       const me = this.deps.computer()
       const q = new URLSearchParams({ computer: me.id, name: me.name, platform: me.platform, wait: String(WAIT_S) })
