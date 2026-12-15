@@ -100,7 +100,7 @@ export class DemoHermes {
       case 'commands.catalog':
         return { commands: [] }
       default:
-        if (method.startsWith('pet.') && demoPets()) return demoPetRpc(method)
+        if (method.startsWith('pet.') && demoPets()) return demoPetRpc(method, (params ?? {}) as Record<string, unknown>)
         throw missing(`rpc ${method}`)
     }
   }

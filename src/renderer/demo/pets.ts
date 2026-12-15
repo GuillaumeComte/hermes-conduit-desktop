@@ -54,7 +54,7 @@ function drawSheet(): string {
   return sheet
 }
 
-export function demoPetRpc(method: string): unknown {
+export function demoPetRpc(method: string, params: Record<string, unknown> = {}): unknown {
   switch (method) {
     case 'pet.info.meta':
       return { enabled: true, slug: 'ember', displayName: 'Ember', scale: 0.33, spritesheetRevision: 'demo-1' }
@@ -75,7 +75,29 @@ export function demoPetRpc(method: string): unknown {
         stateRows: ROWS
       }
     case 'pet.gallery':
-      return { enabled: true, active: 'ember', pets: [{ slug: 'ember', displayName: 'Ember', installed: true }] }
+      return {
+        enabled: true,
+        active: 'ember',
+        pets: [
+          { slug: 'ember', displayName: 'Ember', installed: true },
+          { slug: 'sprout', displayName: 'Sprout', installed: true, generated: true }
+        ]
+      }
+    // Hatching: four looks (the demo creature each time) after a moment, then a hatched pet.
+    case 'pet.generate.status':
+      return { available: true, providers: [] }
+    case 'pet.generate':
+      return new Promise(resolve =>
+        setTimeout(() => resolve({ ok: true, token: 'demo', drafts: [0, 1, 2, 3].map(index => ({ index, dataUri: `data:image/png;base64,${drawSheet()}` })) }), 1200)
+      )
+    case 'pet.hatch':
+      return new Promise(resolve =>
+        setTimeout(() => resolve({ ok: true, slug: 'hatched', displayName: String(params.name ?? 'Pet'), pet: demoPetRpc('pet.info') }), 1500)
+      )
+    case 'pet.export':
+      return { ok: true, filename: 'sprout.zip', zipBase64: btoa('demo') }
+    case 'pet.rename':
+      return { ok: true, slug: String(params.slug ?? ''), displayName: String(params.name ?? '') }
     case 'pet.thumb':
       return { ok: true, slug: 'ember', dataUri: `data:image/png;base64,${drawSheet()}` }
     default:
