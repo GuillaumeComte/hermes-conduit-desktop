@@ -114,21 +114,25 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
 
   // Opened from a popped-out pet: it asks that pet's bot, a new question if this one already started with another.
   const aimRef = useRef({ place, bots, started: false })
-  useEffect(
-    () =>
-      window.conduit.onQuickAskShown(aim => {
-        setShown(n => n + 1)
-        if (!aim) return
+  // The aim is taken from the main process, as it shows and as this page first mounts (a window just made).
+  useEffect(() => {
+    const takeAim = () =>
+      void window.conduit.quickAskAim?.().then(profile => {
+        if (!profile) return
         const now = aimRef.current
-        const next = aimedPlace(now.place, aim.profile, now.bots)
+        const next = aimedPlace(now.place, profile, now.bots)
         if (!next) return
         if (!now.started) return pick(next)
         keepQuickAskPlace(host, next)
         onNew()
-      }),
+      })
+    takeAim()
+    return window.conduit.onQuickAskShown(() => {
+      setShown(n => n + 1)
+      takeAim()
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the latest through aimRef
-    []
-  )
+  }, [])
 
   useEffect(() => {
     const mac = window.conduit.platform === 'darwin'

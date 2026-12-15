@@ -23,6 +23,8 @@ export function quickAskHeight(expanded: boolean | number): number {
 export class QuickAsk {
   private window: BrowserWindow | null = null
   private height = QUICK_ASK_FIELD_HEIGHT
+  /** A popped-out pet's bot to ask, until the page takes it (a window just made hasn't a page listening yet). */
+  private aim: string | null = null
 
   /**
    * Shows it, or hides it when it's in front; `aim` runs just before it shows (the Hermes it asks, stage 2c).
@@ -34,11 +36,19 @@ export class QuickAsk {
       window.hide()
       return
     }
+    this.aim = profile ?? null
     aim?.(window.webContents)
     this.place(window)
     window.show()
     window.focus()
-    window.webContents.send(IPC.quickAskShown, profile ? { profile } : undefined)
+    window.webContents.send(IPC.quickAskShown)
+  }
+
+  /** The pet's bot it was opened to ask, once: the page takes it as it shows and as it first mounts. */
+  takeAim(): string | null {
+    const aim = this.aim
+    this.aim = null
+    return aim
   }
 
   /**

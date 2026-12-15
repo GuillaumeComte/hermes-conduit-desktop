@@ -79,7 +79,7 @@ export function keptOn(bounds: Rect, area: Rect): Rect {
   return { ...bounds, x: Math.round(x), y: Math.round(y) }
 }
 
-/** A pet window's first bounds: its pet's bottom middle at the drop point. */
+/** A pet window's first bounds: its middle at the drop point. */
 export function droppedBounds(at: { x: number; y: number }, size: { width: number; height: number }, area: Rect): Rect {
   return keptOn({ x: Math.round(at.x - size.width / 2), y: Math.round(at.y - size.height / 2), width: size.width, height: size.height }, area)
 }

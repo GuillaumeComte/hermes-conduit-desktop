@@ -610,8 +610,10 @@ export interface ConduitApi {
   onScreenWindows(listener: (profiles: string[]) => void): () => void
   /** A screen window's viewer id and whether it holds the screen, so closing the window hands back for it. */
   noteScreenViewer(key: string, viewerId: string, holds: boolean): void
-  /** The quick ask window was just shown: focus its field. `profile`: a pet's bot to ask (pets stage 2). */
-  onQuickAskShown(listener: (aim?: { profile: string }) => void): () => void
+  /** The quick ask window was just shown: focus its field. */
+  onQuickAskShown(listener: () => void): () => void
+  /** The popped-out pet's bot Quick Ask was opened to ask, taken once (pets stage 2); null when it wasn't. */
+  quickAskAim?(): Promise<string | null>
   /** The main window's page: which bots' pets are popped out, and what each bot is doing (shared/petWindows.ts). */
   setPetsOut?(pets: PetOut[]): void
   /** The main window's page hears what was done with a popped-out pet. */
@@ -624,7 +626,7 @@ export interface ConduitApi {
   /** A pet window's page drags it: the pointer's point on screen. */
   dragPetWindow?(phase: 'start' | 'move' | 'end', point: { x: number; y: number }): void
   /** A click (ask), a double click (show or hide Conduit), Needs you or the menu on a popped-out pet. */
-  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu'): void
+  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone'): void
   /** Sizes the quick ask window: true for a reply, false for the field alone, or the px the field and its staged files need. */
   setQuickAskExpanded(expanded: boolean | number): void
   /** Puts text on the system clipboard (a message's Copy). */
@@ -874,6 +876,7 @@ export const IPC = {
   copyText: 'conduit:copy-text',
   quickAskShown: 'conduit:quick-ask-shown',
   quickAskExpanded: 'conduit:quick-ask-expanded',
+  quickAskAim: 'conduit:quick-ask-aim',
   petsOut: 'conduit:pets-out',
   petAction: 'conduit:pet-action',
   petWindowState: 'conduit:pet-window-state',

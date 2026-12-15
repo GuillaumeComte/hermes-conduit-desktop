@@ -20622,6 +20622,11 @@ html[data-window='pet'] body {
   background: transparent;
   overflow: hidden;
 }
+/* Linux's window isn't see-through (petWindows.ts): the pet stands on the app's own background there. */
+html[data-window='pet'][data-platform='linux'],
+html[data-window='pet'][data-platform='linux'] body {
+  background: var(--backdrop);
+}
 .pet-window {
   display: inline-flex;
   flex-direction: column;

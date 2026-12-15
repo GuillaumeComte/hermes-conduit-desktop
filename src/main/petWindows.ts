@@ -141,16 +141,19 @@ export class PetWindows {
       return
     }
     const kept = keptOn(moved, screen.getDisplayMatching(moved).workArea)
+    if (kept.x === drag.from.x && kept.y === drag.from.y) return
     window.setBounds(kept)
     this.keep(petOutKey(shown.state.profile), kept)
   }
 
   /** A click, a double click or the menu on a pet. */
-  act(contents: Electron.WebContents, what: 'ask' | 'toggle-app' | 'needs' | 'menu'): void {
+  act(contents: Electron.WebContents, what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone'): void {
     const shown = this.of(contents)
     if (!shown) return
     const { profile, botTitle } = shown.state
-    if (what === 'ask') this.deps.ask(profile)
+    // Its bot has no pet any more (turned off elsewhere): it goes back in, rather than stay out hidden.
+    if (what === 'gone') this.deps.tell({ profile, what: 'dock' })
+    else if (what === 'ask') this.deps.ask(profile)
     else if (what === 'toggle-app') this.deps.toggleApp()
     else if (what === 'needs') this.deps.tell({ profile, what: 'needs' })
     else {
@@ -207,7 +210,8 @@ export class PetWindows {
       acceptFirstMouse: true,
       title: t('{bot}’s pet', { bot: pet.botTitle }),
       backgroundColor: '#00000000',
-      transparent: true,
+      // As Quick Ask: Linux's compositors often can't draw a see-through window.
+      transparent: process.platform !== 'linux',
       webPreferences: {
         preload: this.deps.preload,
         contextIsolation: true,
@@ -218,7 +222,7 @@ export class PetWindows {
     window.setAlwaysOnTop(true, 'floating')
     if (process.platform === 'darwin') window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     confineNavigation(window.webContents)
-    // Closed by the system (a session end): the main window's page hears it went back in.
+    // Closed by the system (a session end): forgotten here, and the next list from the main window's page opens it again.
     window.on('closed', () => {
       const shown = this.shown.get(key)
       if (shown?.window !== window) return

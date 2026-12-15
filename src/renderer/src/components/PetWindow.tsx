@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { PetOut } from '@shared/petWindows'
-import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, DEFAULT_PET_SCALE, $petSize, petStateFor, usePet, useStore } from '../state/pets'
+import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, DEFAULT_PET_SCALE, $petSize, petStateFor, usePet, usePetRead, useStore } from '../state/pets'
 import { PetSprite } from './PetSprite'
 import { useTurnBeat } from './FloatingPet'
 
@@ -21,6 +21,7 @@ const DOUBLE_CLICK_MS = 260
 export function PetWindow({ profile }: { profile: string }) {
   const [pet, setPet] = useState<PetOut | null>(null)
   const info = usePet(profile)
+  const read = usePetRead(profile)
   const size = useStore($petSize)
   const frame = useRef<HTMLDivElement>(null)
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
@@ -34,6 +35,12 @@ export function PetWindow({ profile }: { profile: string }) {
     return off
   }, [])
   useEffect(() => () => window.clearTimeout(clickTimer.current), [])
+
+  // Read, and its bot has no pet (turned off elsewhere): it goes back into the main window, rather than stay out hidden.
+  const gone = read && !info
+  useEffect(() => {
+    if (gone) window.conduit.actOnPetWindow?.('gone')
+  }, [gone])
 
   const needs = pet?.needs ?? 0
   const bubble = needs > 0
@@ -58,7 +65,8 @@ export function PetWindow({ profile }: { profile: string }) {
   const state = petStateFor({ ...activity, failed: beat.failed, done: beat.done })
   // The sheet's pets face left: one on the screen's left half turns to face the middle.
   const width = (height * (info.frameW ?? DEFAULT_FRAME_W)) / (info.frameH ?? DEFAULT_FRAME_H)
-  const mirror = window.screenX + width / 2 < window.screen.availWidth / 2
+  const screen = window.screen as Screen & { availLeft?: number }
+  const mirror = window.screenX + width / 2 < (screen.availLeft ?? 0) + screen.availWidth / 2
   const botTitle = pet?.botTitle ?? profile
   const label = t('{bot}’s pet, {pet}', { bot: botTitle, pet: info.displayName ?? info.slug ?? '' })
 

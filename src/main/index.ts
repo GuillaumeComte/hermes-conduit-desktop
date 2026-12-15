@@ -1653,8 +1653,9 @@ function registerIpc(): void {
     if ((phase === 'start' || phase === 'move' || phase === 'end') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
   })
   ipcMain.on(IPC.petWindowAct, (event, what: unknown) => {
-    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu') petWindows.act(event.sender, what)
+    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu' || what === 'gone') petWindows.act(event.sender, what)
   })
+  ipcMain.handle(IPC.quickAskAim, event => (event.sender === quickAsk.contents() ? quickAsk.takeAim() : null))
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {
     if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
