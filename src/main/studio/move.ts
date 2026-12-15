@@ -187,6 +187,10 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
   } catch {
     return out
   }
+  // a move whose folder already went among the films comes first, so a second send of that film waiting beside it
+  // is the duplicate, never a second folder
+  const placedFirst = (move: string) => (existsSync(join(moves, move, 'target.json')) && !existsSync(join(moves, move, 'staging')) ? 0 : 1)
+  names.sort((a, b) => placedFirst(a) - placedFirst(b))
   for (const move of names) {
     const dir = join(moves, move)
     if (existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
@@ -208,8 +212,12 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
       const placed = join(dir, 'target.json')
       if (!existsSync(join(dir, 'staging')) && existsSync(placed)) {
         const { folder } = JSON.parse(readFileSync(placed, 'utf8')) as { folder?: unknown }
-        if (here(manifest.film)) settleMove(moves, move, { film: manifest.film })
-        else if (typeof folder === 'string' && existsSync(folder)) {
+        if (taken.has(manifest.film)) {
+          settleMove(moves, move, { why: t('Studio on your Hermes host has this film already, from an earlier send. Bring it here first, then send it again.') })
+        } else if (here(manifest.film)) {
+          taken.add(manifest.film)
+          settleMove(moves, move, { film: manifest.film })
+        } else if (typeof folder === 'string' && existsSync(folder)) {
           taken.add(manifest.film)
           out.push({ move, film: manifest.film, folder })
         } else settleMove(moves, move, { why: t('Studio on your Hermes host couldn’t take that film.') })

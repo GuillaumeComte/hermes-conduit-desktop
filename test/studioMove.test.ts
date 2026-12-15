@@ -209,6 +209,15 @@ describe('moving a film', () => {
     writeFileSync(join(six, 'target.json'), JSON.stringify({ folder: 42 }))
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
     expect(JSON.parse(readFileSync(join(six, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
+    // a film sent again while its first send waited, put among the films and not yet opened: the first is the film,
+    // whichever the folder listing names first, and the second is said to be a duplicate
+    const seven = move('99999999999999999999', 'a7a7a7a7a7', 'Seven')
+    const [g] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    const again = move('00000000000000000000', 'a7a7a7a7a7', 'Seven')
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([g])
+    expect(existsSync(join(root, 'films', 'Seven 2'))).toBe(false)
+    expect(JSON.parse(readFileSync(join(again, 'failed.json'), 'utf8')).why).toMatch(/has this film already/)
+    expect(existsSync(join(seven, 'failed.json'))).toBe(false)
   })
 
   it('reads and writes only inside the film, whatever the other side names', async () => {
