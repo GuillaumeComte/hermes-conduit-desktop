@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { rpcTimeoutMs } from '../src/main/connection'
 import { $petHatch, draftPet, hatchPet, hatchStageText, keepHatched, letGo, nameFromPrompt } from '../src/renderer/src/state/petHatch'
-import { galleryWithout, petActions, type PetGallery } from '../src/renderer/src/state/pets'
+import { galleryWithout, petActions, petSmoothed, type PetGallery } from '../src/renderer/src/state/pets'
 
 type Listener = (event: { type: string; payload?: unknown }) => void
 
@@ -237,5 +237,13 @@ describe('hatching a pet', () => {
       step: 'failed',
       error: 'no image backend'
     })
+  })
+})
+
+describe('a pet drawn small', () => {
+  it('is smoothed only when shrunk below its frame', () => {
+    expect(petSmoothed(68, 208)).toBe(true)
+    expect(petSmoothed(208, 208)).toBe(false)
+    expect(petSmoothed(416, 208)).toBe(false)
   })
 })
