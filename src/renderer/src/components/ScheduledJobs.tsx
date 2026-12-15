@@ -730,7 +730,14 @@ export function JobEditor({
       {!job && !profile && (bots?.length ?? 0) > 1 ? (
         <label className="field">
           {t('Bot')}
-          <Select value={owner} onChange={picked => setOwner(picked)}>
+          <Select
+            value={owner}
+            onChange={picked => {
+              setOwner(picked)
+              // The skills picked were the last bot's: this one may not have them.
+              setDraft(d => ({ ...d, skills: [] }))
+            }}
+          >
             {bots!.map(bot => (
               <option key={bot.name} value={bot.name}>
                 {bot.title}
