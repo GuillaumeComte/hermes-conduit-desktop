@@ -1,4 +1,4 @@
-import { passageOccurrence } from './passageRange'
+import { NOT_REPLY_TEXT, passageOccurrence } from './passageRange'
 
 /**
  * A reply's selection: its text and the row it's in, when it lies within one finished reply, and `at`, which showing
@@ -12,30 +12,63 @@ export function replySelection(): { key: string; text: string; at?: number } | n
   const replyOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.assistant[data-key]')
   const start = replyOf(range.startContainer)
   if (!start || start !== replyOf(range.endContainer) || !start.dataset.key) return null
-  // Nor is its head (the bot's name): a selection dragged from it starts after it, one within it is none
-  // (desktop#1897's review), as passageRange leaves both out of a reply's showings.
-  const head = start.querySelector(':scope > .reply-head')
-  let picked = range
-  let words = text
-  if (head && head.contains(range.startContainer)) {
-    if (head.contains(range.endContainer)) return null
-    picked = range.cloneRange()
-    picked.setStartAfter(head)
-    words = picked.toString()
-    if (!words.trim()) return null
+  // What isn't the reply's words (its head, foot, chips, a card: NOT_REPLY_TEXT) stays out of the quote: a selection
+  // dragged from it starts after it, one into it stops before it, and one within it is none, as passageRange leaves
+  // them out of a reply's showings (desktop#1897's and #1899's reviews).
+  const key = start.dataset.key
+  if (!Array.from(start.querySelectorAll(NOT_REPLY_TEXT)).some(el => range.intersectsNode(el))) return withAt(start, key, text, range)
+  const picked = range.cloneRange()
+  const from = outermostNotWords(range.startContainer, start)
+  if (from) picked.setStartAfter(from)
+  const to = outermostNotWords(range.endContainer, start)
+  if (to) picked.setEndBefore(to)
+  if (picked.collapsed) return null
+  const words = wordsOf(picked).trim()
+  return words ? withAt(start, key, words, picked) : null
+}
+
+/** The outermost part of `row` around `node` that isn't the reply's words, if any. */
+function outermostNotWords(node: Node, row: HTMLElement): Element | null {
+  let found: Element | null = null
+  for (let el = (node instanceof Element ? node : node.parentElement)?.closest(NOT_REPLY_TEXT) ?? null; el && row.contains(el) && el !== row; el = el.parentElement?.closest(NOT_REPLY_TEXT) ?? null) found = el
+  return found
+}
+
+const BLOCKS = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr, dt, dd, div, figcaption'
+
+/**
+ * A range's words with what isn't the reply's words left out, a line break between blocks (two around a paragraph)
+ * as a selection's text has them.
+ */
+function wordsOf(range: Range): string {
+  const root = range.commonAncestorContainer
+  if (root instanceof Text) return root.data.slice(range.startOffset, range.endOffset)
+  let out = ''
+  let block: Element | null | undefined
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: node =>
+      node instanceof Element && node.matches(NOT_REPLY_TEXT)
+        ? NodeFilter.FILTER_REJECT
+        : range.intersectsNode(node)
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_SKIP
+  })
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Element) {
+      if (node.tagName === 'BR') out += '\n'
+      continue
+    }
+    const text = node as Text
+    const begin = text === range.startContainer ? range.startOffset : 0
+    const end = text === range.endContainer ? range.endOffset : text.data.length
+    const piece = text.data.slice(begin, end)
+    const here = text.parentElement?.closest(BLOCKS)
+    if (!piece || (!piece.trim() && here !== block)) continue
+    if (out && block !== undefined && here !== block) out += block?.tagName === 'P' || here?.tagName === 'P' ? '\n\n' : '\n'
+    block = here
+    out += piece
   }
-  // The reply's foot (its time and buttons) isn't the reply's words: a selection dragged into it stops before it.
-  const foot = start.querySelector(':scope > .reply-foot')
-  if (foot && picked.intersectsNode(foot)) {
-    const into = picked.cloneRange()
-    if (picked.comparePoint(foot, 0) >= 0) into.setStartBefore(foot)
-    const tail = into.toString().trim()
-    const trimmed = words.trimEnd()
-    const kept = tail && trimmed.endsWith(tail) ? trimmed.slice(0, -tail.length).trimEnd() : trimmed
-    if (!kept.trim()) return null
-    return withAt(start, start.dataset.key, kept, picked)
-  }
-  return withAt(start, start.dataset.key, words, picked)
+  return out
 }
 
 function withAt(row: HTMLElement, key: string, text: string, range: Range): { key: string; text: string; at?: number } {

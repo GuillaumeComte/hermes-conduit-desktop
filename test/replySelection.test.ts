@@ -74,4 +74,21 @@ describe('replySelection', () => {
     select(name, 0, body, 2)
     expect(replySelection()).toEqual({ key: 'r1', text: 'No' })
   })
+
+  it("leaves chips and cards between the words out, keeping the words' lines (desktop#1899's review)", () => {
+    document.body.innerHTML =
+      '<div class="assistant" data-key="r1"><p>First line</p>' +
+      '<div class="shown"><section class="shown-card"><h3>Plan</h3></section></div>' +
+      '<p>Second line</p><div class="reaction-chips"><button>👍 2</button></div>' +
+      '<div class="reply-foot"><span class="time">14:32</span></div></div>'
+    const [first, second] = Array.from(document.querySelectorAll('p')).map(p => p.firstChild as Text)
+    const chip = document.querySelector('.reaction-chips button')!.firstChild as Text
+    select(first!, 0, chip, chip.length)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'First line\n\nSecond line' })
+    const card = document.querySelector('h3')!.firstChild as Text
+    select(card, 0, card, card.length)
+    expect(replySelection()).toBeNull()
+    select(card, 0, second!, 6)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'Second' })
+  })
 })
