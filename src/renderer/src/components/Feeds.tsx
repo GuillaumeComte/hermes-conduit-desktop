@@ -412,6 +412,8 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
 
   // Marks read what the list shows, up to its newest report in each store: one filed since stays unread, and All unread leaves muted feeds be.
   const markAllRead = async () => {
+    // The read the marks were sent from: a read since (another filter, or back to this one) may show other rows.
+    const sentOn = run.current
     let failed = false
     const stores = new Map<string, { store: FeedStore; upTo: number }>()
     for (const row of reports) {
@@ -429,11 +431,13 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
       }
     }
     // On the rows shown first, through the ref too: a store whose read fails next keeps them read.
-    setReports(current => {
-      const next = markedReports(current, marked, feedRow?.feed.id ?? null)
-      loadedNow.current = next
-      return next
-    })
+    if (sentOn === run.current) {
+      setReports(current => {
+        const next = markedReports(current, marked, feedRow?.feed.id ?? null)
+        loadedNow.current = next
+        return next
+      })
+    }
     if (failed) void tell(t("Couldn't update the read state."))
     feeds.reload()
     void load()

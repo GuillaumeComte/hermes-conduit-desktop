@@ -261,6 +261,13 @@ describe('Feeds of several stores', () => {
     const cursors = new Map([[feedStoreKey(far), '60:r_6']])
     const muted = rereadReports(shown, cursors, [{ store: far, failed: true }], row => row.report.feed === 'f_000000000002')
     expect(muted.rows.map(r => r.report.id)).toEqual(['r_0000000000000008'])
+    expect(muted.cursors).toEqual(cursors)
+    // Every kept row of the store went: so does its next page, which Load More would read only for rows the list
+    // drops (hermes-conduit#4522). A failed store that showed no rows keeps its page.
+    const allGone = rereadReports(shown, cursors, [{ store: far, failed: true }], row => feedStoreKey(row.store) === feedStoreKey(far))
+    expect(allGone.cursors).toEqual(new Map())
+    const nothingShown = rereadReports([], cursors, [{ store: far, failed: true }], () => true)
+    expect(nothingShown.cursors).toEqual(cursors)
 
     const marked = markedReports(shown, [{ store: far, upTo: 70 }], null)
     expect(marked.map(r => [r.report.id, r.report.read])).toEqual([
