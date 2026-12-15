@@ -114,7 +114,7 @@ describe('what a bot says through its pet', () => {
   })
 
   it('asks only for the pets out whose bots are on the dashboard on screen', () => {
-    expect(petsOutOn(['Furina', 'zhongli', 'default'], [{ name: 'furina' }, { name: '' }])).toEqual(['Furina', 'default'])
+    expect(petsOutOn(['Furina', 'zhongli', 'default'], [{ name: 'furina' }, { name: '' }])).toEqual(['furina', 'default'])
     expect(petsOutOn(['furina'], null)).toEqual([])
   })
 

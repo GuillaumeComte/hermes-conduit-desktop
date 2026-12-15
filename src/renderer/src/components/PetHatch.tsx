@@ -56,7 +56,7 @@ export function PetHatch({ profile, botTitle, onKept }: { profile: string; botTi
 
   return (
     <div className="pet-hatch" role="group" aria-label={t('Hatch a New Pet')}>
-      {forOther ? <p className="meta">{t('Hatching a pet for {bot}.', { bot: hatch.profile })}</p> : null}
+      {forOther ? <p className="meta">{t('Hatching a pet for {bot}.', { bot: hatch.botTitle || hatch.profile })}</p> : null}
       {hatch.step === 'idle' || hatch.step === 'failed' ? (
         <>
           <p className="meta">
@@ -72,7 +72,7 @@ export function PetHatch({ profile, botTitle, onKept }: { profile: string; botTi
             placeholder={t('A sleepy red panda in a scarf')}
             aria-label={t('What the pet looks like')}
             onChange={e => setPrompt(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && (prompt.trim() || reference) && void draftPet(profile, prompt, reference?.dataUrl ?? null)}
+            onKeyDown={e => e.key === 'Enter' && (prompt.trim() || reference) && void draftPet(profile, prompt, reference?.dataUrl ?? null, botTitle)}
           />
           <div className="pet-hatch-row">
             <input
@@ -101,7 +101,7 @@ export function PetHatch({ profile, botTitle, onKept }: { profile: string; botTi
             <button
               className="ask-btn primary"
               disabled={!prompt.trim() && !reference}
-              onClick={() => void draftPet(profile, prompt, reference?.dataUrl ?? null)}
+              onClick={() => void draftPet(profile, prompt, reference?.dataUrl ?? null, botTitle)}
             >
               {t('Draw Looks')}
             </button>
@@ -183,7 +183,7 @@ export function PetHatch({ profile, botTitle, onKept }: { profile: string; botTi
               }
             >
               {t('Keep for {bot}', {
-                bot: forOther ? hatch.profile : botTitle
+                bot: forOther ? hatch.botTitle || hatch.profile : botTitle
               })}
             </button>
           </div>
