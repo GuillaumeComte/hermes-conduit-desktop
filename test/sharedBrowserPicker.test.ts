@@ -59,6 +59,15 @@ describe('the bot’s picker', () => {
     expect(tab.sent.some(step => step.method === 'DOM.setFileInputFiles')).toBe(false)
   })
 
+  it('puts nothing in the bot’s own picker once the user stopped it after it opened', async () => {
+    const tab = fakeTab(async () => ({}))
+    const stop = new AbortController()
+    const files = pageFiles(() => tab.contents)
+    const done = await files.byPicker(async arm => (await arm(), tab.open(7), stop.abort('user'), clicked), 10, ['/tmp/a.txt'], stop.signal)
+    expect(done.picker).toBe('none')
+    expect(tab.sent.some(step => step.method === 'DOM.setFileInputFiles')).toBe(false)
+  })
+
   it('puts the files in the picker the bot’s click opened', async () => {
     const tab = fakeTab(async () => ({}))
     const files = pageFiles(() => tab.contents)
