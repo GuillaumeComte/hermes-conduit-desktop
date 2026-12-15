@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -196,6 +196,19 @@ describe('moving a film', () => {
     // opened already when the engine stopped: it's said to be taken
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'd4d4d4d4d4')).toEqual([])
     expect(JSON.parse(readFileSync(join(four, 'adopted.json'), 'utf8'))).toEqual({ film: 'd4d4d4d4d4' })
+    // its folder went among the films, then went from there before the next pass: failed, in the person's words
+    const five = move('55555555555555555555', 'e5e5e5e5e5', 'Five')
+    const [e] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    rmSync(e.folder, { recursive: true, force: true })
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(JSON.parse(readFileSync(join(five, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
+    // and a where-it-went whose folder isn't a path: the same words, never a raw TypeError
+    const six = move('66666666666666666666', 'f6f6f6f6f6', 'Six')
+    renameSync(join(six, 'ready.json'), join(six, 'taken.json'))
+    rmSync(join(six, 'staging'), { recursive: true, force: true })
+    writeFileSync(join(six, 'target.json'), JSON.stringify({ folder: 42 }))
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(JSON.parse(readFileSync(join(six, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
   })
 
   it('reads and writes only inside the film, whatever the other side names', async () => {
@@ -289,6 +302,7 @@ describe('moving a film', () => {
             stops++
             throw new Error('socket closed')
           }
+          if (state === 'gone') throw Object.assign(new Error('not found'), { code: 404 })
           return { state } as T
         },
         studioFile: async () => new Response(''),
@@ -307,6 +321,9 @@ describe('moving a film', () => {
     const cut = await run('sending', 'upload')
     await expect(cut.sent).rejects.toThrow(/upload cut off/)
     expect(cut.stops()).toBe(2)
+    // the host has no such move any more (it was stopped there): the send's own error, never a wait
+    const gone = await run('gone', 'done')
+    await expect(gone.sent).rejects.toThrow(/socket closed/)
   })
 
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {
