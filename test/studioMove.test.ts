@@ -382,9 +382,12 @@ describe('moving a film', () => {
       // a send: the host turns two files away, then takes them
       const folder = film()
       let refused = 0
+      let doneRefused = 0
       const uploads: string[] = []
       const link: MoveLink = {
         http: async <T,>(method: string, path: string) => {
+          // and the done right after the last file, once
+          if (path.endsWith('/done') && doneRefused++ === 0) throw busy()
           if (path === `${BASE}/studio/moves`) return { move: '0123456789abcdef0123', need: ['clip.mov', '.conduit-studio/state.json'], need_bytes: 8, reused_bytes: 0, free_bytes: 10 ** 10, fits: true } as T
           if (method === 'GET') return { state: 'adopted' } as T
           return { ok: true } as T
@@ -401,11 +404,17 @@ describe('moving a film', () => {
       await tick(() => sent !== undefined)
       expect(sent).toBe('moved')
       expect(uploads).toEqual(['clip.mov', '.conduit-studio/state.json'])
+      expect(doneRefused).toBe(2)
       // bringing back: one file turned away once, then sent
       const home = tmp()
       let asked = 0
+      let released = 0
       const out: MoveLink = {
-        http: async <T,>() => ({ folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [{ path: 'clip.mov', size: 4 }], bytes: 4 }) as T,
+        http: async <T,>(_method: string, path: string) => {
+          // the release after every file came, once
+          if (path.endsWith('/release') && released++ === 0) throw busy()
+          return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [{ path: 'clip.mov', size: 4 }], bytes: 4 } as T
+        },
         studioFile: async () => {
           if (asked++ === 0) throw busy()
           return new Response('clip')
@@ -417,6 +426,7 @@ describe('moving a film', () => {
       await tick(() => came !== undefined)
       expect(came).toBe(join(home, 'Duel'))
       expect(readFileSync(join(home, 'Duel', 'clip.mov'), 'utf8')).toBe('clip')
+      expect(released).toBe(2)
       // a host that never stops turning it away: the move ends with its words, after the wait
       const never: MoveLink = { ...link, upload: async () => Promise.reject(busy()) }
       let ended: string | undefined
