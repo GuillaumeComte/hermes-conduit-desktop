@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { timelineSteps } from '../src/renderer/src/state/benchTimeline'
-import { applyEvent, emptyTranscript, missingBoards } from '../src/renderer/src/state/transcript'
+import { applyEvent, attachBoards, emptyTranscript, missingBoards, type ToolItem } from '../src/renderer/src/state/transcript'
 
 const start = (name: string, tool_name?: string) => applyEvent(emptyTranscript, {
   type: 'tool.start', payload: { tool_id: 'fixture', name, tool_name }
@@ -59,6 +59,11 @@ describe('a blank current name an older gateway named in tool_name (#1894)', () 
     expect(timelineSteps(named.items)).toEqual([])
     expect(timelineSteps(blank.items)).toEqual([])
   })
+
+  it('keeps a blank-name todo off the timeline, as a named one is (#1895)', () => {
+    expect(timelineSteps(start('todo').items)).toEqual([])
+    expect(timelineSteps(start('', 'todo').items)).toEqual([])
+  })
 })
 
 describe("Bot's Screen timeline titles", () => {
@@ -67,5 +72,20 @@ describe("Bot's Screen timeline titles", () => {
     expect(running).toMatchObject({ title: 'Tool…' })
     const [done] = timelineSteps(complete('', {}, { ok: true }).items)
     expect(done).toMatchObject({ title: 'Tool' })
+  })
+})
+
+describe('a blank start\'s alias after a start that names the tool (#1895)', () => {
+  it('is dropped, so a resent start naming tool is read as tool', () => {
+    let state = start('', 'conduit_show')
+    state = applyEvent(state, { type: 'tool.start', payload: { tool_id: 'fixture', name: 'tool' } })
+    expect((state.items[0] as ToolItem).legacyTitleName).toBeUndefined()
+    expect(missingBoards(state)).toEqual([])
+  })
+
+  it('draws the card a history read answers without a name entry', () => {
+    const state = start('', 'conduit_show')
+    const filled = attachBoards(state, new Map([['fixture', JSON.stringify(board)]]))
+    expect((filled.items[0] as ToolItem).board?.cards).toHaveLength(1)
   })
 })

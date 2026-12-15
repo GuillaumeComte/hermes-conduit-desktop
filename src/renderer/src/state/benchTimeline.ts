@@ -92,8 +92,8 @@ function toolStep(item: ToolItem): TimelineStep | null {
   }
   if (EDITS.has(name) || READS.has(name)) {
     const path = text(fields.path) ?? text(fields.file_path) ?? text(fields.filename)
-    const shown = path ?? text(fields.pattern) ?? text(fields.query) ?? text(item.context)
-    return { ...base, kind: EDITS.has(name) ? 'edit' : 'read', detail: shown, ...(path ? { path } : {}) }
+    const detail = path ?? text(fields.pattern) ?? text(fields.query) ?? text(item.context)
+    return { ...base, kind: EDITS.has(name) ? 'edit' : 'read', detail, ...(path ? { path } : {}) }
   }
   if (PAGES.has(name)) {
     const url = text(fields.url) ?? (Array.isArray(fields.urls) ? text(fields.urls[0]) : undefined) ?? text(item.context)
