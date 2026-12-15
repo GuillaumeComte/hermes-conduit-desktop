@@ -12,6 +12,7 @@ import type { SharedBrowserApi } from './sharedBrowser'
 import type { StorageBackup } from './storageBackup'
 import type { DraftChange, StoredDraftEntry } from './composerDrafts'
 import type { BackgroundPick } from './backgroundRules'
+import type { PetOut, PetOutAction } from './petWindows'
 
 /** How a dashboard lets us in, from its public sign-in discovery and status. */
 /** `browser`: signed in on the dashboard's own page, or its login proxy's, in Conduit's sign-in window; its cookies are the sign-in. */
@@ -613,6 +614,21 @@ export interface ConduitApi {
   noteScreenViewer(key: string, viewerId: string, holds: boolean): void
   /** The quick ask window was just shown: focus its field. */
   onQuickAskShown(listener: () => void): () => void
+  /** The popped-out pet's bot Quick Ask was opened to ask, taken once (pets stage 2); null when it wasn't. */
+  quickAskAim?(): Promise<string | null>
+  /** The main window's page: which bots' pets are popped out, and what each bot is doing (shared/petWindows.ts). */
+  setPetsOut?(pets: PetOut[]): void
+  /** The main window's page hears what was done with a popped-out pet. */
+  onPetAction?(listener: (action: PetOutAction) => void): () => void
+  /** A pet window's page: its pet's bot and what it's doing, now and as it changes. */
+  petWindowState?(): Promise<PetOut | null>
+  onPetWindowState?(listener: (pet: PetOut) => void): () => void
+  /** A pet window's page measured its pet and bubble (null: no pet to show). */
+  sizePetWindow?(size: { width: number; height: number } | null): void
+  /** A pet window's page drags it: the pointer's point on screen. */
+  dragPetWindow?(phase: 'start' | 'move' | 'end', point: { x: number; y: number }): void
+  /** A click (ask), a double click (show or hide Conduit), Needs you or the menu on a popped-out pet. */
+  actOnPetWindow?(what: 'ask' | 'toggle-app' | 'needs' | 'menu' | 'gone'): void
   /** Sizes the quick ask window: true for a reply, false for the field alone, or the px the field and its staged files need. */
   setQuickAskExpanded(expanded: boolean | number): void
   /** Puts text on the system clipboard (a message's Copy). */
@@ -862,6 +878,14 @@ export const IPC = {
   copyText: 'conduit:copy-text',
   quickAskShown: 'conduit:quick-ask-shown',
   quickAskExpanded: 'conduit:quick-ask-expanded',
+  quickAskAim: 'conduit:quick-ask-aim',
+  petsOut: 'conduit:pets-out',
+  petAction: 'conduit:pet-action',
+  petWindowState: 'conduit:pet-window-state',
+  petWindowReady: 'conduit:pet-window-ready',
+  petWindowSize: 'conduit:pet-window-size',
+  petWindowDrag: 'conduit:pet-window-drag',
+  petWindowAct: 'conduit:pet-window-act',
   hotkey: 'conduit:hotkey',
   setHotkey: 'conduit:set-hotkey',
   hotkeyRecording: 'conduit:hotkey-recording',

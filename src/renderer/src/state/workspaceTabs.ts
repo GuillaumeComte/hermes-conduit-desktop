@@ -65,13 +65,22 @@ export function tabTarget(tab: WorkspaceTab): ChatTabTarget {
 /** How many claimed New Chats keep their draft key for the floating pet. */
 const CLAIMED_DRAFTS_KEPT = 50
 
+/** A chat with no id and no draft number: a bot's first Bot Chat, opened before it has one. */
+const UNNUMBERED_DRAFT = 'new'
+
+/** The pet's key for a chat that has no id yet. */
+function draftKey(draft: number | undefined): string {
+  return draft !== undefined ? `draft-${draft}` : UNNUMBERED_DRAFT
+}
+
 /**
  * The floating pet's key for the chat on screen: a New Chat keeps its draft's key after Hermes names it
- * (`claimed`, written by claimSentSelection's callers), so the claim mid-turn isn't a chat switch.
+ * (`claimed`, written by claimSentSelection's callers), so the claim mid-turn isn't a chat switch. A bot's first
+ * Bot Chat has no draft number, and keeps the key 'new' the same way.
  */
-export function petChatKey(selected: { id: string | null; draft?: number }, claimed: ReadonlyMap<string, string>): string | undefined {
+export function petChatKey(selected: { id: string | null; draft?: number }, claimed: ReadonlyMap<string, string>): string {
   if (selected.id) return claimed.get(selected.id) ?? selected.id
-  return selected.draft !== undefined ? `draft-${selected.draft}` : undefined
+  return draftKey(selected.draft)
 }
 
 /**
@@ -85,8 +94,8 @@ export function claimSentSelectionKeepingDraft<T extends { id: string | null; dr
   claimed: Map<string, string>
 ): T {
   const next = claimSentSelection(selected, draft, id)
-  if (next !== selected && draft !== undefined) {
-    claimed.set(id, `draft-${draft}`)
+  if (next !== selected) {
+    claimed.set(id, draftKey(draft))
     if (claimed.size > CLAIMED_DRAFTS_KEPT) claimed.delete(claimed.keys().next().value!)
   }
   return next

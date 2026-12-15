@@ -19,6 +19,7 @@ import { atom, type ReadableAtom } from 'nanostores'
 import { t } from '../../../shared/i18n'
 import { gateway, keptGateway, shownHostRpc } from '../gateway'
 import { isMissingMethod } from './missingMethod'
+import { keptPetsOut, petOutKey } from '../../../shared/petWindows'
 
 export type PetState = 'idle' | 'run' | 'review' | 'wave' | 'jump' | 'failed' | 'waiting'
 
@@ -417,8 +418,66 @@ export function readPetPlace(): PetPlace | null {
   return null
 }
 
+/** The floating pet's place, as kept: a pet dropped back in from its own window sits where it was let go. */
+export const $petPlace = atom<PetPlace | null>(readPetPlace())
+
 export function savePetPlace(place: PetPlace | null) {
+  $petPlace.set(place)
   write(PLACE_KEY, place ? JSON.stringify(place) : null)
+}
+
+// —— Pets popped out of the window (pets stage 2, shared/petWindows.ts) ——————————
+
+const OUT_KEY = 'conduit.pets.out'
+
+/** The bots whose pets float in windows of their own, kept on this computer; their pet isn't in the main window then. */
+export const $petsOut = atom<string[]>((() => {
+  try {
+    return keptPetsOut(JSON.parse(localStorage.getItem(OUT_KEY) ?? '[]'))
+  } catch {
+    return []
+  }
+})())
+
+/** A just popped-out pet's drop point on screen, sent once with its window's first state. */
+const dropPoints = new Map<string, { x: number; y: number }>()
+
+function keepOut(next: string[]) {
+  $petsOut.set(next)
+  write(OUT_KEY, next.length ? JSON.stringify(next) : null)
+}
+
+/** Whether this bot's pet is popped out. */
+export const isOut = (out: readonly string[], profile: string | null | undefined) => out.some(p => petOutKey(p) === petOutKey(profile || 'default'))
+
+/** The bot's pet goes into a window of its own, its middle at `at` (the pointer, on screen). */
+export function popOutPet(profile: string, at: { x: number; y: number }) {
+  const name = profile || 'default'
+  dropPoints.set(petOutKey(name), at)
+  const out = $petsOut.get()
+  if (!isOut(out, name)) keepOut([...out, name])
+}
+
+/**
+ * The bot's pet back in the main window, where it was let go when `at` (window px) is given: its middle there, at
+ * the size a pet of Hermes' default sheet and scale is drawn (the place is a share of the window, so near enough).
+ */
+export function dockPet(profile: string, at?: { x: number; y: number }) {
+  keepOut($petsOut.get().filter(p => petOutKey(p) !== petOutKey(profile)))
+  dropPoints.delete(petOutKey(profile))
+  if (!at) return
+  const height = DEFAULT_FRAME_H * DEFAULT_PET_SCALE * $petSize.get()
+  const pet = { width: (height * DEFAULT_FRAME_W) / DEFAULT_FRAME_H, height }
+  const view = { width: window.innerWidth, height: window.innerHeight }
+  savePetPlace(placeOf({ x: at.x - pet.width / 2, y: at.y - pet.height / 2 }, view, pet))
+}
+
+/** The drop point of a pet just popped out, once: a window opened later stands where it stood last. */
+export function takeDropPoint(profile: string): { x: number; y: number } | undefined {
+  const key = petOutKey(profile)
+  const at = dropPoints.get(key)
+  dropPoints.delete(key)
+  return at
 }
 
 /** Room the title bar takes at the top: the pet never sits under it, where it couldn't be grabbed. */

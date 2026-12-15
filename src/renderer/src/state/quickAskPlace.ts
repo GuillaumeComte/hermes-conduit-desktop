@@ -51,3 +51,17 @@ export function placeStillThere(
   if (place.folder && folders && !folders.some(folder => norm(folder) === norm(place.folder!))) return { ...(place.profile ? { profile: place.profile } : {}) }
   return place
 }
+
+/**
+ * Quick Ask opened from a popped-out pet (pets stage 2): the place that asks its bot, with no project, or null when the
+ * place already does. The main bot (Hermes' `default`, or the bot listed as the main one) is the place with no profile.
+ */
+export function aimedPlace(place: QuickAskPlace, profile: string, bots: readonly { name: string; isDefault: boolean }[] | null): QuickAskPlace | null {
+  const wanted = profile.toLowerCase()
+  const bot = bots?.find(b => b.name.toLowerCase() === wanted)
+  const main = wanted === 'default' || bot?.isDefault === true
+  const next: QuickAskPlace = main ? {} : { profile: bot?.name ?? profile }
+  const current = (place.profile ?? '').toLowerCase()
+  if (main ? !place.profile : current === wanted) return null
+  return next
+}
