@@ -194,7 +194,8 @@ describe('HostEngine', () => {
     writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'a1b2c3d4e5', title: 'Duel' }))
     const old = engine.films.openFolder(folder)
     expect(old.id).toBe('a1b2c3d4e5')
-    // removed outside Studio while it was open
+    // a change of its own still waiting to be saved, then the folder removed outside Studio while it was open
+    old.changed()
     rmSync(folder, { recursive: true, force: true })
     const move = join(root, 'engine', 'moves', '0123456789abcdef0123')
     mkdirSync(join(move, 'staging', '.conduit-studio'), { recursive: true })
@@ -206,6 +207,8 @@ describe('HostEngine', () => {
     const served = engine.films.byId('a1b2c3d4e5')!
     expect(served).not.toBe(old)
     expect(served.title).toBe('Duel sent')
+    // and nothing of the old one was written over the record sent
+    expect(JSON.parse(readFileSync(join(served.folder, '.conduit-studio', 'state.json'), 'utf8')).title).toBe('Duel sent')
   })
 
   it('refuses what only Studio’s window on a computer does, and a scene page says it waits for one', async () => {

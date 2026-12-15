@@ -151,17 +151,18 @@ export class HostEngine {
     const movesDir = join(engineDir, 'moves')
     // a film whose folder was removed outside Studio isn't here, open or only listed: a send of it opens as new
     // rather than fail for good
-    const gone = new Set<string>()
     const here = (film: string) => {
       const p = this.films.open.get(film)
-      // judged before the arrival takes its folder, which may be the very one that went
-      if (p && !existsSync(join(p.folder, DATA_DIR))) gone.add(film)
-      return (p !== undefined && !gone.has(film)) || this.films.known(film) !== undefined
+      if (p && !existsSync(join(p.folder, DATA_DIR))) {
+        // closed now, before the arrival takes its folder (which may be the very one that went), so the film sent is
+        // the one served and nothing of the old one is written over it
+        this.films.forget(film)
+        return false
+      }
+      return p !== undefined || this.films.known(film) !== undefined
     }
     for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {
       try {
-        // the one still open there closes, so the film sent is the one served (and its folder name can be reused)
-        if (gone.has(a.film)) this.films.forget(a.film)
         const p = this.films.openFolder(a.folder)
         settleMove(movesDir, a.move, { film: p.id })
       } catch (e) {
