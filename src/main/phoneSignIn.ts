@@ -10,7 +10,7 @@
  *
  * The request (sealed with sealForComputer): {"v":1,"want":"signins","reply":{"inbox","token","key"}}
  * The answer (sealed with sealForPhone, aad inbox = the phone's):
- *   {"v":1,"hosts":[{"url","method":"password"|"token"|"open","username","password","token","name","headers"}]}
+ *   {"v":1,"hosts":[{"url","method":"password"|"token"|"open"|"oidc"|"browser","username","password","token","name","headers"}]}
  * A host signed in through a browser or single sign-on goes as its address only ("method": "oidc" or
  * "browser", with its proxy headers): its tokens and cookies stay here, and the phone signs in to it itself.
  */
@@ -63,7 +63,7 @@ export function addressOnly(host: SavedConnection): boolean {
   return host.method === 'oidc' || host.method === 'browser'
 }
 
-/** What the phone is sent for a host, or null for a saved sign-in missing its secret. */
+/** What the phone is sent for a host, or null for a password or token sign-in missing the secret it would send. */
 export function sendableHost(host: SavedConnection): Record<string, unknown> | null {
   const base: Record<string, unknown> = { url: host.url, method: host.method, name: hostDisplayName(host) }
   if (host.headers && Object.keys(host.headers).length) base.headers = host.headers
