@@ -87,4 +87,18 @@ describe('several quotes', () => {
     expect(range.startContainer.textContent).toBe('No')
     expect(range.startContainer.parentElement?.tagName).toBe('LI')
   })
+
+  it("counts no showing in a card, its chips, reactions or a screen-reader note (desktop#1899's review)", () => {
+    const row = document.createElement('div')
+    row.innerHTML =
+      '<div class="shown"><section class="shown-card"><h3>No plan</h3></section></div>' +
+      '<div class="shown-next"><button>No thanks</button></div>' +
+      '<pre><span class="sr-only">No copy</span><code>x</code></pre>' +
+      '<p>Nobody minds:</p><ol><li>No</li></ol>' +
+      '<div class="reaction-chips"><button>No 1</button></div>'
+    const first = passageRange(row, 'No', 0)!
+    expect(first.startContainer.parentElement?.tagName).toBe('P')
+    const second = passageRange(row, 'No', 1)!
+    expect(second.startContainer.parentElement?.tagName).toBe('LI')
+  })
 })

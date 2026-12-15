@@ -1,11 +1,12 @@
 /**
  * What a passage search skips in a reply, which aren't the reply's words: its head (the bot's name), its foot (time
- * and action row), a file link's type label, a card's next-step chips, reaction counts, screen-reader notes (a code
- * block's Copied) and notes. So a showing counts as the reply's text does (a name like `Nova` holds `No`;
- * desktop#1893's review).
+ * and action row), a file link's type label, a board's cards (the reply's text leaves its board line out) and their
+ * next-step chips, reaction counts, screen-reader notes (a code block's Copied) and notes. So a showing counts as the
+ * reply's text does (a name like `Nova` holds `No`; desktop#1893's review), and a selection reaching into them keeps
+ * only the reply's words (replySelection).
  */
-const NOT_REPLY_TEXT =
-  '.reply-head, .reply-foot, .message-actions, .message-menu, .read-problem, .followed-up, .file-type, .shown-next, .reaction-chips, .sr-only'
+export const NOT_REPLY_TEXT =
+  '.reply-head, .reply-foot, .message-actions, .message-menu, .read-problem, .followed-up, .file-type, .shown, .shown-next, .reaction-chips, .sr-only'
 
 /** A reply's drawn characters, whitespace aside, each with the text node and offset it stands at. */
 function drawnChars(root: HTMLElement): { chars: string; at: { node: Text; offset: number }[] } {
