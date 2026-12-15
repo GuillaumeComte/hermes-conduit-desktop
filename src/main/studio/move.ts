@@ -17,6 +17,12 @@ const STAYS = /^(node_modules|\.git|\.vite|\.next|\.cache|dist|out)$/
 const STAYS_IN_DATA = new Set(['proxies', 'export'])
 /** Files of Studio's own that belong to where the film was: its copy on Hermes, and Codex's and Claude Code's sessions there. */
 const LOCAL_FILES = new Set(['mirror.json', 'codex.json', 'claude.json', 'claude-mcp.json'])
+/**
+ * Files Studio is still writing in its own folder: a render or cut before its rename (.part.mp4, .tmp.mp4, the
+ * picture before its sound .v.mp4), the frames it spills while composing (.frames), a cut's list (.mp4.txt) and a
+ * record before its rename (.tmp, .part). They're gone by the time they'd be copied, and they'd stop the move.
+ */
+const BEING_WRITTEN = /\.(part|tmp|v)\.mp4$|\.mp4\.txt$|\.frames$|\.(part|tmp)$/
 
 export interface MoveFile {
   path: string
@@ -50,7 +56,7 @@ export function filmFiles(folder: string): MoveFile[] {
         // tools' folders at the top of the film's folder; one deeper (footage in a dist folder) is the film's
         if ((depth === 0 && STAYS.test(name)) || name === 'node_modules' || name === '.git' || (rel.startsWith('.conduit-studio/') && depth === 1 && STAYS_IN_DATA.has(name))) continue
         walk(f, depth + 1)
-      } else if (st.isFile() && !name.endsWith('.conduit-part') && !(rel.startsWith('.conduit-studio/') && depth === 1 && LOCAL_FILES.has(name))) out.push({ path: rel, size: st.size })
+      } else if (st.isFile() && !name.endsWith('.conduit-part') && !(rel.startsWith('.conduit-studio/') && ((depth === 1 && LOCAL_FILES.has(name)) || BEING_WRITTEN.test(name)))) out.push({ path: rel, size: st.size })
     }
   }
   walk(folder, 0)
@@ -189,8 +195,8 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
   }
   // a move whose folder already went among the films comes first, so a second send of that film waiting beside it
   // is the duplicate, never a second folder
-  const placedFirst = (move: string) => (existsSync(join(moves, move, 'target.json')) && !existsSync(join(moves, move, 'staging')) ? 0 : 1)
-  names.sort((a, b) => placedFirst(a) - placedFirst(b))
+  const placedFirst = new Map(names.map(m => [m, existsSync(join(moves, m, 'target.json')) && !existsSync(join(moves, m, 'staging')) ? 0 : 1]))
+  names.sort((a, b) => placedFirst.get(a)! - placedFirst.get(b)!)
   for (const move of names) {
     const dir = join(moves, move)
     if (existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue

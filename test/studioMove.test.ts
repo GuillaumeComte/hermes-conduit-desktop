@@ -61,6 +61,15 @@ describe('moving a film', () => {
     expect(filmFiles(f).map(x => x.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov'])
   })
 
+  it('never carries a file Studio is still writing, which would be gone before it was copied', () => {
+    const f = film()
+    mkdirSync(join(f, '.conduit-studio', 'renders'), { recursive: true })
+    for (const n of ['renders/s1-ab.mp4.part.mp4', 'renders/s1-ab.mp4.frames', 'cuts/w2.mp4.tmp.mp4', 'cuts/w2.mp4.v.mp4', 'cuts/w2.mp4.txt', 'state.json.tmp', 'registry.json.42.part']) writeFileSync(join(f, '.conduit-studio', n), 'x')
+    // the person's own files keep whatever names they have
+    writeFileSync(join(f, 'take.part.mp4'), 'mine')
+    expect(filmFiles(f).map(x => x.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov', 'take.part.mp4'])
+  })
+
   it.skipIf(process.platform === 'win32')('never follows a link out of the film, nor round in a loop', () => {
     const f = film()
     const outside = tmp()
