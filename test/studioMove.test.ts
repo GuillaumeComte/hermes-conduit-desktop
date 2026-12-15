@@ -1,10 +1,24 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { STUDIO_MOVE_FILE_PATH, STUDIO_MOVE_UPLOAD_PATH } from '../src/main/connection'
 import { bringHere, filmFiles, freeFolder, insideFilm, moveRecords, movedState, sendToHost, settleMove, takeArrivals, writeWhole, type MoveLink } from '../src/main/studio/move'
+
+// a disk that refuses the part files of the records named here, as a full or read-only one would
+const refused = vi.hoisted(() => ({ parts: null as RegExp | null }))
+vi.mock('node:fs', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...fs,
+    writeFileSync: ((file: Parameters<typeof fs.writeFileSync>[0], ...rest: unknown[]) => {
+      if (refused.parts?.test(String(file))) throw Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' })
+      return (fs.writeFileSync as (...a: unknown[]) => void)(file, ...rest)
+    }) as typeof fs.writeFileSync
+  }
+})
+const parts = (dir: string) => readdirSync(dir).filter(n => n.endsWith('.conduit-part'))
 
 const BASE = '/api/plugins/conduit_push'
 const tmp = () => mkdtempSync(join(tmpdir(), 'studio-move-'))
@@ -261,32 +275,39 @@ describe('moving a film', () => {
     // a folder in the record's place: the part file is written, the rename refused
     mkdirSync(join(dir, 'adopted.json', 'x'), { recursive: true })
     expect(() => writeWhole(join(dir, 'adopted.json'), '{}')).toThrow()
-    expect(existsSync(join(dir, 'adopted.json.part'))).toBe(false)
-    // and a plan the disk won't give fails the move rather than adopt one that points into the folder it left
+    expect(parts(dir)).toEqual([])
+    // one written is named as every part file is, so a crash's leftover is never a film's file
+    writeWhole(join(dir, 'state.json'), '{}')
+    expect(readFileSync(join(dir, 'state.json'), 'utf8')).toBe('{}')
+    // and a plan the disk won't give fails the move, in words, rather than adopt one that points into the folder it left
     const data = join(tmp(), '.conduit-studio')
     mkdirSync(join(data, 'cut.json'), { recursive: true })
-    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow()
+    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow(/couldn’t read the film’s plan \(EISDIR\)/)
   })
 
   it('fails a move whose fitted plan can’t be written, and leaves no part file in the film', () => {
     const data = join(tmp(), '.conduit-studio')
     mkdirSync(data, { recursive: true })
     writeFileSync(join(data, 'cut.json'), '{"scenes":[{"id":"s1","file":"/pc/Anime/a.mp4"}]}')
-    // a folder where the part file would go: the write fails
-    mkdirSync(join(data, 'cut.json.part'))
-    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow()
-    expect(readFileSync(join(data, 'cut.json'), 'utf8')).toContain('/pc/Anime/a.mp4')
+    refused.parts = /cut\.json\.[0-9a-f]{6}\.conduit-part$/
+    try {
+      expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow(/EIO/)
+      expect(readFileSync(join(data, 'cut.json'), 'utf8')).toContain('/pc/Anime/a.mp4')
+      expect(parts(data)).toEqual([])
     // and an arrival with such a plan is a failed move, with nothing among the films
     const moves = tmp()
     const films = tmp()
     const staged = join(moves, 'eeeeeeeeeeeeeeeeeeee', 'staging', '.conduit-studio')
-    mkdirSync(join(staged, 'cut.json.part'), { recursive: true })
-    writeFileSync(join(staged, 'cut.json'), '{"scenes":[{"id":"s1","file":"/pc/Anime/a.mp4"}]}')
-    writeFileSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'manifest.json'), JSON.stringify({ film: 'e1e2e3e4e5', folder: 'Anime' }))
-    writeFileSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'ready.json'), JSON.stringify({ from: '/pc/Anime' }))
-    expect(takeArrivals(moves, films, 'hermes-host')).toEqual([])
-    expect(existsSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'failed.json'))).toBe(true)
-    expect(existsSync(join(films, 'Anime'))).toBe(false)
+      mkdirSync(staged, { recursive: true })
+      writeFileSync(join(staged, 'cut.json'), '{"scenes":[{"id":"s1","file":"/pc/Anime/a.mp4"}]}')
+      writeFileSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'manifest.json'), JSON.stringify({ film: 'e1e2e3e4e5', folder: 'Anime' }))
+      writeFileSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'ready.json'), JSON.stringify({ from: '/pc/Anime' }))
+      expect(takeArrivals(moves, films, 'hermes-host')).toEqual([])
+      expect(existsSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'failed.json'))).toBe(true)
+      expect(existsSync(join(films, 'Anime'))).toBe(false)
+    } finally {
+      refused.parts = null
+    }
   })
 
   it('says how a move went in a file that is whole or not there', () => {
@@ -294,7 +315,7 @@ describe('moving a film', () => {
     mkdirSync(join(moves, 'dddddddddddddddddddd', 'staging'), { recursive: true })
     settleMove(moves, 'dddddddddddddddddddd', { why: 'No room' })
     expect(JSON.parse(readFileSync(join(moves, 'dddddddddddddddddddd', 'failed.json'), 'utf8'))).toEqual({ why: 'No room' })
-    expect(existsSync(join(moves, 'dddddddddddddddddddd', 'failed.json.part'))).toBe(false)
+    expect(parts(join(moves, 'dddddddddddddddddddd'))).toEqual([])
     expect(existsSync(join(moves, 'dddddddddddddddddddd', 'staging'))).toBe(false)
   })
 })

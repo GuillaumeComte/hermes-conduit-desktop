@@ -149,7 +149,8 @@ export class HostEngine {
   moves(): void {
     const engineDir = join(this.deps.root, 'engine')
     const movesDir = join(engineDir, 'moves')
-    const here = (film: string) => this.films.open.has(film) || this.films.list().some(e => e.id === film)
+    // a film listed whose folder is gone isn't here: a send of it opens as new rather than fail for good
+    const here = (film: string) => this.films.open.has(film) || this.films.known(film) !== undefined
     for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {
       try {
         const p = this.films.openFolder(a.folder)
