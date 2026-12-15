@@ -555,7 +555,7 @@ function JobSkillPicker({ choices, chosen, onPick }: { choices: Skill[]; chosen:
   const folds = !searching && groups.length > 1
   const rows = (skills: Skill[]) =>
     skills.map(skill => (
-      <label key={skill.name} className="job-skill" title={skill.description || undefined}>
+      <label key={skill.name} className="job-skill">
         <input type="checkbox" checked={chosen.includes(skill.name)} onChange={e => onPick(skill.name, e.target.checked)} />
         <span className="job-skill-text">
           <span>{skill.name}</span>
@@ -566,14 +566,22 @@ function JobSkillPicker({ choices, chosen, onPick }: { choices: Skill[]; chosen:
   return (
     <>
       {chosen.length ? <span className="meta job-skills-chosen">{chosen.join(' · ')}</span> : null}
-      <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Search skills')} aria-label={t('Search skills')} />
+      {/* The search filters as it's typed: Enter in it isn't the form's Save. */}
+      <input
+        type="search"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => e.key === 'Enter' && e.preventDefault()}
+        placeholder={t('Search skills')}
+        aria-label={t('Search skills')}
+      />
       <div className="job-skills">
         {!groups.length ? <span className="meta">{t('No matching skills')}</span> : null}
         {groups.map(group => {
           if (!folds) {
             return (
               <div key={group.category} className="job-skill-group">
-                {searching && groups.length > 1 ? <span className="job-skill-heading">{group.title}</span> : null}
+                {searching ? <span className="job-skill-heading">{group.title}</span> : null}
                 {rows(group.skills)}
               </div>
             )
@@ -657,6 +665,8 @@ export function JobEditor({
   // Read again when asked, since a failed read shows the job's own skills alone.
   useEffect(() => {
     let live = true
+    // Another bot's list isn't this one's: none shows, and none can be picked, until this one's answers.
+    setInstalled(null)
     setSkillsFailed(false)
     void loadSkills(owner, host).then(list => live && (setInstalled(list), setSkillsFailed(list === null)))
     return () => {
@@ -720,7 +730,14 @@ export function JobEditor({
       {!job && !profile && (bots?.length ?? 0) > 1 ? (
         <label className="field">
           {t('Bot')}
-          <Select value={owner} onChange={picked => setOwner(picked)}>
+          <Select
+            value={owner}
+            onChange={picked => {
+              setOwner(picked)
+              // The skills picked were the last bot's: this one may not have them.
+              setDraft(d => ({ ...d, skills: [] }))
+            }}
+          >
             {bots!.map(bot => (
               <option key={bot.name} value={bot.name}>
                 {bot.title}
@@ -908,6 +925,7 @@ export function JobEditor({
               <span>{t('Skills')}</span>
               {skillChoices.length ? (
                 <JobSkillPicker
+                  key={`${owner}\n${host ?? ''}`}
                   choices={skillChoices}
                   chosen={draft.skills}
                   onPick={(name, on) => setDraft(d => ({ ...d, skills: on ? [...d.skills, name] : d.skills.filter(skill => skill !== name) }))}

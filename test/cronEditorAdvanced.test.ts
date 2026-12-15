@@ -167,11 +167,63 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     type('art')
     expect(folds()).toEqual([])
     expect(rows()).toEqual(['pixel-art'])
+    // One category found still says which.
+    expect(host.querySelector('.job-skill-heading')!.textContent).toBe('Creative')
+    // Enter filters nothing more and doesn't save the job.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    act(() => void search.dispatchEvent(enter))
+    expect(enter.defaultPrevented).toBe(true)
     type('triage')
     expect(rows()).toEqual(['email'])
     type('nothing like it')
     expect(text(host)).toContain('No matching skills')
     close()
+  })
+
+  it('drops the last bot’s skills, picked or listed, when a new job’s bot changes', async () => {
+    const path = '../src/renderer/src/components/ScheduledJobs.tsx'
+    const { JobEditor } = (await import(/* @vite-ignore */ path)) as { JobEditor: unknown }
+    const bot = (name: string) => ({ name, title: name, pinned: false, hidden: false, isDefault: false, hasAvatar: false, face: 0 })
+    let answerB: (list: unknown) => void = () => undefined
+    const host = document.createElement('div')
+    document.body.append(host)
+    const saves: unknown[][] = []
+    const root = createRoot(host)
+    act(() =>
+      root.render(
+        createElement(JobEditor as never, {
+          job: null,
+          bots: [bot('ayaka'), bot('zhongli')],
+          profile: null,
+          host: null,
+          loadTargets: async () => [],
+          loadSkills: (owner: string) =>
+            owner === 'zhongli' ? new Promise(resolve => (answerB = resolve)) : Promise.resolve([skill('email'), skill('docs')]),
+          supportsAdvanced: async () => true,
+          onCancel: () => undefined,
+          onSave: async (...args: unknown[]) => void saves.push(args)
+        } as never)
+      )
+    )
+    await settle()
+    const names = () => [...host.querySelectorAll('.job-skills label')].map(label => label.textContent)
+    expect(names()).toEqual(['docs', 'email'])
+    const email = [...host.querySelectorAll<HTMLInputElement>('.job-skills label')].find(label => label.textContent === 'email')!.querySelector('input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')!.set!.call(email, true)
+      email.dispatchEvent(new Event('click', { bubbles: true }))
+    })
+    expect(host.querySelector('.job-skills-chosen')!.textContent).toBe('email')
+    act(() => host.querySelector<HTMLButtonElement>('.conduit-select')!.click())
+    act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(option => option.textContent === 'zhongli')!.click())
+    await settle()
+    // While zhongli's list loads, none of ayaka's shows, and the pick under ayaka is gone.
+    expect(host.querySelector('.job-skills')).toBeNull()
+    expect(host.querySelector('.job-skills-chosen')).toBeNull()
+    act(() => answerB([skill('maps')]))
+    await settle()
+    expect(names()).toEqual(['maps'])
+    act(() => root.unmount())
   })
 
   it('opens on a job that reads another job’s output, which the editor keeps but cannot change', async () => {
