@@ -164,7 +164,8 @@ export class HostEngine {
     void this.mirror.forget(p.id, join(p.folder, DATA_DIR)).catch(() => {})
   }
 
-  /** The ready moves waiting in the engine's moves folder: which film each is for and the folder it asks for. */
+  /** The moves waiting in the engine's moves folder (ready, or taken by an engine that stopped before its answer):
+   *  which film each is for and the folder it asks for. */
   private pendingArrivals(movesDir: string): { film: string; folder: string }[] {
     let names: string[] = []
     try {
@@ -175,7 +176,7 @@ export class HostEngine {
     const out: { film: string; folder: string }[] = []
     for (const name of names) {
       const dir = join(movesDir, name)
-      if (!existsSync(join(dir, 'ready.json')) || existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
+      if (!(existsSync(join(dir, 'ready.json')) || existsSync(join(dir, 'taken.json'))) || existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
       try {
         const m = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film?: unknown; folder?: unknown }
         if (typeof m.film === 'string') out.push({ film: m.film, folder: typeof m.folder === 'string' && m.folder ? m.folder : 'Film' })
