@@ -10,6 +10,8 @@ import {
   rankedPets,
   readPet,
   petKey,
+  forgetPets,
+  heldPet,
   type PetInfo
 } from '../src/renderer/src/state/pets'
 import { PET_LINE_MAX, petText, pluginPet } from '../src/renderer/src/plugins/pet'
@@ -100,6 +102,29 @@ describe('reading a bot’s pet', () => {
     await readPet(key)
     await readPet(key)
     expect(calls).toEqual(['pet.info.meta furina', 'pet.info furina', 'pet.info.meta furina'])
+  })
+
+  it('drops an answer from before a dashboard switch, and the next look asks the new one', async () => {
+    let answer: (value: unknown) => void = () => {}
+    const calls: string[] = []
+    vi.stubGlobal('window', {
+      conduit: {
+        rpcOutcome: (method: string) => {
+          calls.push(method)
+          if (calls.length === 1) return new Promise(resolve => (answer = resolve))
+          return Promise.resolve({ ok: true, result: { enabled: false } })
+        }
+      }
+    })
+    const key = petKey(undefined, 'Nahida')
+    const old = readPet(key)
+    forgetPets('')
+    const fresh = readPet(key)
+    expect(fresh).not.toBe(old)
+    await fresh
+    answer({ ok: true, result: { enabled: true, slug: 'old', spritesheetRevision: 'r1' } })
+    await old
+    expect(heldPet(key)).toEqual({ enabled: false })
   })
 })
 

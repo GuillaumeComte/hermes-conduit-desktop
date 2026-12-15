@@ -30,6 +30,8 @@ import { PetSprite } from './PetSprite'
  * rest.
  */
 export function PetPicker({ profile, botTitle, host }: { profile: string; botTitle: string; host?: string }) {
+  // The sheet's dashboard is the one on screen (Edit Bot closes on a switch), and a pet read goes to it
+  // the way the face pets' do: a kept socket takes no pet.* calls, so these read without `host`.
   const pet = usePet(profile)
   const read = usePetRead(profile)
   const [served, setServed] = useState<boolean | null>(null)
@@ -46,7 +48,7 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
     return () => {
       live = false
     }
-  }, [profile])
+  }, [profile, host])
 
   useEffect(() => {
     if (!open) return
@@ -130,7 +132,7 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
   )
 }
 
-/** Thumbnails asked for once each while the picker lives; a failed one is asked again on the next look. */
+/** Thumbnails asked for once each, by dashboard, bot and pet; a failed one is asked again on the next look. */
 const thumbs = new Map<string, Promise<string | null>>()
 
 function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { entry: PetGalleryEntry; profile: string; host?: string; chosen: boolean; busy: boolean; disabled: boolean; onPick: () => void }) {
@@ -141,11 +143,13 @@ function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { e
     if (!element) return
     let live = true
     const load = () => {
-      const key = `${profile}\n${entry.slug}`
+      const key = `${host ?? ''}\n${profile}\n${entry.slug}\n${entry.spritesheetUrl ?? ''}`
       let pending = thumbs.get(key)
       if (!pending) {
         pending = petThumb(profile, entry.slug, entry.spritesheetUrl, host).catch(() => null)
         thumbs.set(key, pending)
+        // Kept to the last few hundred: the gallery has thousands.
+        if (thumbs.size > 300) thumbs.delete(thumbs.keys().next().value!)
         void pending.then(found => {
           if (!found) thumbs.delete(key)
         })
@@ -167,7 +171,7 @@ function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { e
       live = false
       io?.disconnect()
     }
-  }, [entry.slug, entry.spritesheetUrl, profile])
+  }, [entry.slug, entry.spritesheetUrl, profile, host])
   return (
     <button ref={button} className={`pet-choice${chosen ? ' on' : ''}`} aria-pressed={chosen} disabled={disabled} onClick={onPick} title={entry.displayName}>
       <span className="pet-choice-art">{thumb ? <img src={thumb} alt="" draggable={false} /> : null}</span>

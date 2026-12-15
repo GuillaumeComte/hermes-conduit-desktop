@@ -124,11 +124,15 @@ const NO_PET: PetInfo = { enabled: false }
 
 /** What's known of each pet so far; a key that isn't here hasn't been read. */
 const pets = atom<Record<string, PetInfo>>({})
+/** What's held for one pet now, for tests and non-React callers. */
+export const heldPet = (key: string): PetInfo | undefined => pets.get()[key]
 /** Dashboards whose Hermes has no pets (an older one): nothing more is asked of them. */
 const unsupported = new Set<string>()
 /** How many on screen ask for each pet, so only those are read again. */
 const watchers = new Map<string, number>()
 const reading = new Map<string, Promise<void>>()
+/** The read each key's answer is taken from: one started before a forget isn't. */
+const readTokens = new Map<string, object>()
 
 const rpcFor = (host: string) => (host ? keptGateway(host).rpc : gateway.rpc)
 
@@ -137,7 +141,7 @@ function keyParts(key: string): { host: string; profile: string } {
   return { host: key.slice(0, at), profile: key.slice(at + 1) }
 }
 
-function publish(key: string, info: PetInfo) {
+function publishPet(key: string, info: PetInfo) {
   const current = pets.get()
   if (current[key] === info) return
   pets.set({ ...current, [key]: info })
@@ -153,6 +157,12 @@ export function readPet(key: string): Promise<void> {
   const { host, profile } = keyParts(key)
   if (unsupported.has(host)) return Promise.resolve()
   const rpc = rpcFor(host)
+  // A read forgotten while it ran (a dashboard switch) publishes nothing: its answer is the old Hermes'.
+  const token = {}
+  readTokens.set(key, token)
+  const publish = (key: string, info: PetInfo) => {
+    if (readTokens.get(key) === token) publishPet(key, info)
+  }
   const run = (async () => {
     try {
       const held = pets.get()[key]
@@ -171,13 +181,16 @@ export function readPet(key: string): Promise<void> {
       else if (info.spritesheetBase64) publish(key, info)
       else publish(key, NO_PET)
     } catch (error) {
-      if (isMissingMethod(error)) {
+      if (isMissingMethod(error) && readTokens.get(key) === token) {
         unsupported.add(host)
         publish(key, NO_PET)
       }
       // Anything else keeps what was shown, and the next round asks again.
     } finally {
-      reading.delete(key)
+      if (readTokens.get(key) === token) {
+        reading.delete(key)
+        readTokens.delete(key)
+      }
     }
   })()
   reading.set(key, run)
@@ -229,6 +242,11 @@ export function rereadPets(host?: string) {
 export function forgetPets(host?: string) {
   if (host === undefined) unsupported.clear()
   else unsupported.delete(host)
+  for (const key of [...reading.keys()]) {
+    if (host !== undefined && keyParts(key).host !== host) continue
+    reading.delete(key)
+    readTokens.delete(key)
+  }
   const kept = Object.fromEntries(Object.entries(pets.get()).filter(([key]) => host !== undefined && keyParts(key).host !== host))
   pets.set(kept)
   rereadPets(host)
