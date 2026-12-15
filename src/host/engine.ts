@@ -149,15 +149,16 @@ export class HostEngine {
   moves(): void {
     const engineDir = join(this.deps.root, 'engine')
     const movesDir = join(engineDir, 'moves')
-    // a film whose folder was removed outside Studio isn't here, open or only listed: a send of it opens as new
-    // rather than fail for good
-    const here = (film: string) => {
-      // every open film whose folder went closes now, before the arrival takes a folder (which may be the very one
-      // that went, this film's or another's), so the film sent is the one served and nothing of the old one is
-      // written over it
-      for (const p of [...this.films.open.values()]) if (!existsSync(join(p.folder, DATA_DIR))) this.films.forget(p.id)
-      return this.films.open.has(film) || this.films.known(film) !== undefined
+    // every open film whose folder was removed outside Studio closes, its copy for the phone with it, before an
+    // arrival takes a folder (which may be the very one that went, this film's or another's): the film sent is the
+    // one served, nothing of the old one is written over it, and a send of the gone film opens as new rather than
+    // fail for good
+    for (const p of [...this.films.open.values()]) {
+      if (existsSync(join(p.folder, DATA_DIR))) continue
+      this.films.forget(p.id)
+      void this.mirror.forget(p.id, join(p.folder, DATA_DIR)).catch(() => {})
     }
+    const here = (film: string) => this.films.open.has(film) || this.films.known(film) !== undefined
     for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {
       try {
         const p = this.films.openFolder(a.folder)

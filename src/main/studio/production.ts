@@ -395,6 +395,9 @@ export class Production extends EventEmitter {
   }
 
   private save(): void {
+    // a folder removed outside Studio has no record left to keep (and a save into it, from a timer, would take the
+    // whole process down)
+    if (!existsSync(this.data)) return
     const f = join(this.data, 'state.json')
     // an agent's inbox key stays in memory: the production folder may be synced or committed (the agent gives it again when it rejoins)
     const agents = Object.fromEntries(Object.entries(this.s.agents).map(([k, { token: _t, ...a }]) => [k, a]))
@@ -1540,8 +1543,7 @@ export class Production extends EventEmitter {
     if (this.factsTimer) clearTimeout(this.factsTimer)
     if (this.pushTimer) {
       clearTimeout(this.pushTimer)
-      // a folder removed outside Studio has no record left to keep
-      if (existsSync(this.data)) this.save()
+      this.save()
     }
   }
 

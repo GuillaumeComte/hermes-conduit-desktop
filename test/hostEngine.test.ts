@@ -181,7 +181,7 @@ describe('HostEngine', () => {
     const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
     stops.push(() => engine.stop())
     engine.moves()
-    expect(existsSync(join(move, 'failed.json')) ? readFileSync(join(move, 'failed.json'), 'utf8') : '').toBe('')
+    expect(existsSync(join(move, 'failed.json'))).toBe(false)
     expect(existsSync(join(move, 'adopted.json'))).toBe(true)
   })
 
@@ -209,6 +209,25 @@ describe('HostEngine', () => {
     expect(served.title).toBe('Duel sent')
     // and nothing of the old one was written over the record sent
     expect(JSON.parse(readFileSync(join(served.folder, '.conduit-studio', 'state.json'), 'utf8')).title).toBe('Duel sent')
+  })
+
+  it('lets a film whose folder was removed go, with no save into the folder that went', async () => {
+    const root = tmp()
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    const folder = join(root, 'films', 'Gone')
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'c1c2c3c4c5', title: 'Gone' }))
+    const p = engine.films.openFolder(folder)
+    rmSync(folder, { recursive: true, force: true })
+    // a change after the folder went: its save, from a timer, is skipped rather than thrown
+    p.changed()
+    await new Promise(r => setTimeout(r, 80))
+    expect(existsSync(folder)).toBe(false)
+    // and the next pass lets it go, with no move waiting
+    engine.moves()
+    expect(engine.films.open.has('c1c2c3c4c5')).toBe(false)
+    expect(engine.films.list().some(e => e.id === 'c1c2c3c4c5')).toBe(false)
   })
 
   it('gives another film sent into a gone film’s folder name its own record, not the gone one', () => {
