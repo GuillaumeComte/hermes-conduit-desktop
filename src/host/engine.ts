@@ -153,10 +153,14 @@ export class HostEngine {
     // arrival takes a folder (which may be the very one that went, this film's or another's): the film sent is the
     // one served, nothing of the old one is written over it, and a send of the gone film opens as new rather than
     // fail for good
-    for (const p of [...this.films.open.values()]) {
-      if (existsSync(join(p.folder, DATA_DIR))) continue
-      this.films.forget(p.id)
-      void this.mirror.forget(p.id, join(p.folder, DATA_DIR)).catch(() => {})
+    // (listed films too: one whose folder went while the engine was stopped never opens again, and would otherwise
+    // keep its copy for the phone, and keep the engine wanted, for good)
+    const gone = new Map<string, string>()
+    for (const p of this.films.open.values()) if (!existsSync(join(p.folder, DATA_DIR))) gone.set(p.id, p.folder)
+    for (const e of this.films.list()) if (!this.films.open.has(e.id) && !existsSync(join(e.folder, DATA_DIR))) gone.set(e.id, e.folder)
+    for (const [id, folder] of gone) {
+      this.films.forget(id)
+      void this.mirror.forget(id, join(folder, DATA_DIR)).catch(() => {})
     }
     const here = (film: string) => this.films.open.has(film) || this.films.known(film) !== undefined
     for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {

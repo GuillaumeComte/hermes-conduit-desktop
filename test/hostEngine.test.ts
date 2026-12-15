@@ -237,6 +237,16 @@ describe('HostEngine', () => {
     expect(engine.films.list().some(e => e.id === 'c1c2c3c4c5')).toBe(false)
   })
 
+  it('lets a listed film go whose folder was removed while the engine was stopped', () => {
+    const root = tmp()
+    // Home's list names it, its folder gone before this engine started: it never opens
+    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'd1d2d3d4d5', title: 'Away', folder: join(root, 'films', 'Away'), opened: 1 }]))
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    engine.moves()
+    expect(engine.films.list()).toEqual([])
+  })
+
   it('gives another film sent into a gone film’s folder name its own record, not the gone one', () => {
     const root = tmp()
     const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
