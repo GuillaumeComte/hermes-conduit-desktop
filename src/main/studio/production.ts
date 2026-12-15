@@ -394,12 +394,22 @@ export class Production extends EventEmitter {
     return a && typeof a.allowed === 'boolean' ? a : undefined
   }
 
-  private save(): void {
+  /** Whether the record was written: a folder removed outside Studio has none left to keep. */
+  private save(): boolean {
+    // never made again here (a save into it, from a timer, would also take the whole process down)
+    if (!existsSync(this.data)) return false
     const f = join(this.data, 'state.json')
     // an agent's inbox key stays in memory: the production folder may be synced or committed (the agent gives it again when it rejoins)
     const agents = Object.fromEntries(Object.entries(this.s.agents).map(([k, { token: _t, ...a }]) => [k, a]))
-    writeFileSync(f + '.tmp', JSON.stringify({ ...this.s, agents }, null, 1))
-    renameSync(f + '.tmp', f)
+    try {
+      writeFileSync(f + '.tmp', JSON.stringify({ ...this.s, agents }, null, 1))
+      renameSync(f + '.tmp', f)
+    } catch (e) {
+      // removed between the check and the write
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !existsSync(this.data)) return false
+      throw e
+    }
+    return true
   }
 
   /** Saves and tells the window, at most every 30 ms. */
@@ -408,8 +418,9 @@ export class Production extends EventEmitter {
     if (this.pushTimer) clearTimeout(this.pushTimer)
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null
-      this.save()
-      this.emit('change')
+      // a film whose folder went changes nothing anyone keeps: no copy for the phone goes up (its write would make
+      // the folder again)
+      if (this.save()) this.emit('change')
     }, 30)
     if (this.deps.watch !== false && !this.factsTimer)
       this.factsTimer = setTimeout(() => {
@@ -1540,8 +1551,7 @@ export class Production extends EventEmitter {
     if (this.factsTimer) clearTimeout(this.factsTimer)
     if (this.pushTimer) {
       clearTimeout(this.pushTimer)
-      // a folder removed outside Studio has no record left to keep
-      if (existsSync(this.data)) this.save()
+      this.save()
     }
   }
 
