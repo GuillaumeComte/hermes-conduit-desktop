@@ -397,9 +397,13 @@ export function rereadReports(
   for (const answer of answers) {
     const key = feedStoreKey(answer.store)
     if ('failed' in answer) {
-      pages.push({ store: answer.store, reports: current.filter(row => feedStoreKey(row.store) === key && !dropsKept(row)).map(row => row.report) })
+      const had = current.filter(row => feedStoreKey(row.store) === key)
+      const keptRows = had.filter(row => !dropsKept(row))
+      pages.push({ store: answer.store, reports: keptRows.map(row => row.report) })
+      // A store whose kept rows all went keeps no next page: Load More would read one only for rows the list drops
+      // (hermes-conduit#4522).
       const kept = cursors.get(key)
-      if (kept) next.set(key, kept)
+      if (kept && (keptRows.length > 0 || had.length === 0)) next.set(key, kept)
     } else {
       pages.push({ store: answer.store, reports: answer.reports })
       if (answer.next) next.set(key, answer.next)
