@@ -18,12 +18,12 @@ const STAYS_IN_DATA = new Set(['proxies', 'export'])
 /** Files of Studio's own that belong to where the film was: its copy on Hermes, and Codex's and Claude Code's sessions there. */
 const LOCAL_FILES = new Set(['mirror.json', 'codex.json', 'claude.json', 'claude-mcp.json'])
 /**
- * Files Studio is still writing in its own folder: a render or cut before its rename (.part.mp4, .tmp.mp4, the
- * picture before its sound .v.mp4), the frames it spills while composing (.frames) and a cut's list (.mp4.txt), gone
- * before they'd be copied, so a send listing one would stop; and a record a crash left before its rename (.tmp,
- * .part, the mirror's .mirror.<pid>.json), which isn't the film's.
+ * Files Studio is still writing in its own folder, gone before they'd be copied, so a send listing one would stop: a
+ * render or cut before its rename (.part.mp4, .tmp.mp4, the picture before its sound .v.mp4), the frames it spills
+ * while composing (.frames), a cut's list (.mp4.txt) and a still before its rename (poster.jpg.<pid>.<ms>.jpg). And a
+ * record a crash left before its rename (.tmp, .part, the mirror's .mirror.<pid>.json), which isn't the film's.
  */
-const BEING_WRITTEN = /\.(part|tmp|v)\.mp4$|\.mp4\.txt$|\.frames$|\.(part|tmp)$|^\.mirror\.\d+\.json$/
+const BEING_WRITTEN = /\.(part|tmp|v)\.mp4$|\.mp4\.txt$|\.frames$|\.(part|tmp)$|^\.mirror\.\d+\.json$|\.\d+\.\d+\.jpg$/
 
 export interface MoveFile {
   path: string
