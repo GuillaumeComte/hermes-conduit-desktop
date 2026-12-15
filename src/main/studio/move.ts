@@ -20,10 +20,11 @@ const LOCAL_FILES = new Set(['mirror.json', 'codex.json', 'claude.json', 'claude
 /**
  * Files Studio is still writing in its own folder, gone before they'd be copied, so a send listing one would stop: a
  * render or cut before its rename (.part.mp4, .tmp.mp4, the picture before its sound .v.mp4), the frames it spills
- * while composing (.frames), a cut's list (.mp4.txt) and a still before its rename (poster.jpg.<pid>.<ms>.jpg). And a
- * record a crash left before its rename (.tmp, .part, the mirror's .mirror.<pid>.json), which isn't the film's.
+ * while composing (.frames), a cut's list (.mp4.txt), a still before its rename (poster.jpg.<pid>.<ms>.jpg) and a
+ * frame it looks at (frames/tmp-*.png). And a record a crash left before its rename (.tmp, .part, the mirror's
+ * .mirror.<pid>.json), which isn't the film's.
  */
-const BEING_WRITTEN = /\.(part|tmp|v)\.mp4$|\.mp4\.txt$|\.frames$|\.(part|tmp)$|^\.mirror\.\d+\.json$|\.\d+\.\d+\.jpg$/
+const BEING_WRITTEN = /\.(part|tmp|v)\.mp4$|\.mp4\.txt$|\.frames$|\.(part|tmp)$|^\.mirror\.\d+\.json$|\.\d+\.\d+\.jpg$|^tmp-.*\.png$/
 
 export interface MoveFile {
   path: string
