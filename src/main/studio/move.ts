@@ -328,12 +328,12 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
   const { link, film } = o
   const listed = filmFiles(film.folder)
   if (!listed.length) throw new Error(t('That film’s folder is empty.'))
-  const files = []
+  const files: (MoveFile & { sha256: string })[] = []
   for (const f of listed) {
     if (f.size > MAX_MOVE_FILE) throw new Error(t('{file} is too large to move.', { file: f.path }))
     files.push({ ...f, sha256: await sha256File(join(film.folder, ...f.path.split('/'))) })
   }
-  const r = await link.http<{ move: string; need: string[]; need_bytes: number; reused_bytes: number; free_bytes: number; fits: boolean }>('POST', `${BASE}/studio/moves`, { film: film.id, title: film.title, folder: film.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), files }, 300_000)
+  const r = await unhurried(() => link.http<{ move: string; need: string[]; need_bytes: number; reused_bytes: number; free_bytes: number; fits: boolean }>('POST', `${BASE}/studio/moves`, { film: film.id, title: film.title, folder: film.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), files }, 300_000))
   // stopped (or it never got far), taken by the host's engine already (409), or not known (the host didn't answer)
   const drop = (): Promise<'stopped' | 'taken' | 'unknown'> =>
     link.http('DELETE', `${BASE}/studio/moves/${r.move}`).then(
@@ -364,7 +364,8 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
       done += bytes.byteLength
       o.progress?.(done, r.need_bytes)
     }
-    await link.http('POST', `${BASE}/studio/moves/${r.move}/done`, { from: film.folder })
+    // every byte went: a host still holding requests back is waited out rather than the move thrown away
+    await unhurried(() => link.http('POST', `${BASE}/studio/moves/${r.move}/done`, { from: film.folder }))
   } catch (e) {
     // a done whose answer was lost may have handed the film over: then it's the engine's, and its answer is waited
     // for; a stop the host didn't answer either is settled by asking where the move stands
@@ -398,7 +399,7 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
  */
 export async function bringHere(o: { link: MoveLink; film: string; home: string; hermes: string; free: (dir: string) => number; confirm: (s: MoveSizes) => Promise<boolean>; progress?: (done: number, total: number) => void }): Promise<string | null> {
   const { link } = o
-  const r = await link.http<{ folder: string; from: string; files: MoveFile[]; bytes: number }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
+  const r = await unhurried(() => link.http<{ folder: string; from: string; files: MoveFile[]; bytes: number }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`))
   // every file lands inside the new folder, whatever the host names
   if (!Array.isArray(r.files) || r.files.some(f => !insideFilm(f?.path))) throw new Error(t('Your Hermes host named a file outside the film.'))
   if (r.files.some(f => !Number.isSafeInteger(f.size) || f.size < 0)) throw new Error(t('Your Hermes host sent a list of the film’s files Conduit can’t read.'))
@@ -422,7 +423,7 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
       o.progress?.(done, bytes)
     }
     // the engine may have rendered or saved meanwhile: a film that changed while it came is no copy of it
-    const again = await link.http<{ files: MoveFile[] }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
+    const again = await unhurried(() => link.http<{ files: MoveFile[] }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`))
     const was = new Map(r.files.map(f => [f.path, f]))
     const changed = (f: MoveFile) => {
       const before = was.get(f?.path)
@@ -432,7 +433,7 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
     if (!Array.isArray(again.files) || again.files.length !== was.size || new Set(again.files.map(f => f?.path)).size !== was.size || again.files.some(changed))
       throw new Error(t('The film changed on your Hermes host while it was coming here. Try again in a moment.'))
     moveRecords(join(target, '.conduit-studio'), r.from, target, o.hermes)
-    await link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`)
+    await unhurried(() => link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`))
   } catch (e) {
     // nothing half-made stays here
     rmSync(target, { recursive: true, force: true })
