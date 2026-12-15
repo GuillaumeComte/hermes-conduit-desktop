@@ -1,5 +1,9 @@
-/** What a passage search skips in a reply: its foot (time and action row) and notes, which aren't the reply's words. */
-const NOT_REPLY_TEXT = '.reply-foot, .message-actions, .message-menu, .read-problem, .followed-up'
+/**
+ * What a passage search skips in a reply: its head (the bot's name), its foot (time and action row), a file link's
+ * type label and notes, which aren't the reply's words. So a showing counts as the reply's text does (a name
+ * like `Nova` holds `No`; desktop#1893's review).
+ */
+const NOT_REPLY_TEXT = '.reply-head, .reply-foot, .message-actions, .message-menu, .read-problem, .followed-up, .file-type'
 
 /** A reply's drawn characters, whitespace aside, each with the text node and offset it stands at. */
 function drawnChars(root: HTMLElement): { chars: string; at: { node: Text; offset: number }[] } {
