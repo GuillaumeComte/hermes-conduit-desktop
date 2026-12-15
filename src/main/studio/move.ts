@@ -203,6 +203,18 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film: string; folder: string }
       const { from } = JSON.parse(readFileSync(claim, 'utf8')) as { from: string }
+      // taken by an engine that stopped after putting its folder among the films: that one is finished, never a
+      // second copy made or the send said to fail
+      const placed = join(dir, 'target.json')
+      if (!existsSync(join(dir, 'staging')) && existsSync(placed)) {
+        const { folder } = JSON.parse(readFileSync(placed, 'utf8')) as { folder: string }
+        if (here(manifest.film)) settleMove(moves, move, { film: manifest.film })
+        else if (existsSync(folder)) {
+          taken.add(manifest.film)
+          out.push({ move, film: manifest.film, folder })
+        } else settleMove(moves, move, { why: t('Studio on your Hermes host couldn’t take that film.') })
+        continue
+      }
       // sent twice (two sends ready in one pass, or the first taken while this one came): the film here stays the
       // only one, and the sender keeps its own copy, which may hold edits this one doesn't
       if (here(manifest.film) || taken.has(manifest.film)) {
@@ -214,6 +226,8 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
       // the record is fit for its new place while it's still the move's, so one that can't be read leaves no folder
       // among the films
       moveRecords(join(dir, 'staging', '.conduit-studio'), from, target, hermes)
+      // where it goes, kept before it goes there, so a pass after a stop midway finds it
+      writeWhole(placed, JSON.stringify({ folder: target }))
       renameSync(join(dir, 'staging'), target)
       taken.add(manifest.film)
       out.push({ move, film: manifest.film, folder: target })

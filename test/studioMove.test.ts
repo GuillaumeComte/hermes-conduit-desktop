@@ -172,6 +172,7 @@ describe('moving a film', () => {
     expect(a.folder).toBe(join(root, 'films', 'One'))
     expect(existsSync(join(one, 'ready.json'))).toBe(false)
     expect(JSON.parse(readFileSync(join(one, 'taken.json'), 'utf8'))).toEqual({ from: '/pc/One' })
+    settleMove(moves, a.move, { film: a.film })
     // stopped: the plugin renamed ready.json first, so the engine leaves it
     const two = move('22222222222222222222', 'b2b2b2b2b2', 'Two')
     renameSync(join(two, 'ready.json'), join(two, 'stopped.json'))
@@ -183,6 +184,18 @@ describe('moving a film', () => {
     const [c] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
     expect(c.film).toBe('c3c3c3c3c3')
     expect(c.folder).toBe(join(root, 'films', 'Three'))
+    settleMove(moves, c.move, { film: c.film })
+    // and one that stopped after its folder went among the films: that folder is the film, opened, not a second
+    // copy or a failed send
+    const four = move('44444444444444444444', 'd4d4d4d4d4', 'Four')
+    const [d] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    expect(existsSync(join(four, 'staging'))).toBe(false)
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([d])
+    expect(existsSync(join(root, 'films', 'Four 2'))).toBe(false)
+    expect(existsSync(join(four, 'failed.json'))).toBe(false)
+    // opened already when the engine stopped: it's said to be taken
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'd4d4d4d4d4')).toEqual([])
+    expect(JSON.parse(readFileSync(join(four, 'adopted.json'), 'utf8'))).toEqual({ film: 'd4d4d4d4d4' })
   })
 
   it('reads and writes only inside the film, whatever the other side names', async () => {
