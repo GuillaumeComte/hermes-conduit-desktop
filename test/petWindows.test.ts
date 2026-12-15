@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { anchoredBounds, droppedBounds, inside, keptOn, keptPetsOut, petWindowHash, petWindowProfile, popsOut } from '../src/shared/petWindows'
-import { petsOutList } from '../src/renderer/src/state/petsOutList'
+import { petsOutList, petsOutOn } from '../src/renderer/src/state/petsOutList'
 import { aimedPlace } from '../src/renderer/src/state/quickAskPlace'
 
 const area = { x: 0, y: 0, width: 1440, height: 900 }
@@ -97,6 +97,25 @@ describe('what a bot says through its pet', () => {
     expect(saidLine({ said: { id: 'a', text: 'x', at: 10, until: 10 } }, 0)).toBeNull()
     expect(petSaidPath('default')).toBe('/api/plugins/conduit_push/pet-said')
     expect(petSaidPath('Furina Bot')).toBe('/api/plugins/conduit_push/pet-said?profile=Furina%20Bot')
+    // Cut by characters, so an emoji at the end stays whole, one of several code points too.
+    const long = 'a'.repeat(139) + '🐼🐼'
+    expect(saidLine({ said: { id: 'a', text: long, at: 0, until: 10 } }, 0)?.text).toBe('a'.repeat(139) + '🐼')
+    const family = 'a'.repeat(139) + '👨‍👩‍👧👍🏻'
+    expect(saidLine({ said: { id: 'a', text: family, at: 0, until: 10 } }, 0)?.text).toBe('a'.repeat(139) + '👨‍👩‍👧')
+  })
+
+  it('asks each bot once, by the name as it spells it', async () => {
+    const { petSaidAsks } = await import('../src/renderer/src/state/petSaid')
+    expect(petSaidAsks(['Furina Bot', 'furina bot', '', 'Zhongli'])).toEqual([
+      ['default', 'default'],
+      ['furina bot', 'Furina Bot'],
+      ['zhongli', 'Zhongli']
+    ])
+  })
+
+  it('asks only for the pets out whose bots are on the dashboard on screen', () => {
+    expect(petsOutOn(['Furina', 'zhongli', 'default'], [{ name: 'furina' }, { name: '' }])).toEqual(['Furina', 'default'])
+    expect(petsOutOn(['furina'], null)).toEqual([])
   })
 
   it('reaches a popped-out pet', () => {

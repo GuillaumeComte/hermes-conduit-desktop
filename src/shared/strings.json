@@ -71593,5 +71593,20 @@
     "tr": "Pencereye geri al",
     "zh-Hans": "放回窗口",
     "zh-Hant": "放回視窗"
+  },
+  "Let the pet wander the window while its bot rests": {
+    "de": "Das Mascottchen durchs Fenster streifen lassen, solange sein Bot ruht",
+    "es": "Dejar que la mascota pasee por la ventana mientras su bot descansa",
+    "fr": "Laisser la mascotte se promener dans la fenêtre pendant que son bot se repose",
+    "id": "Biarkan peliharaan berkeliling jendela saat botnya beristirahat",
+    "it": "Lascia che la mascotte giri per la finestra mentre il suo bot riposa",
+    "ja": "ボットが休んでいる間、ペットにウィンドウを歩き回らせる",
+    "ko": "봇이 쉬는 동안 펫이 창을 돌아다니게 하기",
+    "pl": "Pozwól zwierzakowi spacerować po oknie, gdy jego bot odpoczywa",
+    "pt-BR": "Deixar o mascote passear pela janela enquanto o bot descansa",
+    "ru": "Питомец гуляет по окну, пока его бот отдыхает",
+    "tr": "Botu dinlenirken evcil hayvan pencerede dolaşsın",
+    "zh-Hans": "机器人休息时让宠物在窗口里闲逛",
+    "zh-Hant": "機器人休息時讓寵物在視窗裡閒逛"
   }
 }
