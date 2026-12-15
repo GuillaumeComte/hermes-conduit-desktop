@@ -253,11 +253,15 @@ describe('HostEngine', () => {
 
   it('passes over a hand-edited registry entry with no folder instead of stopping every pass', () => {
     const root = tmp()
-    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'e1e2e3e4e5', title: 'Broken' }]))
+    const kept = join(root, 'films', 'Kept')
+    mkdirSync(join(kept, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'e1e2e3e4e5', title: 'Broken' }, { id: 'a9a8a7a6a5', folder: kept }]))
     const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
     stops.push(() => engine.stop())
     expect(() => engine.moves()).not.toThrow()
-    expect(engine.films.list()).toEqual([])
+    // one with no title or time is kept, with empty ones a title search can read
+    expect(engine.films.list()).toEqual([{ id: 'a9a8a7a6a5', folder: kept, title: '', opened: 0 }])
+    expect(engine.films.byTitle('Anything')).toBeUndefined()
   })
 
   it('gives another film sent into a gone film’s folder name its own record, not the gone one', () => {

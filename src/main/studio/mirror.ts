@@ -370,10 +370,11 @@ export class FilmMirror {
     }
     // read again: another film may have been forgotten meanwhile
     const tried = new Set(list.map(f => f.id))
-    // and one opened again while its copy was being asked off isn't put back
-    this.writeForgotten([...left.filter(f => this.gone.has(f.id)), ...this.readForgotten().filter(f => !tried.has(f.id))])
+    // and one opened again while its copy was being asked off isn't put back, nor asked about again
+    const kept = left.filter(f => this.gone.has(f.id))
+    this.writeForgotten([...kept, ...this.readForgotten().filter(f => !tried.has(f.id))])
     // a host that is there but didn't take it (a timeout, a 5xx) is asked again, as a failed push is
-    if (left.length && !this.stopped && !this.forgetRetry) {
+    if (kept.length && !this.stopped && !this.forgetRetry) {
       this.forgetRetry = setTimeout(() => {
         this.forgetRetry = null
         void this.tryForgotten()
