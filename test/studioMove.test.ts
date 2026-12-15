@@ -227,6 +227,38 @@ describe('moving a film', () => {
     await expect(bringHere({ link: busy, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/changed on your Hermes host/)
     expect(posted).toEqual([])
     expect(existsSync(join(home, 'Duel 2'))).toBe(false)
+    // a same-size save shows by its time, where the host gives one
+    lists = 0
+    const timed = (n: number) =>
+      ({ folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: Object.entries(files).map(([p, v]) => ({ path: p, size: v.length, mtime: p.endsWith('state.json') ? n : 1 })), bytes: 10 })
+    const saved: MoveLink = {
+      ...link,
+      http: async <T,>(method: string, path: string, body?: unknown) =>
+        method === 'GET' && path.endsWith('/moves/out/a1b2c3d4e5') ? (timed(++lists === 1 ? 100 : 200) as T) : link.http<T>(method, path, body)
+    }
+    await expect(bringHere({ link: saved, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/changed on your Hermes host/)
+    expect(posted).toEqual([])
+  })
+
+  it('fails a move whose fitted plan can’t be written, and leaves no part file in the film', () => {
+    const data = join(tmp(), '.conduit-studio')
+    mkdirSync(data, { recursive: true })
+    writeFileSync(join(data, 'cut.json'), '{"scenes":[{"id":"s1","file":"/pc/Anime/a.mp4"}]}')
+    // a folder where the part file would go: the write fails
+    mkdirSync(join(data, 'cut.json.part'))
+    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow()
+    expect(readFileSync(join(data, 'cut.json'), 'utf8')).toContain('/pc/Anime/a.mp4')
+    // and an arrival with such a plan is a failed move, with nothing among the films
+    const moves = tmp()
+    const films = tmp()
+    const staged = join(moves, 'eeeeeeeeeeeeeeeeeeee', 'staging', '.conduit-studio')
+    mkdirSync(join(staged, 'cut.json.part'), { recursive: true })
+    writeFileSync(join(staged, 'cut.json'), '{"scenes":[{"id":"s1","file":"/pc/Anime/a.mp4"}]}')
+    writeFileSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'manifest.json'), JSON.stringify({ film: 'e1e2e3e4e5', folder: 'Anime' }))
+    writeFileSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'ready.json'), JSON.stringify({ from: '/pc/Anime' }))
+    expect(takeArrivals(moves, films, 'hermes-host')).toEqual([])
+    expect(existsSync(join(moves, 'eeeeeeeeeeeeeeeeeeee', 'failed.json'))).toBe(true)
+    expect(existsSync(join(films, 'Anime'))).toBe(false)
   })
 
   it('says how a move went in a file that is whole or not there', () => {
