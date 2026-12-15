@@ -8907,6 +8907,10 @@ a.file-link:hover {
   gap: 14px;
   min-width: 0;
 }
+.voice-call-status .call-pet {
+  flex: none;
+  align-self: flex-end;
+}
 
 /* A call's level bars, the phone's V2 call screen (CallLevelBars.tsx): an
    arch of thin bars over a soft glow, in the phase's colour (--tint). The

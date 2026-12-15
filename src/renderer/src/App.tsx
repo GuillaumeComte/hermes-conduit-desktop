@@ -1321,6 +1321,7 @@ function Shell({
     context: !callTarget || callTargetSelected ? chat.context : undefined,
     host: callTarget?.host ?? status.url ?? '',
     sessionAuthority: status.sessionAuthority === true,
+    pets: !callTarget?.host || callTarget.host === status.url,
     title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || '')
   })
   const calling = chatCall.calling
