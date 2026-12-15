@@ -7,6 +7,7 @@
  * phase; while the call listens they rise with your microphone, as the
  * phone's do where it has the level. CallLevelBars.tsx draws them.
  */
+import type { PetState } from './pets'
 import type { CallPhase } from './call'
 
 /** The phone's call phases (LiveVoiceCallPhase). */
@@ -14,6 +15,26 @@ export type LevelPhase = 'connecting' | 'listening' | 'speaking' | 'idle' | 'mut
 
 /** Every phase a desktop call bar shows: Classic's (CallPhase) and the live calls'. */
 export type CallBarPhase = CallPhase | 'reconnecting' | 'ending'
+
+/** A call's moment as the bot's pet acts it: listening waits on you, thinking reviews, speaking waves, connecting runs. */
+export function callPetState(phase: CallBarPhase, muted = false): PetState {
+  if (phase === "failed") return "failed";
+  if (muted || phase === "muted") return "idle";
+  switch (phase) {
+    case "starting":
+    case "reconnecting":
+      return "run";
+    case "listening":
+      return "waiting";
+    case "hearing":
+    case "thinking":
+      return "review";
+    case "speaking":
+      return "wave";
+    default:
+      return "idle";
+  }
+}
 
 /**
  * A desktop phase as the phone's: Classic's hearing and thinking are still

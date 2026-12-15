@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { CallPet } from './CallPet'
 import { ANIMATE_CALL_EVENT, ANIMATE_CALL_KEY, animatesCall, barLevel, micFraction, glowBreath, levelMotion, levelMoves, levelPhase, levelTint, type CallBarPhase } from '../state/callLevel'
 
 /** Twelve bars: the call bar sits between the phone's minimised bar (five) and its call screen (thirty). */
@@ -12,7 +13,7 @@ export const CALL_BARS = 12
  * They hold still under Reduce Motion or with "Animate the call orb" off,
  * and move at 20 frames a second, as the phone's do, straight on the page
  * rather than through React. Beside words that say the same, so they're
- * hidden from screen readers.
+ * hidden from screen readers. The call's bot's pet stands before them (CallPet).
  */
 export function CallLevelBars({ phase, muted = false, level }: { phase: CallBarPhase; muted?: boolean; level?: RefObject<number> }) {
   const shown = levelPhase(phase, muted)
@@ -61,15 +62,18 @@ export function CallLevelBars({ phase, muted = false, level }: { phase: CallBarP
 
   const still = (index: number) => barLevel(index, CALL_BARS, 0, shown, false)
   return (
-    <span
-      ref={box}
-      className={`voice-call-bars level-${shown}`}
-      style={{ ['--tint' as string]: levelTint(shown), opacity: levelMotion(shown).opacity }}
-      aria-hidden="true"
-    >
-      {Array.from({ length: CALL_BARS }, (_, index) => (
-        <span key={index} className="voice-call-bar" style={{ transform: `scaleY(${still(index).toFixed(3)})` }} />
-      ))}
-    </span>
+    <>
+      <CallPet phase={phase} muted={muted} />
+      <span
+        ref={box}
+        className={`voice-call-bars level-${shown}`}
+        style={{ ['--tint' as string]: levelTint(shown), opacity: levelMotion(shown).opacity }}
+        aria-hidden="true"
+      >
+        {Array.from({ length: CALL_BARS }, (_, index) => (
+          <span key={index} className="voice-call-bar" style={{ transform: `scaleY(${still(index).toFixed(3)})` }} />
+        ))}
+      </span>
+    </>
   )
 }
