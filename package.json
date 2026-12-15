@@ -6,7 +6,7 @@
   "private": true,
   "description": "Conduit for Mac, Windows and Linux: a desktop client for Hermes Agent",
   "license": "MIT",
-  "author": "kaishi00",
+  "author": "Hermes Conduit",
   "homepage": "https://github.com/kaishi00/hermes-conduit-desktop",
   "main": "out/main/index.js",
   "engines": {

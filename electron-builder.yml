@@ -6,7 +6,7 @@
 # appId names the installed app: never change it after a public release.
 appId: dev.conduit.desktop
 productName: Conduit
-copyright: Copyright © 2026 kaishi00
+copyright: Copyright © 2026 Hermes Conduit
 directories:
   output: release
   buildResources: build
