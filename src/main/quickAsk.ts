@@ -24,10 +24,13 @@ export class QuickAsk {
   private window: BrowserWindow | null = null
   private height = QUICK_ASK_FIELD_HEIGHT
 
-  /** Shows it, or hides it when it's in front; `aim` runs just before it shows (the Hermes it asks, stage 2c). */
-  toggle(aim?: (contents: Electron.WebContents) => void): void {
+  /**
+   * Shows it, or hides it when it's in front; `aim` runs just before it shows (the Hermes it asks, stage 2c).
+   * `profile`: a popped-out pet's bot (pets stage 2), which it always shows to ask.
+   */
+  toggle(aim?: (contents: Electron.WebContents) => void, profile?: string): void {
     const window = this.ensure()
-    if (window.isVisible() && window.isFocused()) {
+    if (!profile && window.isVisible() && window.isFocused()) {
       window.hide()
       return
     }
@@ -35,7 +38,7 @@ export class QuickAsk {
     this.place(window)
     window.show()
     window.focus()
-    window.webContents.send(IPC.quickAskShown)
+    window.webContents.send(IPC.quickAskShown, profile ? { profile } : undefined)
   }
 
   /**

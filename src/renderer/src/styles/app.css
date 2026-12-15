@@ -20612,6 +20612,46 @@ button.rail-brand-button:hover {
 .floating-pet.dragging .pet-grab {
   cursor: grabbing;
 }
+/* Past the window's edge: let go, it pops out into a window of its own. */
+.floating-pet.leaving .pet-grab {
+  opacity: 0.6;
+}
+/* A pet popped out (pets stage 2): alone in a window over every app, its bubble above it. */
+html[data-window='pet'],
+html[data-window='pet'] body {
+  background: transparent;
+  overflow: hidden;
+}
+.pet-window {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+}
+.pet-window .pet-grab {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.18));
+}
+.pet-window .pet-grab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+.pet-window-bubble {
+  max-width: 220px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--composer);
+  font-size: 13px;
+  white-space: nowrap;
+}
 .floating-pet .pet-grab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

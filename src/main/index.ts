@@ -47,6 +47,7 @@ import { forgetSignInSession, openSignInWindow } from './browserSignIn'
 import { openedPageUrl, pageServed, pageUrl, registerPageScheme, servePages } from './pages'
 import { browserKey } from '../shared/sharedBrowser'
 import type { KeptHost, LinksOpenIn } from '../shared/ipc'
+import type { PetOut } from '../shared/petWindows'
 import { passkeysCantOpen } from '../preload/passkeyPage'
 import { HOST_PAGE_PRIVILEGES, attachedBrowserKind, browserFrameKind, confineBrowserPage, hostPageHost, hostPageKey, serveHostPages, type ShownDashboard } from './hostPages'
 import { chooseWallpaper, copyWallpaper, hasWallpaper, pruneWallpapers, removeWallpaper } from './wallpaper'
@@ -68,6 +69,7 @@ import { Pairing } from './pairing'
 import { PhoneSignIn } from './phoneSignIn'
 import { createFileStore } from './store'
 import { QuickAsk } from './quickAsk'
+import { PetWindows, petPlacesPath } from './petWindows'
 import { GlobalHotkey } from './hotkey'
 import { CallWindowClose } from './callWindowClose'
 import { validAccelerator } from '../shared/accelerator'
@@ -279,6 +281,29 @@ function aimQuickAsk(contents: Electron.WebContents, host: string | null): void 
 
 const quickAsk = new QuickAsk()
 /**
+ * Popped-out pets (pets stage 2): a click asks the pet's bot in Quick Ask, on the main window's Hermes, whose bots
+ * they are; a double click shows or hides the main window.
+ */
+const petWindows = new PetWindows({
+  preload: join(__dirname, '../preload/index.js'),
+  load: (window, hash) => {
+    if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(`${process.env.ELECTRON_RENDERER_URL}${hash}`)
+    else void window.loadFile(join(__dirname, '../renderer/index.html'), { hash: hash.slice(1) })
+  },
+  mainWindow: () => mainWindow,
+  tell: action => {
+    if (action.what === 'needs') showWindow()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.petAction, action)
+  },
+  ask: profile => quickAsk.toggle(contents => aimQuickAsk(contents, null), profile),
+  toggleApp: () => {
+    const window = mainWindow
+    if (window && !window.isDestroyed() && window.isVisible() && !window.isMinimized() && window.isFocused()) window.hide()
+    else showWindow()
+  },
+  placesPath: petPlacesPath()
+})
+/**
  * The global shortcuts picked in Settings: Quick Ask's; the Live call's,
  * which the main window answers with a call in a small window of its own
  * (or by coming forward to the call it already has); and Call in This
@@ -306,7 +331,7 @@ const callNoticePages = new Set<number>()
 const dockPresence = isMac && app.dock
   ? new DockPresence(
       { hide: () => app.dock!.hide(), show: () => app.dock!.show(), isVisible: () => app.dock!.isVisible() },
-      () => BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && !quickAsk.owns(window) && (window.isVisible() || window.isMinimized()))
+      () => BrowserWindow.getAllWindows().some(window => !window.isDestroyed() && !quickAsk.owns(window) && !petWindows.owns(window) && (window.isVisible() || window.isMinimized()))
     )
   : null
 
@@ -1143,6 +1168,27 @@ function createWindow(): void {
   }
 }
 
+/** A popped-out pet as the main window's page sent it, checked. */
+function isPetOut(value: unknown): value is PetOut {
+  const pet = value as Partial<PetOut> | null
+  return !!pet && typeof pet === 'object' && typeof pet.profile === 'string' && !!pet.profile && typeof pet.botTitle === 'string' &&
+    typeof pet.needs === 'number' && !!pet.activity && typeof pet.activity === 'object' && (pet.at === undefined || !!pointOf(pet.at))
+}
+
+function pointOf(value: unknown): { x: number; y: number } | null {
+  const point = value as { x?: unknown; y?: unknown } | null
+  return point && typeof point.x === 'number' && typeof point.y === 'number' && Number.isFinite(point.x) && Number.isFinite(point.y)
+    ? { x: point.x, y: point.y }
+    : null
+}
+
+function sizeOf(value: unknown): { width: number; height: number } | null {
+  const size = value as { width?: unknown; height?: unknown } | null
+  return size && typeof size.width === 'number' && typeof size.height === 'number' && Number.isFinite(size.width) && Number.isFinite(size.height)
+    ? { width: size.width, height: size.height }
+    : null
+}
+
 /** What a host file's save says when it fails: the file gone from Hermes, or try again. */
 function saveFailure(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code
@@ -1596,6 +1642,19 @@ function registerIpc(): void {
     return url
   })
   ipcMain.on(IPC.hideQuickAsk, () => quickAsk.hide())
+  // Popped-out pets: the main window's page says which are out; each pet's page is drawn, sized and dragged by its own.
+  ipcMain.on(IPC.petsOut, (event, pets: unknown) => {
+    if (event.sender !== mainWindow?.webContents || !Array.isArray(pets)) return
+    petWindows.set(pets.filter(isPetOut))
+  })
+  ipcMain.handle(IPC.petWindowReady, event => petWindows.stateFor(event.sender))
+  ipcMain.on(IPC.petWindowSize, (event, size: unknown) => petWindows.size(event.sender, sizeOf(size)))
+  ipcMain.on(IPC.petWindowDrag, (event, phase: unknown, point: unknown) => {
+    if ((phase === 'start' || phase === 'move' || phase === 'end') && pointOf(point)) petWindows.drag(event.sender, phase, pointOf(point)!)
+  })
+  ipcMain.on(IPC.petWindowAct, (event, what: unknown) => {
+    if (what === 'ask' || what === 'toggle-app' || what === 'needs' || what === 'menu') petWindows.act(event.sender, what)
+  })
   // A picture's Copy (the viewer's button): the picture itself, as a PNG every app pastes.
   ipcMain.handle(IPC.copyImage, async (_event, bytes: unknown) => {
     if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes))) return false
@@ -2303,6 +2362,7 @@ if (!app.requestSingleInstanceLock()) {
     keepChatWindowsForNextLaunch()
     saveWindowPlaces()
     quickAsk.destroy()
+    petWindows.destroy()
   })
   app.on('will-quit', () => globalShortcut.unregisterAll())
   app.setAppUserModelId('dev.conduit.desktop')

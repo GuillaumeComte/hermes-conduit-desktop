@@ -17,6 +17,7 @@ import {
   type Platform,
   type RpcOutcome
 } from '../shared/ipc'
+import type { PetOut, PetOutAction } from '../shared/petWindows'
 import { BACKUP_UNREADABLE, cleanBackup, markNonEmptyStorage, restoreStorage } from '../shared/storageBackup'
 
 // Before the page's scripts read it: local storage that came up empty gets the copy back (shared/storageBackup.ts).
@@ -287,7 +288,14 @@ const api: ConduitApi = {
   hideQuickAsk: () => ipcRenderer.send(IPC.hideQuickAsk),
   copyText: text => ipcRenderer.send(IPC.copyText, text),
   setQuickAskExpanded: expanded => ipcRenderer.send(IPC.quickAskExpanded, expanded),
-  onQuickAskShown: listener => listen<void>(IPC.quickAskShown, () => listener()),
+  onQuickAskShown: listener => listen<{ profile: string } | undefined>(IPC.quickAskShown, aim => listener(aim && typeof aim.profile === 'string' ? { profile: aim.profile } : undefined)),
+  setPetsOut: pets => ipcRenderer.send(IPC.petsOut, pets),
+  onPetAction: listener => listen<PetOutAction>(IPC.petAction, listener),
+  petWindowState: () => ipcRenderer.invoke(IPC.petWindowReady),
+  onPetWindowState: listener => listen<PetOut>(IPC.petWindowState, listener),
+  sizePetWindow: size => ipcRenderer.send(IPC.petWindowSize, size),
+  dragPetWindow: (phase, point) => ipcRenderer.send(IPC.petWindowDrag, phase, point),
+  actOnPetWindow: what => ipcRenderer.send(IPC.petWindowAct, what),
   hotkey: which => ipcRenderer.invoke(IPC.hotkey, which),
   setHotkey: (which, accelerator) => ipcRenderer.invoke(IPC.setHotkey, which, accelerator),
   setHotkeyRecording: on => ipcRenderer.send(IPC.hotkeyRecording, on),

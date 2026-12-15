@@ -22,7 +22,7 @@ import { gateway } from '../gateway'
 import { useBots } from '../state/useBots'
 import { parseProjects, type Project } from '../state/projects'
 import { newChatProjects, projectFor } from '../state/projectFolders'
-import { keepQuickAskPlace, keptQuickAskPlace, placeStillThere, type QuickAskPlace } from '../state/quickAskPlace'
+import { aimedPlace, keepQuickAskPlace, keptQuickAskPlace, placeStillThere, type QuickAskPlace } from '../state/quickAskPlace'
 import { measurePickerChip } from '../state/quickAskPicker'
 import { popOutRequest } from '../state/chatLineage'
 import { HeaderMenu, useHeaderMenu, type HeaderMenuItem } from './HeaderMenu'
@@ -112,7 +112,23 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   const pane = useRef<HTMLDivElement>(null)
   running.current = transcript.running
 
-  useEffect(() => window.conduit.onQuickAskShown(() => setShown(n => n + 1)), [])
+  // Opened from a popped-out pet: it asks that pet's bot, a new question if this one already started with another.
+  const aimRef = useRef({ place, bots, started: false })
+  useEffect(
+    () =>
+      window.conduit.onQuickAskShown(aim => {
+        setShown(n => n + 1)
+        if (!aim) return
+        const now = aimRef.current
+        const next = aimedPlace(now.place, aim.profile, now.bots)
+        if (!next) return
+        if (!now.started) return pick(next)
+        keepQuickAskPlace(host, next)
+        onNew()
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the latest through aimRef
+    []
+  )
 
   useEffect(() => {
     const mac = window.conduit.platform === 'darwin'
@@ -140,6 +156,7 @@ function QuickChat({ status, onNew }: { status: ConnectionStatus; onNew: () => v
   }, [onNew])
 
   const started = transcript.items.length > 0
+  aimRef.current = { place, bots, started }
   // The profile's projects, read before the first message.
   useEffect(() => {
     if (started || !connected) return

@@ -1,0 +1,39 @@
+import type { PetOut } from '../../../shared/petWindows'
+import { petOutKey } from '../../../shared/petWindows'
+
+interface Inputs {
+  /** The bots whose pets are popped out ($petsOut). */
+  out: readonly string[]
+  /** The bots of the dashboard on screen, for their names. */
+  bots: readonly { name: string; title: string }[]
+  /** Every bot answering in some chat, with the step it's on (useAnsweringBots). */
+  answering: ReadonlyMap<string, string | null>
+  /** The waiting list (Needs you's rows), each with its bot. */
+  waiting: readonly { profile?: string }[]
+  /** The chat on screen: its bot's turn, step, ending and requests come from it live. */
+  shown: { profile: string; running: boolean; doing: string | null; failed: boolean; requests: number }
+}
+
+/**
+ * What the main window tells each popped-out pet's window: its bot's name, whether it's at work and on what step (the
+ * chat on screen's live, any other chat's from the plugin), whether it failed (the chat on screen's turn alone), and
+ * how much of its waits on you. A bot no longer on the dashboard has no pet out.
+ */
+export function petsOutList({ out, bots, answering, waiting, shown }: Inputs): PetOut[] {
+  const same = (a: string | undefined, b: string) => petOutKey(a || 'default') === petOutKey(b)
+  return out.flatMap(profile => {
+    const bot = bots.find(b => same(b.name, profile))
+    if (!bot) return []
+    const onScreen = same(shown.profile, bot.name)
+    const answeringName = [...answering.keys()].find(name => same(name, bot.name))
+    const running = (onScreen && shown.running) || answeringName !== undefined
+    const doing = onScreen && shown.running ? shown.doing : answeringName !== undefined ? (answering.get(answeringName) ?? null) : null
+    const needs = waiting.filter(row => same(row.profile, bot.name)).length
+    return [{
+      profile: bot.name,
+      botTitle: bot.title,
+      activity: { running, doing, needsYou: needs > 0 || (onScreen && shown.requests > 0), failed: onScreen && shown.failed },
+      needs: Math.max(needs, onScreen ? shown.requests : 0)
+    }]
+  })
+}
