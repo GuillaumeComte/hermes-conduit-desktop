@@ -104,6 +104,8 @@ import {
   chooseAskHost,
   chooseStudio,
   studioOn,
+  chooseWorkbench,
+  workbenchOn,
   chooseHideDock,
   chooseLinksOpenIn,
   chooseReopenChatWindows,
@@ -1165,6 +1167,18 @@ function registerIpc(): void {
     sendCommand('studio-settings')
   })
   ipcMain.handle(IPC.studioOn, () => studioOn())
+  ipcMain.handle(IPC.workbenchOn, () => workbenchOn())
+  ipcMain.handle(IPC.setWorkbenchOn, (event, on: unknown) => {
+    const was = workbenchOn()
+    const now = typeof on === 'boolean' && chooseWorkbench(on) ? on : was
+    // Every window's rail and Workbench follow, not only the one whose Settings changed it.
+    if (now !== was) {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed() && window.webContents !== event.sender) window.webContents.send(IPC.workbenchChanged, now)
+      }
+    }
+    return now
+  })
   ipcMain.handle(IPC.setStudioOn, async (_event, on: unknown) => {
     if (typeof on !== 'boolean' || !chooseStudio(on)) return studioOn()
     if (on) await startStudio().catch(e => console.error('Conduit Studio did not start:', e))
@@ -2380,6 +2394,8 @@ function railSectionLabel(section: RailSection): string {
       return t('Inbox')
     case 'pages':
       return t('Live Pages')
+    case 'code':
+      return t('Code')
     case 'studio':
       return t('Studio')
     default:
@@ -2416,7 +2432,7 @@ function macMenu(): Menu {
   }
   const go = currentRailSections.slice(0, DEFAULT_RAIL_SECTIONS.length).map((section, i) => ({
     label: railSectionLabel(section),
-    accelerator: `Cmd+${i + 1}`,
+    accelerator: i < 9 ? `Cmd+${i + 1}` : undefined,
     click: command(`go-${i + 1}` as MenuAction)
   }))
   const template: MenuItemConstructorOptions[] = [
