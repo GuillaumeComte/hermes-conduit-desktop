@@ -211,6 +211,29 @@ describe('HostEngine', () => {
     expect(JSON.parse(readFileSync(join(served.folder, '.conduit-studio', 'state.json'), 'utf8')).title).toBe('Duel sent')
   })
 
+  it('gives another film sent into a gone film’s folder name its own record, not the gone one', () => {
+    const root = tmp()
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    const folder = join(root, 'films', 'Duel')
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'a1b2c3d4e5', title: 'Duel' }))
+    const old = engine.films.openFolder(folder)
+    old.changed()
+    rmSync(folder, { recursive: true, force: true })
+    // a different film, under the same folder name
+    const move = join(root, 'engine', 'moves', 'fedcba9876543210fedc')
+    mkdirSync(join(move, 'staging', '.conduit-studio'), { recursive: true })
+    writeFileSync(join(move, 'staging', '.conduit-studio', 'state.json'), JSON.stringify({ id: 'f6e5d4c3b2', title: 'Other duel' }))
+    writeFileSync(join(move, 'manifest.json'), JSON.stringify({ film: 'f6e5d4c3b2', folder: 'Duel' }))
+    writeFileSync(join(move, 'ready.json'), JSON.stringify({ from: '/pc/Duel' }))
+    engine.moves()
+    expect(JSON.parse(readFileSync(join(move, 'adopted.json'), 'utf8'))).toEqual({ film: 'f6e5d4c3b2' })
+    expect(engine.films.byId('f6e5d4c3b2')?.title).toBe('Other duel')
+    expect(engine.films.byId('a1b2c3d4e5')).toBeUndefined()
+    expect(JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8')).title).toBe('Other duel')
+  })
+
   it('refuses what only Studio’s window on a computer does, and a scene page says it waits for one', async () => {
     const root = tmp()
     const hp = plugin(() => ({ ok: false, status: 404, error: 'Not Found' }))
