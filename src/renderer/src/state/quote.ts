@@ -334,8 +334,13 @@ export function holdsPassage(reply: string, passage: string): boolean {
       .replace(/\s+/g, ' ')
       .trim()
   const wanted = fold(passage)
-  // A word or two is in too many replies to say which one it came from.
-  return [...wanted].length >= MIN_PASSAGE && fold(reply).includes(wanted)
+  if (!wanted) return false
+  // A word or two is in too many replies to say which one it came from, unless it's a whole line of one, read
+  // without its heading, quote or list mark, as its mark is drawn (`Yes`, `No`; hermes-conduit#4660).
+  if ([...wanted].length < MIN_PASSAGE) {
+    return reply.split(/\r?\n/).some(line => fold(line.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, '')) === wanted)
+  }
+  return fold(reply).includes(wanted)
 }
 
 /**
