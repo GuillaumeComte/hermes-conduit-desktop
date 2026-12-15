@@ -5046,26 +5046,29 @@ function Shell({
           onClose={() => setOpenDraft(null)}
         />
       ) : null}
-      {/* The on-screen bot's pet, floating over the window (Hermes' pets, petdex). */}
-      <FloatingPet
-        profile={selected.profile ?? chatProfile ?? 'default'}
-        botTitle={chatBot?.title ?? selected.profile ?? 'Hermes'}
-        activity={{ running, doing: liveDoingNow, needsYou: openRequests.length > 0, failed: lastTurnFailed }}
-        requests={openRequests}
-        needsCount={needsCount}
-        onOpenNeeds={() => setSection('needs')}
-        chatTitle={selected.title}
-        chatId={petChatKey(selected, claimedDrafts.current)}
-        onFiles={files => {
-          // As a drop on the chat: they attach to the bot's chat on screen, shown if another section, a docked chat
-          // or the archived list covers it.
-          setSection('chats')
-          closeDocked()
-          setArchivedOpen(false)
-          setPetFiles({ id: Date.now(), files })
-        }}
-        said={petSaid.get(petOutKey(shownPetBot))}
-      />
+      {/* The on-screen bot's pet, floating over the window (Hermes' pets, petdex). It steps aside while this chat's
+          call card shows (Chats on screen): the card's own pet stands by its bars (CallPet). */}
+      {callHere && section === 'chats' ? null : (
+        <FloatingPet
+          profile={selected.profile ?? chatProfile ?? 'default'}
+          botTitle={chatBot?.title ?? selected.profile ?? 'Hermes'}
+          activity={{ running, doing: liveDoingNow, needsYou: openRequests.length > 0, failed: lastTurnFailed }}
+          requests={openRequests}
+          needsCount={needsCount}
+          onOpenNeeds={() => setSection('needs')}
+          chatTitle={selected.title}
+          chatId={petChatKey(selected, claimedDrafts.current)}
+          onFiles={files => {
+            // As a drop on the chat: they attach to the bot's chat on screen, shown if another section, a docked chat
+            // or the archived list covers it.
+            setSection('chats')
+            closeDocked()
+            setArchivedOpen(false)
+            setPetFiles({ id: Date.now(), files })
+          }}
+          said={petSaid.get(petOutKey(shownPetBot))}
+        />
+      )}
     </GlowContext.Provider>
   )
 }

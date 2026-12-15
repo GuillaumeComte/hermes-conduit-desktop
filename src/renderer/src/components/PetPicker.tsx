@@ -322,8 +322,9 @@ function PetChoice({
 
 /**
  * Settings › Appearance › Pets: whether this computer shows pets, how big the
- * floating one is, and the pet of the bot picked at the top of Settings.
- * The switch and the size are this computer's; the pet is the bot's own.
+ * floating one is, whether pets stand in for bots' pictures and roam, and the
+ * pet of the bot picked at the top of Settings. The switches and the size are
+ * this computer's; the pet is the bot's own.
  */
 export function PetsSetting({ bot }: { bot: { name: string; title: string } | null }) {
   const shown = useStore($petsShown)

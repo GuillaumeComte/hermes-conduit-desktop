@@ -121,9 +121,10 @@ describe('hatching a pet', () => {
         }
       return { ok: true }
     })
-    const drafting = draftPet('furina', 'a sleepy panda', null)
+    const drafting = draftPet('furina', 'a sleepy panda', null, 'Furina')
     await Promise.resolve()
     expect($petHatch.get().step).toBe('drafting')
+    expect($petHatch.get().botTitle).toBe('Furina')
     gateway.send('pet.generate.progress', { token: 'tok', count: 4 })
     gateway.send('pet.generate.progress', {
       token: 'tok',

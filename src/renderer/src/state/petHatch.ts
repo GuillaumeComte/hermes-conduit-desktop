@@ -24,6 +24,8 @@ export interface PetHatch {
   step: HatchStep
   /** The bot it's for: the picker it was started from. */
   profile: string
+  /** That bot's name as people see it, for a hatch shown from another bot's picker. */
+  botTitle: string
   prompt: string
   reference: string | null
   token: string | null
@@ -42,6 +44,7 @@ export interface PetHatch {
 const IDLE: PetHatch = {
   step: 'idle',
   profile: '',
+  botTitle: '',
   prompt: '',
   reference: null,
   token: null,
@@ -122,7 +125,7 @@ function listen(type: string, take: (payload: Record<string, unknown>) => void):
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Four first looks for the bot's new pet, from words, a picture or both. A hatched pet not yet kept goes first. */
-export async function draftPet(profile: string, prompt: string, reference: string | null): Promise<void> {
+export async function draftPet(profile: string, prompt: string, reference: string | null, botTitle = profile): Promise<void> {
   const words = prompt.trim()
   if (!words && !reference) return
   await letGo()
@@ -131,6 +134,7 @@ export async function draftPet(profile: string, prompt: string, reference: strin
     ...IDLE,
     step: 'drafting',
     profile,
+    botTitle,
     prompt: words,
     reference
   })
