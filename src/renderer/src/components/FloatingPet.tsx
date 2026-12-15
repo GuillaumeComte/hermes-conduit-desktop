@@ -38,6 +38,8 @@ interface Props {
   needsCount: number
   onOpenNeeds?: () => void
   chatTitle?: string
+  /** The chat on screen: another one shown, even the same bot's, is no turn ending. */
+  chatId?: string
 }
 
 /**
@@ -50,7 +52,7 @@ interface Props {
  * answer right there, and how many more wait in Needs you; plugins' lines
  * (`ctx.pet.say`) under their names. A click on the pet opens or closes it.
  */
-export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle }: Props) {
+export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId }: Props) {
   const shown = useStore($petsShown)
   const info = usePet(profile, undefined, shown)
   const size = useStore($petSize)
@@ -59,7 +61,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [open, setOpen] = useState(false)
-  const beat = useTurnBeat(activity, profile ?? '')
+  const beat = useTurnBeat(activity, `${profile ?? ''}\n${chatId ?? ''}`)
 
   useEffect(() => {
     const resized = () => setView({ width: window.innerWidth, height: window.innerHeight })
@@ -174,7 +176,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
 
 /**
  * A turn's ending as a short beat: a wave once it finishes, the failed pose once it ends in an error.
- * `subject` is whose turns these are: another bot shown is no turn ending, so its pet doesn't wave.
+ * `subject` is whose turns these are (the bot and its chat): another chat shown is no turn ending, so the pet doesn't wave.
  */
 export function useTurnBeat(activity: PetActivity, subject = ''): Pick<PetActivity, 'done' | 'failed'> {
   const [beat, setBeat] = useState<Pick<PetActivity, 'done' | 'failed'>>({})
@@ -196,7 +198,7 @@ export function useTurnBeat(activity: PetActivity, subject = ''): Pick<PetActivi
     }
     setBeat(activity.failed ? { failed: true } : { done: true })
   }, [activity.running, activity.failed, subject])
-  // A beat lasts BEAT_MS from when it's set, whatever else changes meanwhile (another chat shown, failed flipping).
+  // A beat lasts BEAT_MS from when it's set, unless a new turn starts or another chat is shown (failed flipping doesn't cut it).
   useEffect(() => {
     if (!beat.done && !beat.failed) return
     const timer = setTimeout(() => setBeat({}), BEAT_MS)
