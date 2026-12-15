@@ -187,6 +187,10 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
   } catch {
     return out
   }
+  // a move whose folder already went among the films comes first, so a second send of that film waiting beside it
+  // is the duplicate, never a second folder
+  const placedFirst = (move: string) => (existsSync(join(moves, move, 'target.json')) && !existsSync(join(moves, move, 'staging')) ? 0 : 1)
+  names.sort((a, b) => placedFirst(a) - placedFirst(b))
   for (const move of names) {
     const dir = join(moves, move)
     if (existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
@@ -203,6 +207,22 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film: string; folder: string }
       const { from } = JSON.parse(readFileSync(claim, 'utf8')) as { from: string }
+      // taken by an engine that stopped after putting its folder among the films: that one is finished, never a
+      // second copy made or the send said to fail
+      const placed = join(dir, 'target.json')
+      if (!existsSync(join(dir, 'staging')) && existsSync(placed)) {
+        const { folder } = JSON.parse(readFileSync(placed, 'utf8')) as { folder?: unknown }
+        if (taken.has(manifest.film)) {
+          settleMove(moves, move, { why: t('Studio on your Hermes host has this film already, from an earlier send. Bring it here first, then send it again.') })
+        } else if (here(manifest.film)) {
+          taken.add(manifest.film)
+          settleMove(moves, move, { film: manifest.film })
+        } else if (typeof folder === 'string' && existsSync(folder)) {
+          taken.add(manifest.film)
+          out.push({ move, film: manifest.film, folder })
+        } else settleMove(moves, move, { why: t('Studio on your Hermes host couldn’t take that film.') })
+        continue
+      }
       // sent twice (two sends ready in one pass, or the first taken while this one came): the film here stays the
       // only one, and the sender keeps its own copy, which may hold edits this one doesn't
       if (here(manifest.film) || taken.has(manifest.film)) {
@@ -214,6 +234,8 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
       // the record is fit for its new place while it's still the move's, so one that can't be read leaves no folder
       // among the films
       moveRecords(join(dir, 'staging', '.conduit-studio'), from, target, hermes)
+      // where it goes, kept before it goes there, so a pass after a stop midway finds it
+      writeWhole(placed, JSON.stringify({ folder: target }))
       renameSync(join(dir, 'staging'), target)
       taken.add(manifest.film)
       out.push({ move, film: manifest.film, folder: target })
@@ -286,11 +308,14 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     files.push({ ...f, sha256: await sha256File(join(film.folder, ...f.path.split('/'))) })
   }
   const r = await link.http<{ move: string; need: string[]; need_bytes: number; reused_bytes: number; free_bytes: number; fits: boolean }>('POST', `${BASE}/studio/moves`, { film: film.id, title: film.title, folder: film.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), files }, 300_000)
-  // true when the move is stopped (or never got far), false when the host's engine had taken it already (409)
-  const drop = () =>
+  // stopped (or it never got far), taken by the host's engine already (409), or not known (the host didn't answer)
+  const drop = (): Promise<'stopped' | 'taken' | 'unknown'> =>
     link.http('DELETE', `${BASE}/studio/moves/${r.move}`).then(
-      () => true,
-      (e: unknown) => (e as { code?: number }).code !== 409
+      () => 'stopped' as const,
+      (e: unknown) => {
+        const code = (e as { code?: number }).code
+        return code === 409 ? 'taken' : code ? 'stopped' : 'unknown'
+      }
     )
   // the host asks only for files this side listed; anything else is never read
   const sent = new Set(files.map(f => f.path))
@@ -303,6 +328,8 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     await drop()
     return 'cancelled'
   }
+  // the error of a done whose stop the host didn't answer, until where the move stands says which it was
+  let lost: unknown = undefined
   try {
     let done = 0
     for (const path of r.need) {
@@ -313,16 +340,28 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     }
     await link.http('POST', `${BASE}/studio/moves/${r.move}/done`, { from: film.folder })
   } catch (e) {
-    // a done whose answer was lost may have handed the film over: then it's the engine's, and its answer is waited for
-    if (await drop()) throw e
+    // a done whose answer was lost may have handed the film over: then it's the engine's, and its answer is waited
+    // for; a stop the host didn't answer either is settled by asking where the move stands
+    const stop = await drop()
+    if (stop === 'stopped') throw e
+    if (stop === 'unknown') lost = e
   }
   const until = Date.now() + MOVE_WAIT_MS
   while (Date.now() < until) {
     await sleep(1000)
-    const s = await link.http<{ state: string; why?: string }>('GET', `${BASE}/studio/moves/${r.move}`).catch(() => null)
+    const s = await link
+      .http<{ state: string; why?: string }>('GET', `${BASE}/studio/moves/${r.move}`)
+      .catch((e: unknown) => ((e as { code?: number }).code === 404 ? { state: 'gone', why: undefined } : null))
+    // the done never got there, or the stop did after all: the send failed as it said
+    if (lost !== undefined && (s?.state === 'sending' || s?.state === 'gone')) {
+      if (s.state === 'sending') await drop()
+      throw lost
+    }
     if (s?.state === 'adopted') return 'moved'
     if (s?.state === 'failed') throw new Error(s.why ? t(s.why) : t('Studio on your Hermes host couldn’t take that film.'))
   }
+  // nothing ever said where it stands: the send's own error, rather than a wait it may never have reached
+  if (lost !== undefined) throw lost
   throw new Error(t('Studio on your Hermes host hasn’t taken the film yet. It will once its engine is running; try again in a minute.'))
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -172,6 +172,7 @@ describe('moving a film', () => {
     expect(a.folder).toBe(join(root, 'films', 'One'))
     expect(existsSync(join(one, 'ready.json'))).toBe(false)
     expect(JSON.parse(readFileSync(join(one, 'taken.json'), 'utf8'))).toEqual({ from: '/pc/One' })
+    settleMove(moves, a.move, { film: a.film })
     // stopped: the plugin renamed ready.json first, so the engine leaves it
     const two = move('22222222222222222222', 'b2b2b2b2b2', 'Two')
     renameSync(join(two, 'ready.json'), join(two, 'stopped.json'))
@@ -183,6 +184,40 @@ describe('moving a film', () => {
     const [c] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
     expect(c.film).toBe('c3c3c3c3c3')
     expect(c.folder).toBe(join(root, 'films', 'Three'))
+    settleMove(moves, c.move, { film: c.film })
+    // and one that stopped after its folder went among the films: that folder is the film, opened, not a second
+    // copy or a failed send
+    const four = move('44444444444444444444', 'd4d4d4d4d4', 'Four')
+    const [d] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    expect(existsSync(join(four, 'staging'))).toBe(false)
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([d])
+    expect(existsSync(join(root, 'films', 'Four 2'))).toBe(false)
+    expect(existsSync(join(four, 'failed.json'))).toBe(false)
+    // opened already when the engine stopped: it's said to be taken
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'd4d4d4d4d4')).toEqual([])
+    expect(JSON.parse(readFileSync(join(four, 'adopted.json'), 'utf8'))).toEqual({ film: 'd4d4d4d4d4' })
+    // its folder went among the films, then went from there before the next pass: failed, in the person's words
+    const five = move('55555555555555555555', 'e5e5e5e5e5', 'Five')
+    const [e] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    rmSync(e.folder, { recursive: true, force: true })
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(JSON.parse(readFileSync(join(five, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
+    // and a where-it-went whose folder isn't a path: the same words, never a raw TypeError
+    const six = move('66666666666666666666', 'f6f6f6f6f6', 'Six')
+    renameSync(join(six, 'ready.json'), join(six, 'taken.json'))
+    rmSync(join(six, 'staging'), { recursive: true, force: true })
+    writeFileSync(join(six, 'target.json'), JSON.stringify({ folder: 42 }))
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(JSON.parse(readFileSync(join(six, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
+    // a film sent again while its first send waited, put among the films and not yet opened: the first is the film,
+    // whichever the folder listing names first, and the second is said to be a duplicate
+    const seven = move('99999999999999999999', 'a7a7a7a7a7', 'Seven')
+    const [g] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    const again = move('00000000000000000000', 'a7a7a7a7a7', 'Seven')
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([g])
+    expect(existsSync(join(root, 'films', 'Seven 2'))).toBe(false)
+    expect(JSON.parse(readFileSync(join(again, 'failed.json'), 'utf8')).why).toMatch(/has this film already/)
+    expect(existsSync(join(seven, 'failed.json'))).toBe(false)
   })
 
   it('reads and writes only inside the film, whatever the other side names', async () => {
@@ -259,6 +294,45 @@ describe('moving a film', () => {
     }
     expect(await sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })).toBe('moved')
     expect(stops).toBe(1)
+  })
+
+  it('asks where the move stands when neither a done nor its stop was answered', async () => {
+    const folder = film()
+    const run = async (state: string, failAt: 'done' | 'upload') => {
+      let stops = 0
+      const link: MoveLink = {
+        http: async <T,>(method: string, path: string) => {
+          if (path === `${BASE}/studio/moves`) return { move: '0123456789abcdef0123', need: ['clip.mov'], need_bytes: 4, reused_bytes: 0, free_bytes: 10 ** 10, fits: true } as T
+          if (path.endsWith('/done')) {
+            if (failAt === 'done') throw new Error('socket closed')
+            return { ok: true } as T
+          }
+          if (method === 'DELETE') {
+            stops++
+            throw new Error('socket closed')
+          }
+          if (state === 'gone') throw Object.assign(new Error('not found'), { code: 404 })
+          return { state } as T
+        },
+        studioFile: async () => new Response(''),
+        upload: async () => {
+          if (failAt === 'upload') throw new Error('upload cut off')
+          return { ok: true }
+        }
+      }
+      const sent = sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })
+      return { sent, stops: () => stops }
+    }
+    // the done got there and the engine took the film: moved, not failed
+    const taken = await run('adopted', 'done')
+    expect(await taken.sent).toBe('moved')
+    // the done never got there: the send's own error, and the move is stopped again
+    const cut = await run('sending', 'upload')
+    await expect(cut.sent).rejects.toThrow(/upload cut off/)
+    expect(cut.stops()).toBe(2)
+    // the host has no such move any more (it was stopped there): the send's own error, never a wait
+    const gone = await run('gone', 'done')
+    await expect(gone.sent).rejects.toThrow(/socket closed/)
   })
 
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {

@@ -330,6 +330,30 @@ describe('HostEngine', () => {
     expect(forgotten.map(f => f.id)).toContain('d1d2d3d4d5')
   })
 
+  it('serves the one sent for a film whose open folder was removed, when an engine took the send and stopped before answering', () => {
+    const root = tmp()
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    const folder = join(root, 'films', 'Duel')
+    mkdirSync(join(folder, '.conduit-studio'), { recursive: true })
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'a1b2c3d4e5', title: 'Duel' }))
+    const old = engine.films.openFolder(folder)
+    old.changed()
+    rmSync(folder, { recursive: true, force: true })
+    // claimed (taken.json, not ready.json) by an engine that stopped before it moved the folder
+    const move = join(root, 'engine', 'moves', '0123456789abcdef0123')
+    mkdirSync(join(move, 'staging', '.conduit-studio'), { recursive: true })
+    writeFileSync(join(move, 'staging', '.conduit-studio', 'state.json'), JSON.stringify({ id: 'a1b2c3d4e5', title: 'Duel sent' }))
+    writeFileSync(join(move, 'manifest.json'), JSON.stringify({ film: 'a1b2c3d4e5', folder: 'Duel' }))
+    writeFileSync(join(move, 'taken.json'), JSON.stringify({ from: '/pc/Duel' }))
+    engine.moves()
+    expect(existsSync(join(move, 'adopted.json'))).toBe(true)
+    const served = engine.films.byId('a1b2c3d4e5')!
+    expect(served).not.toBe(old)
+    expect(served.title).toBe('Duel sent')
+    expect(JSON.parse(readFileSync(join(served.folder, '.conduit-studio', 'state.json'), 'utf8')).title).toBe('Duel sent')
+  })
+
   it('steps a listed gone film aside when the sent film’s folder name differs only in case', () => {
     const root = tmp()
     const filmsDir = join(root, 'films')
