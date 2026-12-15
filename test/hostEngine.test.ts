@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { HOST_COMPUTER, HostEngine, hostRenderer, platformWord } from '../src/host/engine'
+import { writeMirror } from '../src/main/studio/mirror'
 import { StdioLink, WIRE_VERSION } from '../src/host/stdioLink'
 
 const dirs: string[] = []
@@ -220,9 +221,15 @@ describe('HostEngine', () => {
     writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify({ id: 'c1c2c3c4c5', title: 'Gone' }))
     const p = engine.films.openFolder(folder)
     rmSync(folder, { recursive: true, force: true })
-    // a change after the folder went: its save, from a timer, is skipped rather than thrown
+    // a change after the folder went: its save, from a timer, is skipped rather than thrown, and nothing is told of
+    // it (a copy for the phone written then would make the folder again)
+    let told = 0
+    p.on('change', () => told++)
     p.changed()
     await new Promise(r => setTimeout(r, 80))
+    expect(told).toBe(0)
+    expect(existsSync(folder)).toBe(false)
+    writeMirror(join(folder, '.conduit-studio'), { done: [], previews: {} })
     expect(existsSync(folder)).toBe(false)
     // and the next pass lets it go, with no move waiting
     engine.moves()

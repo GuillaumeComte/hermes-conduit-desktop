@@ -15,7 +15,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fpsOf, type ProductionEntry, type StudioView } from '../../shared/studio'
 import { streamToFile } from '../hostFiles'
 import { capped, forRemote, remoteMessage, type HermesLink } from './hermes'
@@ -210,6 +210,8 @@ export function readMirror(dataDir: string): MirrorState {
 }
 
 export function writeMirror(dataDir: string, s: MirrorState): void {
+  // a film whose folder was removed outside Studio isn't made again here
+  if (!existsSync(dirname(dataDir))) return
   mkdirSync(dataDir, { recursive: true })
   const tmp = join(dataDir, `.mirror.${process.pid}.json`)
   writeFileSync(tmp, JSON.stringify({ ...s, done: s.done.slice(-KEEP_DONE) }))
