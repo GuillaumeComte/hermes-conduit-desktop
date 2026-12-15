@@ -20649,13 +20649,25 @@ html[data-window='pet'][data-platform='linux'] body {
   border-radius: 12px;
 }
 .pet-window-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: max-content;
   max-width: 220px;
   padding: 8px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--composer);
   font-size: 13px;
-  white-space: nowrap;
+}
+/* What the bot says through its pet (conduit_pet_say), in its tone. */
+.pet-said.error,
+.pet-said.error span {
+  color: var(--danger, #d0453a);
+}
+.pet-said.success,
+.pet-said.success span {
+  color: var(--success, #2f9e5b);
 }
 .floating-pet .pet-grab:focus-visible {
   outline: 2px solid var(--accent);
