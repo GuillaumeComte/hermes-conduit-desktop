@@ -19,7 +19,7 @@ interface Inputs {
 /** The pets out whose bots are on the dashboard on screen (`bots`): $petsOut is kept per computer, not per dashboard. */
 export function petsOutOn(out: readonly string[], bots: readonly { name?: string }[] | null | undefined): string[] {
   if (!bots) return []
-  const names = new Set(bots.map(bot => petOutKey(bot.name || 'default')))
+  const names = new Set(bots.map(bot => petOutKey(bot.name ?? '')))
   return out.filter(profile => names.has(petOutKey(profile)))
 }
 

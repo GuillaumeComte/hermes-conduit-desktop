@@ -23,9 +23,32 @@ export function saidLine(answer: unknown, seen: number): PetSaid | null {
   if (typeof id !== 'string' || !id || typeof text !== 'string' || !text.trim()) return null
   if (typeof at !== 'number' || typeof until !== 'number' || !Number.isFinite(at) || !Number.isFinite(until) || until <= at) return null
   // The host's clock may not be this computer's: the line lasts as long as asked, from when it was first read.
-  const line: PetSaid = { id, text: [...text.trim()].slice(0, 140).join(''), until: seen + Math.min(120, until - at) * 1000 }
+  const line: PetSaid = { id, text: firstCharacters(text.trim(), 140), until: seen + Math.min(120, until - at) * 1000 }
   if (tone === 'info' || tone === 'wait' || tone === 'error' || tone === 'success') line.tone = tone
   return line
+}
+
+/** The first `count` characters as a person sees them (an emoji of several code points stays whole). */
+export function firstCharacters(text: string, count: number): string {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const parts: string[] = []
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+      if (parts.length === count) break
+      parts.push(segment)
+    }
+    return parts.join('')
+  }
+  return [...text].slice(0, count).join('')
+}
+
+/**
+ * One ask per bot, by petOutKey (sorted), each asked by the name as the bot spells it: a profile's folder may be
+ * case-sensitive on its host.
+ */
+export function petSaidAsks(profiles: readonly string[]): [key: string, name: string][] {
+  const spelled = new Map<string, string>()
+  for (const profile of profiles) if (!spelled.has(petOutKey(profile))) spelled.set(petOutKey(profile), profile || 'default')
+  return [...spelled].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 }
 
 /** Dashboards whose plugin has no /pet-said (an older one): asked nothing more until a reload. */
@@ -37,7 +60,9 @@ const unsupported = new Set<string>()
  */
 export function usePetSaid(host: string, profiles: readonly string[], active: boolean): ReadonlyMap<string, PetSaid> {
   const [lines, setLines] = useState<ReadonlyMap<string, PetSaid>>(() => new Map())
-  const key = [...new Set(profiles.map(petOutKey))].sort().join('\n')
+  const key = petSaidAsks(profiles)
+    .map(([k, name]) => `${k}\t${name}`)
+    .join('\n')
   useEffect(() => {
     if (!active || !key || unsupported.has(host)) {
       setLines(current => (current.size ? new Map() : current))
@@ -53,9 +78,10 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
       if (reading) return
       reading = true
       if (!document.hidden && !unsupported.has(host)) {
-        const names = key.split('\n')
+        const asked = key.split('\n').map(row => row.split('\t') as [string, string])
+        const names = asked.map(([k]) => k)
         const answers = await Promise.all(
-          names.map(name =>
+          asked.map(([, name]) =>
             gateway.http('GET', petSaidPath(name)).then(
               r => r,
               (error: unknown) => {
@@ -70,7 +96,8 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
         const next = new Map<string, PetSaid>()
         const nextSeen = new Map<string, number>()
         names.forEach((name, i) => {
-          const id = ((answers[i] as { said?: { id?: unknown } } | null)?.said?.id as string | undefined) ?? ''
+          const raw = (answers[i] as { said?: { id?: unknown } } | null)?.said?.id
+          const id = typeof raw === 'string' ? raw : ''
           const seenKey = `${name}\n${id}`
           const first = seen.get(seenKey) ?? now
           if (id) nextSeen.set(seenKey, first)
