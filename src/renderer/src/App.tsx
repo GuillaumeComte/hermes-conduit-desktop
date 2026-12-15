@@ -4951,6 +4951,7 @@ function Shell({
         needsCount={needsCount}
         onOpenNeeds={() => setSection('needs')}
         chatTitle={selected.title}
+        chatId={selected.id || (selected.draft !== undefined ? `draft-${selected.draft}` : undefined)}
       />
     </GlowContext.Provider>
   )

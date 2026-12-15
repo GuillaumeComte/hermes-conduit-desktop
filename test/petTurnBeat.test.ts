@@ -37,6 +37,27 @@ describe('the floating pet’s turn-end beat', () => {
     hook.unmount()
   })
 
+  it('is no beat when another chat of the same bot is shown', async () => {
+    const useTurnBeat = await load()
+    const hook = renderHook(({ a, s }: { a: Activity; s: string }) => useTurnBeat(a, s), { a: { running: true }, s: 'furina\nchat-a' })
+    hook.rerender({ a: { running: false }, s: 'furina\nchat-b' })
+    expect(hook.result()).toEqual({})
+    hook.unmount()
+  })
+
+  it('is no beat when the new chat’s first render still carries the old one’s running turn', async () => {
+    const useTurnBeat = await load()
+    const hook = renderHook(({ a, s }: { a: Activity; s: string }) => useTurnBeat(a, s), { a: { running: true }, s: 'furina\nchat-a' })
+    hook.rerender({ a: { running: true }, s: 'furina\nchat-b' })
+    hook.rerender({ a: { running: false }, s: 'furina\nchat-b' })
+    expect(hook.result()).toEqual({})
+    // The new chat's own turn still waves when it ends.
+    hook.rerender({ a: { running: true }, s: 'furina\nchat-b' })
+    hook.rerender({ a: { running: false }, s: 'furina\nchat-b' })
+    expect(hook.result()).toEqual({ done: true })
+    hook.unmount()
+  })
+
   it('fails when the turn ends in an error', async () => {
     const useTurnBeat = await load()
     const hook = renderHook(({ a, s }: { a: Activity; s: string }) => useTurnBeat(a, s), { a: { running: true }, s: 'furina' })
