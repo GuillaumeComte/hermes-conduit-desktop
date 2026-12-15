@@ -211,7 +211,7 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
       // second copy made or the send said to fail
       const placed = join(dir, 'target.json')
       if (!existsSync(join(dir, 'staging')) && existsSync(placed)) {
-        const { folder } = JSON.parse(readFileSync(placed, 'utf8')) as { folder?: unknown }
+        const folder = (JSON.parse(readFileSync(placed, 'utf8')) as { folder?: unknown } | null)?.folder
         if (taken.has(manifest.film)) {
           settleMove(moves, move, { why: t('Studio on your Hermes host has this film already, from an earlier send. Bring it here first, then send it again.') })
         } else if (here(manifest.film)) {

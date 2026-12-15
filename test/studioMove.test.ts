@@ -209,6 +209,12 @@ describe('moving a film', () => {
     writeFileSync(join(six, 'target.json'), JSON.stringify({ folder: 42 }))
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
     expect(JSON.parse(readFileSync(join(six, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
+    const sixNull = move('66666666666666666667', 'f7f6f6f6f6', 'Six null')
+    renameSync(join(sixNull, 'ready.json'), join(sixNull, 'taken.json'))
+    rmSync(join(sixNull, 'staging'), { recursive: true, force: true })
+    writeFileSync(join(sixNull, 'target.json'), 'null')
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(JSON.parse(readFileSync(join(sixNull, 'failed.json'), 'utf8')).why).toBe('Studio on your Hermes host couldn’t take that film.')
     // a film sent again while its first send waited, put among the films and not yet opened: the first is the film,
     // whichever the folder listing names first, and the second is said to be a duplicate
     const seven = move('99999999999999999999', 'a7a7a7a7a7', 'Seven')
@@ -312,6 +318,7 @@ describe('moving a film', () => {
             throw new Error('socket closed')
           }
           if (state === 'gone') throw Object.assign(new Error('not found'), { code: 404 })
+          if (state === 'unanswered') throw new Error('socket closed')
           return { state } as T
         },
         studioFile: async () => new Response(''),
@@ -333,6 +340,22 @@ describe('moving a film', () => {
     // the host has no such move any more (it was stopped there): the send's own error, never a wait
     const gone = await run('gone', 'done')
     await expect(gone.sent).rejects.toThrow(/socket closed/)
+    // and the host never answering at all for the whole wait: still the send's own error, not "its engine isn't
+    // running"
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+    try {
+      const silent = await run('unanswered', 'done')
+      let said: string | undefined
+      void silent.sent.then(() => (said = 'moved'), (e: Error) => (said = e.message))
+      // the files are read for real meanwhile, so each tick lets that I/O run too
+      for (let i = 0; said === undefined && i < 2000; i++) {
+        await vi.advanceTimersByTimeAsync(1000)
+        await new Promise(r => setImmediate(r))
+      }
+      expect(said).toBe('socket closed')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {
