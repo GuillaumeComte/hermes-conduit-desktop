@@ -173,7 +173,10 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
 /** How a move went, for the plugin to tell the computer that sent it. */
 export function settleMove(moves: string, move: string, r: { film: string } | { why: string }): void {
   try {
-    writeFileSync(join(moves, move, 'film' in r ? 'adopted.json' : 'failed.json'), JSON.stringify(r))
+    // whole or not there: the plugin reads it as soon as it appears
+    const file = join(moves, move, 'film' in r ? 'adopted.json' : 'failed.json')
+    writeFileSync(`${file}.part`, JSON.stringify(r))
+    renameSync(`${file}.part`, file)
     // the copy is a film now; the move's own files go
     rmSync(join(moves, move, 'staging'), { recursive: true, force: true })
   } catch {
@@ -290,6 +293,11 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
       done += f.size
       o.progress?.(done, bytes)
     }
+    // the engine may have rendered or saved meanwhile: a film that changed while it came is no copy of it
+    const again = await link.http<{ files: MoveFile[] }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
+    const sizes = new Map(r.files.map(f => [f.path, f.size]))
+    if (!Array.isArray(again.files) || again.files.length !== sizes.size || again.files.some(f => sizes.get(f?.path) !== f?.size))
+      throw new Error(t('The film changed on your Hermes host while it was coming here. Try again in a moment.'))
     moveRecords(join(target, '.conduit-studio'), r.from, target, o.hermes)
     await link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`)
   } catch (e) {

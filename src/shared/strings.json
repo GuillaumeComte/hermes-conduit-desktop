@@ -70513,5 +70513,20 @@
     "tr": "Bu dosya {size} boyutundan büyük.",
     "zh-Hans": "该文件超过 {size}。",
     "zh-Hant": "該檔案超過 {size}。"
+  },
+  "The film changed on your Hermes host while it was coming here. Try again in a moment.": {
+    "de": "Der Film hat sich auf deinem Hermes-Host geändert, während er hierher kam. Versuch es gleich noch einmal.",
+    "es": "La película cambió en tu host de Hermes mientras llegaba aquí. Vuelve a intentarlo en un momento.",
+    "fr": "Le film a changé sur ton hôte Hermes pendant qu’il arrivait ici. Réessaie dans un instant.",
+    "id": "Film berubah di host Hermes kamu saat sedang dipindahkan ke sini. Coba lagi sebentar lagi.",
+    "it": "Il film è cambiato sul tuo host Hermes mentre arrivava qui. Riprova tra un momento.",
+    "ja": "こちらへ移している間に、Hermes ホスト上の映画が変わりました。少ししてからもう一度お試しください。",
+    "ko": "이쪽으로 옮기는 동안 Hermes 호스트의 영화가 바뀌었습니다. 잠시 후 다시 시도하세요.",
+    "pl": "Film zmienił się na twoim hoście Hermes, gdy był tu przenoszony. Spróbuj ponownie za chwilę.",
+    "pt-BR": "O filme mudou no seu host do Hermes enquanto vinha para cá. Tente de novo daqui a pouco.",
+    "ru": "Фильм изменился на вашем хосте Hermes, пока переносился сюда. Попробуйте ещё раз чуть позже.",
+    "tr": "Film buraya gelirken Hermes sunucunda değişti. Birazdan yeniden dene.",
+    "zh-Hans": "影片在移到这里的过程中，在你的 Hermes 主机上发生了变化。请稍后再试。",
+    "zh-Hant": "影片在移到這裡的過程中，在你的 Hermes 主機上有了變化。請稍後再試。"
   }
 }

@@ -212,5 +212,29 @@ describe('moving a film', () => {
     const asked: number[] = []
     await bringHere({ link, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async s => (asked.push(s.send), false) })
     expect(asked).toEqual([files['.conduit-studio/state.json'].length + 3])
+    // a render or a save on the host while the files came: no torn copy here, and the host keeps the film
+    posted.length = 0
+    let lists = 0
+    const busy: MoveLink = {
+      ...link,
+      http: async <T,>(method: string, path: string, body?: unknown) => {
+        if (method === 'GET' && path.endsWith('/moves/out/a1b2c3d4e5') && ++lists === 2) {
+          return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [...Object.entries(files).map(([p, v]) => ({ path: p, size: v.length })), { path: '.conduit-studio/renders/new.mp4', size: 9 }], bytes: 19 } as T
+        }
+        return link.http<T>(method, path, body)
+      }
+    }
+    await expect(bringHere({ link: busy, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/changed on your Hermes host/)
+    expect(posted).toEqual([])
+    expect(existsSync(join(home, 'Duel 2'))).toBe(false)
+  })
+
+  it('says how a move went in a file that is whole or not there', () => {
+    const moves = tmp()
+    mkdirSync(join(moves, 'dddddddddddddddddddd', 'staging'), { recursive: true })
+    settleMove(moves, 'dddddddddddddddddddd', { why: 'No room' })
+    expect(JSON.parse(readFileSync(join(moves, 'dddddddddddddddddddd', 'failed.json'), 'utf8'))).toEqual({ why: 'No room' })
+    expect(existsSync(join(moves, 'dddddddddddddddddddd', 'failed.json.part'))).toBe(false)
+    expect(existsSync(join(moves, 'dddddddddddddddddddd', 'staging'))).toBe(false)
   })
 })
