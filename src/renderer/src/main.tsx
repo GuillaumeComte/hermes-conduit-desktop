@@ -28,6 +28,8 @@ import { installTooltips } from './state/tooltips'
 import { followChatWidth } from './state/chatWidth'
 import { keepStorageBackedUp } from './state/storageBackup'
 import { windowButtons } from './state/windowButtons'
+import { PetWindow } from './components/PetWindow'
+import { petWindowProfile } from '@shared/petWindows'
 
 // Local storage goes to the main process's copy as it changes, so a launch that finds it empty gets it back.
 keepStorageBackedUp()
@@ -56,6 +58,9 @@ window.addEventListener('storage', () => {
 })
 const quick = window.location.hash === '#quick'
 if (quick) document.documentElement.dataset.window = 'quick'
+// A bot's pet popped out of the main window, alone over every app (pets stage 2).
+const petWindow = petWindowProfile(window.location.hash)
+if (petWindow) document.documentElement.dataset.window = 'pet'
 const chatWindow = chatWindowRequest(window.location.hash)
 if (chatWindow) document.documentElement.dataset.window = chatWindow.docked ? 'docked' : 'chat'
 const pulseFrame = pulseFrameRequest(window.location.hash)
@@ -94,7 +99,7 @@ followChatWidth()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PictureViewerHost>
-      {quick ? <QuickAsk /> : chatWindow ? <ChatPage first={chatWindow} /> : pulseFrame ? <DockedPulse /> : roomFrame ? <DockedRoom request={roomFrame} /> : screenWindow ? <ScreenWindow screen={screenWindow} /> : browserWindow ? <BrowserWindowPage bot={browserWindow} /> : <App />}
+      {quick ? <QuickAsk /> : petWindow ? <PetWindow profile={petWindow} /> : chatWindow ? <ChatPage first={chatWindow} /> : pulseFrame ? <DockedPulse /> : roomFrame ? <DockedRoom request={roomFrame} /> : screenWindow ? <ScreenWindow screen={screenWindow} /> : browserWindow ? <BrowserWindowPage bot={browserWindow} /> : <App />}
       <DialogHost />
     </PictureViewerHost>
   </StrictMode>

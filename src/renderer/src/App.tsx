@@ -101,7 +101,8 @@ import { useComputerInUse } from './state/computerInUse'
 import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
-import { forgetPets } from './state/pets'
+import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
+import { petsOutList } from './state/petsOutList'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
@@ -3099,6 +3100,44 @@ function Shell({
     [requests, chat.liveId, waiting.rows, selected.profile, chat.storedId, selected.id]
   )
   const expiredQuestions = useExpiredQuestions(chat.liveId)
+  // Pets popped out of the window (pets stage 2): each one's window hears its bot's name, work and waits, as they change.
+  const petsOut = usePetStore($petsOut)
+  const petsShown = usePetStore($petsShown)
+  const shownPetBot = selected.profile ?? chatProfile ?? 'default'
+  const petsOutNow = useMemo(
+    () =>
+      petsOutList({
+        out: petsShown ? petsOut : [],
+        bots: roster.bots ?? [],
+        answering,
+        waiting: waiting.rows,
+        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length }
+      }),
+    [petsShown, petsOut, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length]
+  )
+  const petsSent = useRef('')
+  useEffect(() => {
+    // Before the bots are read (a launch, a reconnect) the windows stay as they are.
+    if ((!connected || !roster.bots) && petsShown && petsOut.length) return
+    const list = petsOutNow.map(pet => {
+      const at = takeDropPoint(pet.profile)
+      return at ? { ...pet, at } : pet
+    })
+    const key = JSON.stringify(list)
+    if (key === petsSent.current) return
+    petsSent.current = key
+    window.conduit.setPetsOut?.(list)
+  }, [petsOutNow, connected, roster.bots, petsShown, petsOut.length])
+  // Signed out or locked, the shell goes, and its pets' windows with it.
+  useEffect(() => () => window.conduit.setPetsOut?.([]), [])
+  useEffect(
+    () =>
+      window.conduit.onPetAction?.(action => {
+        if (action.what === 'dock') dockPet(action.profile, action.at)
+        else if (action.what === 'needs') setSection('needs')
+      }),
+    []
+  )
   // Running and Needs approval on the list's rows: the gateway's live registry while the list shows, the
   // plugin's waiting list, and the open chat's own turn and requests.
   // The open tabs' bots too, so a tab whose chat runs says so whichever bot the list shows (issue 423).

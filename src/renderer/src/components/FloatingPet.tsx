@@ -3,22 +3,25 @@ import { t } from '@shared/i18n'
 import type { PendingRequest } from '@shared/ipc'
 import {
   $petLines,
+  $petPlace,
+  $petsOut,
   $petSize,
   $petVisible,
   $petsShown,
   DEFAULT_FRAME_H,
   DEFAULT_FRAME_W,
   DEFAULT_PET_SCALE,
+  isOut,
   petPoint,
   petStateFor,
   placeOf,
-  readPetPlace,
+  popOutPet,
   savePetPlace,
   usePet,
   useStore,
-  type PetActivity,
-  type PetPlace
+  type PetActivity
 } from '../state/pets'
+import { popsOut } from '@shared/petWindows'
 import { PetSprite } from './PetSprite'
 import { RequestCard } from './RequestCard'
 
@@ -51,14 +54,23 @@ interface Props {
  * Its bubble shows what waits on you: the chat's approval or question, to
  * answer right there, and how many more wait in Needs you; plugins' lines
  * (`ctx.pet.say`) under their names. A click on the pet opens or closes it.
+ *
+ * Dragged past the window's edge and let go, it pops out into a window of its
+ * own over every app (PetWindow), and the main window shows no pet for that
+ * bot until it's dropped back in (pets stage 2).
  */
 export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId }: Props) {
   const shown = useStore($petsShown)
-  const info = usePet(profile, undefined, shown)
+  // Only the main window's pets pop out: a dashboard window's bots are another Hermes'.
+  const out = isOut(useStore($petsOut), profile) && canPopOut()
+  const pet = usePet(profile, undefined, shown)
+  const info = out ? null : pet
   const size = useStore($petSize)
   const lines = useStore($petLines)
-  const [place, setPlace] = useState<PetPlace | null>(readPetPlace)
+  const place = useStore($petPlace)
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
+  /** The pointer is past the window's edge: let go, the pet pops out. */
+  const [leaving, setLeaving] = useState(false)
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [open, setOpen] = useState(false)
   const beat = useTurnBeat(activity, `${(profile || 'default').toLowerCase()}\n${chatId ?? ''}`)
@@ -114,6 +126,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     p.moved = true
     const dropped = petPoint(placeOf({ x: p.fromX + dx, y: p.fromY + dy }, view, box), view, box)
     setDrag(dropped)
+    setLeaving(canPopOut() && popsOut({ x: e.clientX, y: e.clientY }, view))
   }
   const onPointerUp = (e: React.PointerEvent) => {
     const p = press.current
@@ -124,10 +137,15 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
       setOpen(o => !o)
       return
     }
-    const next = placeOf({ x: p.fromX + (e.clientX - p.startX), y: p.fromY + (e.clientY - p.startY) }, view, box)
-    setPlace(next)
-    savePetPlace(next)
     setDrag(null)
+    setLeaving(false)
+    // Let go past the window's edge: it floats over everything in a window of its own, its middle at the pointer.
+    if (canPopOut() && popsOut({ x: e.clientX, y: e.clientY }, view)) {
+      setOpen(false)
+      popOutPet(profile || 'default', { x: e.screenX, y: e.screenY })
+      return
+    }
+    savePetPlace(placeOf({ x: p.fromX + (e.clientX - p.startX), y: p.fromY + (e.clientY - p.startY) }, view, box))
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -137,7 +155,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   }
 
   return (
-    <div className={`floating-pet${drag ? ' dragging' : ''}`} style={{ left: at.x, top: at.y, width, height }}>
+    <div className={`floating-pet${drag ? ' dragging' : ''}${leaving ? ' leaving' : ''}`} style={{ left: at.x, top: at.y, width, height }}>
       {bubble ? (
         <div className={`pet-bubble${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`} role="status">
           {liveLines.map(line => (
@@ -165,6 +183,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
         onPointerCancel={() => {
           press.current = null
           setDrag(null)
+          setLeaving(false)
         }}
         onKeyDown={onKeyDown}
       >
@@ -173,6 +192,9 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     </div>
   )
 }
+
+/** The main window's page, whose pets pop out (every other window's page names its kind). */
+const canPopOut = () => !document.documentElement.dataset.window
 
 /**
  * A turn's ending as a short beat: a wave once it finishes, the failed pose once it ends in an error.
