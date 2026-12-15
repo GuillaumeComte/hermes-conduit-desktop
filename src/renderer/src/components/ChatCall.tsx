@@ -1,3 +1,4 @@
+import { CallPetProfile } from './CallPet'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { t } from '@shared/i18n'
 import type { PendingRequest } from '@shared/ipc'
@@ -64,6 +65,11 @@ export interface ChatCallOptions {
   sessionAuthority: boolean
   /** The chat's title, which the side chat's first request names. */
   title?: string
+  /**
+   * Whether the bot's pet shows by the call's bars: only for a chat on the dashboard on screen, whose pets
+   * Conduit reads (a kept dashboard's socket takes no pet calls).
+   */
+  pets?: boolean
 }
 
 /** What the call's screen reads that the chat makes later in its render: its open requests and its send. */
@@ -701,13 +707,15 @@ export function useChatCall(options: ChatCallOptions): ChatCallState {
         onEnd={end}
       />
     ) : null
+    // The call's bot's pet stands by the bars, whichever mode draws them (CallPet).
+    const withPet = screen && options.pets ? <CallPetProfile.Provider value={profile ?? 'default'}>{screen}</CallPetProfile.Provider> : screen
     return sideBridge ? (
       <>
         {sideBridge}
-        {screen}
+        {withPet}
       </>
     ) : (
-      screen
+      withPet
     )
   }
 

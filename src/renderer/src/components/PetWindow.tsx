@@ -16,7 +16,8 @@ const DOUBLE_CLICK_MS = 260
  * window tells it. A click asks the bot in Quick Ask, a double click shows or
  * hides Conduit, a right click has the rest (putting it back in the window
  * among them), and a drag moves it; dropped over the main window it goes back
- * in. Its bubble says what of the bot's waits on you.
+ * in. Its bubble says what of the bot's waits on you, and what the bot says
+ * through its pet.
  */
 export function PetWindow({ profile }: { profile: string }) {
   const [pet, setPet] = useState<PetOut | null>(null)
@@ -43,7 +44,8 @@ export function PetWindow({ profile }: { profile: string }) {
   }, [gone])
 
   const needs = pet?.needs ?? 0
-  const bubble = needs > 0
+  const said = pet?.said
+  const bubble = needs > 0 || !!said
 
   // The window takes the pet's size and its bubble's, and hides while there's no pet to show.
   useLayoutEffect(() => {
@@ -58,7 +60,7 @@ export function PetWindow({ profile }: { profile: string }) {
     const observer = new ResizeObserver(report)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [info, bubble, size])
+  }, [info, bubble, size, said?.id])
 
   if (!info) return null
   const height = Math.round((info.frameH ?? DEFAULT_FRAME_H) * (info.scale ?? DEFAULT_PET_SCALE) * size)
@@ -110,9 +112,12 @@ export function PetWindow({ profile }: { profile: string }) {
     <div className="pet-window" ref={frame}>
       {bubble ? (
         <div className="pet-window-bubble" role="status">
-          <button className="link" onClick={() => window.conduit.actOnPetWindow?.('needs')}>
-            {t('{count} need you', { count: needs })}
-          </button>
+          {said ? <div className={`pet-line pet-said${said.tone ? ` ${said.tone}` : ''}`}>{said.text}</div> : null}
+          {needs > 0 ? (
+            <button className="link" onClick={() => window.conduit.actOnPetWindow?.('needs')}>
+              {t('{count} need you', { count: needs })}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <button

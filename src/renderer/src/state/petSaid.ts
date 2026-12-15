@@ -1,0 +1,91 @@
+/**
+ * What a bot said through its pet (the plugin's `conduit_pet_say`, read with GET /pet-said, pets stage 2): the line
+ * shows in its pet's bubble, the floating pet's and a popped-out one's, while the host still has it and for no longer
+ * than the bot asked.
+ */
+import { useEffect, useState } from 'react'
+import type { PetSaid } from '../../../shared/petWindows'
+import { petOutKey } from '../../../shared/petWindows'
+import { gateway, GatewayError } from '../gateway'
+
+export const PET_SAID_PATH = '/api/plugins/conduit_push/pet-said'
+/** How often each shown pet's bot is asked. */
+export const PET_SAID_MS = 5_000
+
+export const petSaidPath = (profile: string) =>
+  profile && profile.toLowerCase() !== 'default' ? `${PET_SAID_PATH}?profile=${encodeURIComponent(profile)}` : PET_SAID_PATH
+
+/** The route's answer as a line, or null; `seen` is when this line was first read here (ms), from which it times out. */
+export function saidLine(answer: unknown, seen: number): PetSaid | null {
+  const said = (answer as { said?: unknown } | null)?.said as Record<string, unknown> | null | undefined
+  if (!said || typeof said !== 'object') return null
+  const { id, text, tone, at, until } = said
+  if (typeof id !== 'string' || !id || typeof text !== 'string' || !text.trim()) return null
+  if (typeof at !== 'number' || typeof until !== 'number' || !Number.isFinite(at) || !Number.isFinite(until) || until <= at) return null
+  // The host's clock may not be this computer's: the line lasts as long as asked, from when it was first read.
+  const line: PetSaid = { id, text: text.trim().slice(0, 140), until: seen + Math.min(120, until - at) * 1000 }
+  if (tone === 'info' || tone === 'wait' || tone === 'error' || tone === 'success') line.tone = tone
+  return line
+}
+
+/** Dashboards whose plugin has no /pet-said (an older one): asked nothing more until a reload. */
+const unsupported = new Set<string>()
+
+/**
+ * The lines the bots of `profiles` (on the dashboard on screen, `host`) are saying through their pets now, by
+ * petOutKey: read every PET_SAID_MS while `active` and the window shows.
+ */
+export function usePetSaid(host: string, profiles: readonly string[], active: boolean): ReadonlyMap<string, PetSaid> {
+  const [lines, setLines] = useState<ReadonlyMap<string, PetSaid>>(() => new Map())
+  const key = [...new Set(profiles.map(petOutKey))].sort().join('\n')
+  useEffect(() => {
+    if (!active || !key || unsupported.has(host)) {
+      setLines(current => (current.size ? new Map() : current))
+      return
+    }
+    let live = true
+    let timer: number | undefined
+    const seen = new Map<string, number>()
+    let shown: ReadonlyMap<string, PetSaid> = new Map()
+    const read = async () => {
+      if (!document.hidden && !unsupported.has(host)) {
+        const names = key.split('\n')
+        const answers = await Promise.all(
+          names.map(name =>
+            gateway.http('GET', petSaidPath(name)).then(
+              r => r,
+              (error: unknown) => {
+                if (error instanceof GatewayError && (error.code === 404 || error.code === 405)) unsupported.add(host)
+                return null
+              }
+            )
+          )
+        )
+        if (!live) return
+        const now = Date.now()
+        const next = new Map<string, PetSaid>()
+        names.forEach((name, i) => {
+          const id = ((answers[i] as { said?: { id?: unknown } } | null)?.said?.id as string | undefined) ?? ''
+          if (id && !seen.has(id)) seen.set(id, now)
+          const line = saidLine(answers[i], seen.get(id) ?? now)
+          if (line && line.until > now) next.set(name, line)
+        })
+        shown = next
+        setLines(current => (sameLines(current, next) ? current : next))
+      }
+      // Read again on the pace, or as a line shown runs out, whichever is first, so it goes on time.
+      const ends = [...shown.values()].map(line => line.until - Date.now())
+      const wait = Math.max(250, Math.min(PET_SAID_MS, ...ends.filter(ms => ms > 0)))
+      if (live && !unsupported.has(host)) timer = window.setTimeout(() => void read(), wait)
+    }
+    void read()
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [active, key, host])
+  return lines
+}
+
+const sameLines = (a: ReadonlyMap<string, PetSaid>, b: ReadonlyMap<string, PetSaid>) =>
+  a.size === b.size && [...a].every(([name, line]) => b.get(name)?.id === line.id)

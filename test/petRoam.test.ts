@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { REST, restMs, stepToward, strollTarget, strolls } from '../src/renderer/src/state/petRoam'
+import { REST, STROLL_EDGE, restMs, stepToward, strollTarget, strolls } from '../src/renderer/src/state/petRoam'
 
 describe('the floating pet’s wandering', () => {
   it('rests between beats, short mostly, never shorter or longer than its bounds', () => {
@@ -22,11 +22,11 @@ describe('the floating pet’s wandering', () => {
     expect(right).toBeLessThanOrEqual(900)
     // At the right edge it goes left.
     expect(strollTarget(900, 100, 1000, () => 0)).toBeLessThan(900)
-    // Never past the window, whatever the draw.
+    // Never past the window, nor nearer its edges than a drag keeps it, whatever the draw.
     for (const r of [0, 0.3, 0.84, 0.86, 0.999]) {
       const x = strollTarget(450, 100, 1000, () => r)
-      expect(x).toBeGreaterThanOrEqual(0)
-      expect(x).toBeLessThanOrEqual(900)
+      expect(x).toBeGreaterThanOrEqual(STROLL_EDGE)
+      expect(x).toBeLessThanOrEqual(900 - STROLL_EDGE)
     }
     // No room, no stroll.
     expect(strollTarget(0, 300, 200, () => 0.5)).toBe(0)

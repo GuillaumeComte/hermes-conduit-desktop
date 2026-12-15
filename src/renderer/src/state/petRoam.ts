@@ -50,18 +50,23 @@ export function strolls(rng: Rng = Math.random): boolean {
  * some of the window (a good share of the room, at least 110 px where there's that much), kept inside the window.
  */
 export function strollTarget(x: number, width: number, viewWidth: number, rng: Rng = Math.random): number {
-  const max = Math.max(0, viewWidth - width)
-  const left = x
+  // The 8 px a drag keeps from the window's edges (petPoint), so a stroll rests where a drop could.
+  const min = Math.min(STROLL_EDGE, Math.max(0, viewWidth - width) / 2)
+  const max = Math.max(min, viewWidth - width - min)
+  const left = x - min
   const right = max - x
-  if (max <= 0) return 0
+  if (max <= min) return min
   const towardRoom = rng() < 0.85
   const goRight = towardRoom ? right >= left : right < left
   const room = goRight ? right : left
   if (room < 1) return x
   const least = Math.min(room, Math.max(110, room * 0.45))
   const distance = least + (room - least) * rng()
-  return Math.round(Math.min(max, Math.max(0, goRight ? x + distance : x - distance)))
+  return Math.round(Math.min(max, Math.max(min, goRight ? x + distance : x - distance)))
 }
+
+/** A stroll's margin from the window's edges, a drag's (pets.ts petPoint). */
+export const STROLL_EDGE = 8
 
 /** One frame's step toward the target: never past it. */
 export function stepToward(x: number, target: number, seconds: number, speed = STROLL_PX_PER_S): number {

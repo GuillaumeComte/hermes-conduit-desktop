@@ -1,4 +1,4 @@
-import type { PetOut } from '../../../shared/petWindows'
+import type { PetOut, PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 
 interface Inputs {
@@ -12,6 +12,8 @@ interface Inputs {
   waiting: readonly { profile?: string }[]
   /** The chat on screen: its bot's turn, step, ending and requests come from it live. */
   shown: { profile: string; running: boolean; doing: string | null; failed: boolean; requests: number }
+  /** What each bot is saying through its pet now, by petOutKey (usePetSaid). */
+  said?: ReadonlyMap<string, PetSaid>
 }
 
 /**
@@ -19,7 +21,7 @@ interface Inputs {
  * chat on screen's live, any other chat's from the plugin), whether it failed (the chat on screen's turn alone), and
  * how much of its waits on you. A bot no longer on the dashboard has no pet out.
  */
-export function petsOutList({ out, bots, answering, waiting, shown }: Inputs): PetOut[] {
+export function petsOutList({ out, bots, answering, waiting, shown, said }: Inputs): PetOut[] {
   const same = (a: string | undefined, b: string) => petOutKey(a || 'default') === petOutKey(b)
   return out.flatMap(profile => {
     const bot = bots.find(b => same(b.name, profile))
@@ -29,11 +31,13 @@ export function petsOutList({ out, bots, answering, waiting, shown }: Inputs): P
     const running = (onScreen && shown.running) || answeringName !== undefined
     const doing = onScreen && shown.running ? shown.doing : answeringName !== undefined ? (answering.get(answeringName) ?? null) : null
     const needs = waiting.filter(row => same(row.profile, bot.name)).length
+    const line = said?.get(petOutKey(bot.name))
     return [{
       profile: bot.name,
       botTitle: bot.title,
       activity: { running, doing, needsYou: needs > 0 || (onScreen && shown.requests > 0), failed: onScreen && shown.failed },
-      needs: Math.max(needs, onScreen ? shown.requests : 0)
+      needs: Math.max(needs, onScreen ? shown.requests : 0),
+      ...(line ? { said: line } : {})
     }]
   })
 }

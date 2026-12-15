@@ -103,6 +103,8 @@ import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
 import { petsOutList } from './state/petsOutList'
+import { usePetSaid } from './state/petSaid'
+import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
 import { useRevealRow } from './state/revealRow'
 import { revealChatKey, revealInChat } from './state/revealInChat'
@@ -1324,6 +1326,7 @@ function Shell({
     context: !callTarget || callTargetSelected ? chat.context : undefined,
     host: callTarget?.host ?? status.url ?? '',
     sessionAuthority: status.sessionAuthority === true,
+    pets: !callTarget?.host || callTarget.host === status.url,
     title: callTarget ? callTarget.title : cleanTitle(chat.title || selected.title || '')
   })
   const calling = chatCall.calling
@@ -3106,6 +3109,9 @@ function Shell({
   const petsOut = usePetStore($petsOut)
   const petsShown = usePetStore($petsShown)
   const shownPetBot = selected.profile ?? chatProfile ?? 'default'
+  // What the on-screen bot and the popped-out ones say through their pets (the plugin's conduit_pet_say).
+  const petSaidBots = useMemo(() => [shownPetBot, ...petsOut], [shownPetBot, petsOut])
+  const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected)
   const petsOutNow = useMemo(
     () =>
       petsOutList({
@@ -3113,9 +3119,10 @@ function Shell({
         bots: roster.bots ?? [],
         answering,
         waiting: waiting.rows,
-        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length }
+        shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
+        said: petSaid
       }),
-    [petsShown, petsOut, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length]
+    [petsShown, petsOut, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
   )
   const petsSent = useRef('')
   useEffect(() => {
@@ -5049,10 +5056,14 @@ function Shell({
         chatTitle={selected.title}
         chatId={petChatKey(selected, claimedDrafts.current)}
         onFiles={files => {
-          // As a drop on the chat: they attach to the bot's chat on screen, shown if another section covers it.
+          // As a drop on the chat: they attach to the bot's chat on screen, shown if another section, a docked chat
+          // or the archived list covers it.
           setSection('chats')
+          closeDocked()
+          setArchivedOpen(false)
           setPetFiles({ id: Date.now(), files })
         }}
+        said={petSaid.get(petOutKey(shownPetBot))}
       />
     </GlowContext.Provider>
   )

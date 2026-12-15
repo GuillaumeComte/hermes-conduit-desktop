@@ -21,7 +21,7 @@ import {
   useStore,
   type PetActivity
 } from '../state/pets'
-import { popsOut } from '@shared/petWindows'
+import { popsOut, type PetSaid } from '@shared/petWindows'
 import { $petsRoam, restMs, stepToward, strollTarget, strolls } from '../state/petRoam'
 import { PetSprite } from './PetSprite'
 import { RequestCard } from './RequestCard'
@@ -46,6 +46,8 @@ interface Props {
   chatId?: string
   /** Files dropped on the pet: they attach to the bot's chat on screen, as a drop on the chat does. */
   onFiles?: (files: File[]) => void
+  /** What the bot is saying through its pet (the plugin's conduit_pet_say). */
+  said?: PetSaid
 }
 
 /**
@@ -56,7 +58,8 @@ interface Props {
  *
  * Its bubble shows what waits on you: the chat's approval or question, to
  * answer right there, and how many more wait in Needs you; plugins' lines
- * (`ctx.pet.say`) under their names. A click on the pet opens or closes it.
+ * (`ctx.pet.say`) under their names; and what the bot itself says through
+ * its pet (the plugin's `conduit_pet_say`). A click on the pet opens or closes it.
  *
  * Dragged past the window's edge and let go, it pops out into a window of its
  * own over every app (PetWindow), and the main window shows no pet for that
@@ -65,7 +68,7 @@ interface Props {
  * Files dropped on it attach to its bot's chat; with wandering on, it strolls
  * the window now and then while its bot rests (state/petRoam.ts) (stage 3).
  */
-export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, onFiles }: Props) {
+export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, onFiles, said }: Props) {
   const shown = useStore($petsShown)
   // Only the main window's pets pop out: a dashboard window's bots are another Hermes'.
   const out = isOut(useStore($petsOut), profile) && canPopOut()
@@ -108,7 +111,21 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const press = useRef<{ startX: number; startY: number; fromX: number; fromY: number; moved: boolean } | null>(null)
 
   const resting = !activity.running && !activity.needsYou && !beat.done && !beat.failed
-  const wanders = roams && resting && visible && !drag && !open && !dropping && !reducesMotion()
+  // It stays put while pressed (a drag starts from where it stands), while dropped on, and while its bubble says something.
+  const [pressing, setPressing] = useState(false)
+  const speaks = !!said || lines.some(line => !line.until || line.until > Date.now())
+  const wanders = roams && resting && visible && !drag && !pressing && !open && !dropping && !speaks && !reducesMotion()
+  // A file drag that ends off the pet (Esc, dropped elsewhere) leaves no dropping pose behind.
+  useEffect(() => {
+    if (!dropping) return
+    const done = () => setDropping(false)
+    window.addEventListener('dragend', done)
+    window.addEventListener('drop', done)
+    return () => {
+      window.removeEventListener('dragend', done)
+      window.removeEventListener('drop', done)
+    }
+  }, [dropping])
   useEffect(() => {
     if (!wanders) return
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -168,8 +185,10 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   // A plugin's line shows when nothing of the bot's own waits on you, the newest one only, as in Hermes Desktop.
   const newest = lines.filter(line => !line.until || line.until > Date.now()).at(-1)
   const liveLines = newest && !(open && firstRequest) ? [newest] : []
+  // The bot's own line goes above plugins' lines, and makes way for a request being answered too.
+  const saidNow = said && !(open && firstRequest) ? said : null
   const more = Math.max(0, needsCount - (firstRequest ? 1 : 0))
-  const bubble = (open && (!!firstRequest || more > 0)) || liveLines.length > 0
+  const bubble = (open && (!!firstRequest || more > 0)) || liveLines.length > 0 || !!saidNow
   // The bubble opens on the side with room: above the pet unless it sits near the top.
   const below = at.y < view.height / 2
 
@@ -177,6 +196,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     press.current = { startX: e.clientX, startY: e.clientY, fromX: at.x, fromY: at.y, moved: false }
+    setPressing(true)
   }
   const onPointerMove = (e: React.PointerEvent) => {
     const p = press.current
@@ -192,6 +212,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const onPointerUp = (e: React.PointerEvent) => {
     const p = press.current
     press.current = null
+    setPressing(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (!p) return
     if (!p.moved) {
@@ -247,6 +268,11 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     >
       {bubble ? (
         <div className={`pet-bubble${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`} role="status">
+          {saidNow ? (
+            <div className={`pet-line pet-said${saidNow.tone ? ` ${saidNow.tone}` : ''}`}>
+              <span>{saidNow.text}</span>
+            </div>
+          ) : null}
           {liveLines.map(line => (
             <div key={`${line.pluginId}\n${line.id}`} className={`pet-line${line.tone ? ` ${line.tone}` : ''}`}>
               <span className="pet-line-from">{line.pluginName}</span>
@@ -271,6 +297,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
         onPointerUp={onPointerUp}
         onPointerCancel={() => {
           press.current = null
+          setPressing(false)
           setDrag(null)
           setLeaving(false)
         }}
