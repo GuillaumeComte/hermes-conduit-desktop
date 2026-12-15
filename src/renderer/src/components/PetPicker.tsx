@@ -30,8 +30,10 @@ import { PetSprite } from './PetSprite'
  * rest.
  */
 export function PetPicker({ profile, botTitle, host }: { profile: string; botTitle: string; host?: string }) {
-  const pet = usePet(profile, host)
-  const read = usePetRead(profile, host)
+  // The sheet's dashboard is the one on screen (Edit Bot closes on a switch), and a pet read goes to it
+  // the way the face pets' do: a kept socket takes no pet.* calls, so these read without `host`.
+  const pet = usePet(profile)
+  const read = usePetRead(profile)
   const [served, setServed] = useState<boolean | null>(null)
   const [open, setOpen] = useState(false)
   const [gallery, setGallery] = useState<PetGallery | null>(null)
@@ -46,7 +48,7 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
     return () => {
       live = false
     }
-  }, [profile])
+  }, [profile, host])
 
   useEffect(() => {
     if (!open) return
@@ -141,7 +143,7 @@ function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { e
     if (!element) return
     let live = true
     const load = () => {
-      const key = `${host ?? ''}\n${profile}\n${entry.slug}`
+      const key = `${host ?? ''}\n${profile}\n${entry.slug}\n${entry.spritesheetUrl ?? ''}`
       let pending = thumbs.get(key)
       if (!pending) {
         pending = petThumb(profile, entry.slug, entry.spritesheetUrl, host).catch(() => null)

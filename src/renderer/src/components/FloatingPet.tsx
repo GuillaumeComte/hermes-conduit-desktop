@@ -59,7 +59,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [open, setOpen] = useState(false)
-  const beat = useTurnBeat(activity)
+  const beat = useTurnBeat(activity, profile ?? '')
 
   useEffect(() => {
     const resized = () => setView({ width: window.innerWidth, height: window.innerHeight })
@@ -172,11 +172,21 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   )
 }
 
-/** A turn's ending as a short beat: a wave once it finishes, the failed pose once it ends in an error. */
-export function useTurnBeat(activity: PetActivity): Pick<PetActivity, 'done' | 'failed'> {
+/**
+ * A turn's ending as a short beat: a wave once it finishes, the failed pose once it ends in an error.
+ * `subject` is whose turns these are: another bot shown is no turn ending, so its pet doesn't wave.
+ */
+export function useTurnBeat(activity: PetActivity, subject = ''): Pick<PetActivity, 'done' | 'failed'> {
   const [beat, setBeat] = useState<Pick<PetActivity, 'done' | 'failed'>>({})
   const was = useRef(activity.running)
+  const whose = useRef(subject)
   useEffect(() => {
+    if (whose.current !== subject) {
+      whose.current = subject
+      was.current = activity.running
+      setBeat({})
+      return
+    }
     const ended = was.current && !activity.running
     was.current = activity.running
     // A new turn ends the beat at once: it never outlives the pause between turns.
@@ -185,7 +195,7 @@ export function useTurnBeat(activity: PetActivity): Pick<PetActivity, 'done' | '
       return
     }
     setBeat(activity.failed ? { failed: true } : { done: true })
-  }, [activity.running, activity.failed])
+  }, [activity.running, activity.failed, subject])
   // A beat lasts BEAT_MS from when it's set, whatever else changes meanwhile (another chat shown, failed flipping).
   useEffect(() => {
     if (!beat.done && !beat.failed) return
