@@ -15,6 +15,8 @@ interface FakeWindow {
   hide: Mock
   showInactive: Mock
   isVisible: () => boolean
+  bounds: { x: number; y: number; width: number; height: number }
+  setBounds: Mock
 }
 
 const electron = vi.hoisted(() => {
@@ -30,6 +32,8 @@ const electron = vi.hoisted(() => {
     }
     constructor(options: Record<string, unknown>) {
       this.options = options
+      const { x = 0, y = 0, width = 0, height = 0 } = options as Record<string, number>
+      this.bounds = { x, y, width, height }
       windows.push(this as never)
     }
     on(name: string, handler: Handler) {
@@ -53,6 +57,15 @@ const electron = vi.hoisted(() => {
     }
     setAlwaysOnTop = vi.fn()
     setContentProtection = vi.fn()
+    bounds = { x: 0, y: 0, width: 0, height: 0 }
+    getBounds() {
+      return { ...this.bounds }
+    }
+    setBounds = vi.fn((place: { x: number; y: number; width: number; height: number }) => {
+      this.bounds = { ...place }
+    })
+    setMinimumSize = vi.fn()
+    setMaximumSize = vi.fn()
     show = vi.fn()
     visible = true
     showInactive = vi.fn(() => {
@@ -320,6 +333,24 @@ describe('more than one ask', () => {
     windows[0].navigate('conduit-ask://deny')
     await ask
     await expect(run).resolves.toMatchObject({ ok: false, code: 'unavailable' })
+  })
+})
+
+describe('the control bar', () => {
+  // Desktop issue 1886: on macOS 27 the bar came up over the whole display, a red wall.
+  it('is a 40 px strip that can’t go full screen and is put back when something resizes it', async () => {
+    stopControl(false)
+    drive.path = '/driver'
+    const run = runPcRequest(request('strip', { needs_ok: false, action: 'capture', args: { app: 'screen' } }))
+    await tick()
+    drive.runs[0].done()
+    await expect(run).resolves.toMatchObject({ ok: true })
+    const bar = windows.find(w => w.options.height === 40 && w.options.title === 'Conduit control')!
+    expect(bar.options).toMatchObject({ width: 560, height: 40, x: 680, y: 8, fullscreenable: false, maxHeight: 40, minHeight: 40 })
+    bar.bounds = { x: 0, y: 0, width: 1920, height: 1080 }
+    bar.emit('resize')
+    expect(bar.setBounds).toHaveBeenLastCalledWith({ x: 680, y: 8, width: 560, height: 40 })
+    expect(bar.bounds).toEqual({ x: 0 + 680, y: 8, width: 560, height: 40 })
   })
 })
 
