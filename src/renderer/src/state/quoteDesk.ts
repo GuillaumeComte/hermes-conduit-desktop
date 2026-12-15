@@ -6,13 +6,15 @@
 import { useState, useSyncExternalStore } from 'react'
 import type { ReplyReference } from './quote'
 
-/** A quote's mark in the transcript: its chip's number, the row it came from, and the words to find there. */
+/** A quote's mark in the transcript: its chip's number, the row it came from ("" when not known), and the words to find there. */
 export interface QuoteMark {
   n: number
   source: string
   text: string
   /** A passage, marked where it stands; a whole message gets its number alone. */
   passage: boolean
+  /** Which showing of the passage in its row, from 0 (issue 4524). */
+  at: number
 }
 
 const NONE: QuoteMark[] = []
@@ -29,12 +31,15 @@ export class QuoteDesk {
     return () => this.listeners.delete(listener)
   }
 
-  /** The composer's quotes now; only those taken from a row of this chat are marked. */
+  /**
+   * The composer's quotes now. One given back with no row (Edit and resend, /undo) has source "": the transcript
+   * marks it on the reply it finds it in (givenBackSource, issue 4524).
+   */
   publish(quotes: readonly ReplyReference[]): void {
-    const next = quotes.flatMap((q, i): QuoteMark[] => (q.source ? [{ n: i + 1, source: q.source, text: q.text, passage: !!q.passage }] : []))
+    const next = quotes.map((q, i): QuoteMark => ({ n: i + 1, source: q.source ?? '', text: q.text, passage: !!q.passage, at: q.passage ? (q.at ?? 0) : 0 }))
     const same = next.length === this.marks.length && next.every((m, i) => {
       const was = this.marks[i]!
-      return m.n === was.n && m.source === was.source && m.text === was.text && m.passage === was.passage
+      return m.n === was.n && m.source === was.source && m.text === was.text && m.passage === was.passage && m.at === was.at
     })
     if (same) return
     this.marks = next.length ? next : NONE

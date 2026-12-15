@@ -150,6 +150,8 @@ export interface ReplyReference {
   source?: string
   /** A passage of that row, marked where it stands; a whole message is marked by its number alone. */
   passage?: true
+  /** Which showing of the passage in its row was selected, from 0, when the row holds it more than once (issue 4524). */
+  at?: number
 }
 
 /**
@@ -191,7 +193,17 @@ export function partsEnvelope(parts: readonly { text: string; comment?: string }
     lines.push('')
   }
   if (!n) return message
-  return `${lines.join('\n')}\n${message}`
+  return `${lines.join('\n')}\n${escapingNextItem(message, n)}`
+}
+
+/**
+ * The user's words, with a first line that would read as the next quote (`3. >` after two) escaped as Markdown
+ * escapes a list number, `3\. >`: Markdown still draws `3. >`, and a reader takes it as the message (issue 4524).
+ * parsePartsEnvelope takes the backslash off again. The phone writes and reads it the same way.
+ */
+function escapingNextItem(message: string, count: number): string {
+  const number = `${count + 1}`
+  return message.startsWith(`${number}. >`) ? `${number}\\${message.slice(number.length)}` : message
 }
 
 /** A comment's lines, trailing spaces and surrounding blank lines dropped. */
@@ -241,7 +253,9 @@ export function parsePartsEnvelope(content: string): { parts: QuotedPart[]; mess
     if (lines[i] !== '') return null
     i++
   }
-  return { parts, message: lines.slice(i).join('\n') }
+  const message = lines.slice(i).join('\n')
+  const number = `${parts.length + 1}`
+  return { parts, message: message.startsWith(`${number}\\. >`) ? number + message.slice(number.length + 1) : message }
 }
 
 /** The text a chat sends for `message` with `quotes`: one plain quote as REPLY_MARKER's envelope, more (or a comment) as PARTS_MARKER's. */
@@ -268,8 +282,8 @@ export function quoteIndex(quotes: readonly ReplyReference[], quote: ReplyRefere
 export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyReference): ReplyReference[] {
   const index = quoteIndex(quotes, quote)
   if (index < 0) return [...quotes, quote]
-  // Quoted again from its reply: the chip takes the row, so its mark shows.
-  const placed = !quotes[index].source && quote.source ? { ...quotes[index], source: quote.source, passage: quote.passage } : quotes[index]
+  // Quoted again from its reply: the chip takes the row and the showing quoted now, so its mark shows there.
+  const placed = quote.source ? placedAt(quotes[index], quote) : quotes[index]
   // Quoted again: one chip, keeping both comments.
   const here = quotes[index].comment?.trim() ?? ''
   const incoming = quote.comment?.trim() ?? ''
@@ -278,12 +292,33 @@ export function addingQuote(quotes: readonly ReplyReference[], quote: ReplyRefer
   return next
 }
 
+function placedAt(was: ReplyReference, quote: ReplyReference): ReplyReference {
+  const { source: _source, passage: _passage, at: _at, ...rest } = was
+  return { ...rest, source: quote.source, ...(quote.passage ? { passage: true as const } : {}), ...(quote.passage && quote.at ? { at: quote.at } : {}) }
+}
+
 /** Everything the user wrote in a sent message: each quote's comment, in order, then the message. What Copy takes. */
 export function ownWords(content: string): string {
   const parts = parsePartsEnvelope(content)
   if (parts) return [...parts.parts.map(p => p.comment), parts.message].filter(w => w.trim()).join('\n\n')
   const envelope = parseReplyEnvelope(content)
   return envelope ? envelope.message : content
+}
+
+/**
+ * The reply a quote given back with no row came from (Edit and resend, /undo, a lost message sent again; issue 4524),
+ * so its mark shows again: the latest reply that is the quote whole, else the latest that holds it as a passage, as
+ * the phone finds it (quotedReplyMessageID). Null when none does.
+ */
+export function givenBackSource(text: string, replies: readonly { key: string; text: string }[]): { source: string; passage: boolean } | null {
+  const quote = withoutBoardLines(text)
+  for (let i = replies.length - 1; i >= 0; i--) {
+    if (sameQuotedText(withoutBoardLines(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: false }
+  }
+  for (let i = replies.length - 1; i >= 0; i--) {
+    if (holdsPassage(withoutBoardLines(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: true }
+  }
+  return null
 }
 
 /** Shorter passages are too common to find their reply by. */

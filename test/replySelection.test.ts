@@ -48,4 +48,16 @@ describe('replySelection', () => {
     select(time, 0, time, time.length)
     expect(replySelection()).toBeNull()
   })
+
+  it('says which showing of the words was selected when the reply holds them twice (issue 4524)', () => {
+    const { body } = reply('Rotate the keys. Then rotate the keys.')
+    select(body, 0, body, 15)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'Rotate the keys' })
+    // Case counts: "rotate" differs, so this one is the only showing.
+    select(body, 22, body, 37)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'rotate the keys' })
+    // "the keys" twice, the second chosen.
+    select(body, 29, body, 37)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'the keys', at: 1 })
+  })
 })

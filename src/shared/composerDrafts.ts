@@ -34,6 +34,7 @@ export interface StoredQuote {
   comment?: string
   source?: string
   passage?: true
+  at?: number
 }
 
 export interface StoredDraft {
@@ -88,7 +89,8 @@ function cleanQuote(raw: unknown): StoredQuote | null {
     text: q.text,
     ...(str(q.comment) && q.comment ? { comment: q.comment } : {}),
     ...(str(q.source) && q.source ? { source: q.source } : {}),
-    ...(q.passage === true ? { passage: true as const } : {})
+    ...(q.passage === true ? { passage: true as const } : {}),
+    ...(q.passage === true && Number.isInteger(q.at) && (q.at as number) > 0 ? { at: q.at as number } : {})
   }
 }
 
