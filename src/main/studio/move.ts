@@ -293,6 +293,24 @@ export interface MoveLink {
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+/** How long a move waits out a host that says it's had too many requests (a film of thousands of files) before giving up. */
+const BUSY_WAIT_MS = 300_000
+
+/**
+ * One of a move's requests, tried again while the host turns it away for coming too fast (429): a film's files go one
+ * after another as fast as the link carries them, and the host holds Studio's requests to so many a minute.
+ */
+async function unhurried<T>(go: () => Promise<T>): Promise<T> {
+  const until = Date.now() + BUSY_WAIT_MS
+  for (let wait = 2000; ; wait = Math.min(wait * 2, 15_000)) {
+    try {
+      return await go()
+    } catch (e) {
+      if ((e as { code?: number }).code !== 429 || Date.now() + wait > until) throw e
+      await sleep(wait)
+    }
+  }
+}
 /** One file's transfer, as long as a large clip needs over a slow link (a file is at most MAX_MOVE_FILE). */
 const FILE_MS = 1_800_000
 
@@ -342,7 +360,7 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     let done = 0
     for (const path of r.need) {
       const bytes = new Uint8Array(await readFile(join(film.folder, ...path.split('/'))))
-      await link.upload(`${BASE}/studio/moves/${r.move}/file?${new URLSearchParams({ path })}`, bytes, FILE_MS)
+      await unhurried(() => link.upload(`${BASE}/studio/moves/${r.move}/file?${new URLSearchParams({ path })}`, bytes, FILE_MS))
       done += bytes.byteLength
       o.progress?.(done, r.need_bytes)
     }
@@ -396,7 +414,7 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
     for (const f of r.files) {
       const path = join(target, ...f.path.split('/'))
       mkdirSync(join(path, '..'), { recursive: true })
-      const response = await link.studioFile(`${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/file?${new URLSearchParams({ path: f.path })}`, undefined, FILE_MS)
+      const response = await unhurried(() => link.studioFile(`${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/file?${new URLSearchParams({ path: f.path })}`, undefined, FILE_MS))
       if (!response.body) throw new Error(t('{file} didn’t arrive.', { file: f.path }))
       await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, f.size, size => t('That file is larger than {size}.', { size })), path)
       if (statSync(path).size !== f.size) throw new Error(t('{file} didn’t arrive.', { file: f.path }))

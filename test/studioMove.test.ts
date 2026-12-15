@@ -369,6 +369,65 @@ describe('moving a film', () => {
     }
   })
 
+  it('waits out a host that says it has had too many requests, sending and bringing back, and gives up after a while', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+    const tick = async (done: () => boolean) => {
+      for (let i = 0; !done() && i < 2000; i++) {
+        await vi.advanceTimersByTimeAsync(1000)
+        await new Promise(r => setImmediate(r))
+      }
+    }
+    const busy = () => Object.assign(new Error('Too many Studio requests; try again shortly'), { code: 429 })
+    try {
+      // a send: the host turns two files away, then takes them
+      const folder = film()
+      let refused = 0
+      const uploads: string[] = []
+      const link: MoveLink = {
+        http: async <T,>(method: string, path: string) => {
+          if (path === `${BASE}/studio/moves`) return { move: '0123456789abcdef0123', need: ['clip.mov', '.conduit-studio/state.json'], need_bytes: 8, reused_bytes: 0, free_bytes: 10 ** 10, fits: true } as T
+          if (method === 'GET') return { state: 'adopted' } as T
+          return { ok: true } as T
+        },
+        studioFile: async () => new Response(''),
+        upload: async path => {
+          if (refused++ < 2) throw busy()
+          uploads.push(new URL(path, 'http://x').searchParams.get('path')!)
+          return { ok: true }
+        }
+      }
+      let sent: string | undefined
+      void sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true }).then(r => (sent = r), (e: Error) => (sent = e.message))
+      await tick(() => sent !== undefined)
+      expect(sent).toBe('moved')
+      expect(uploads).toEqual(['clip.mov', '.conduit-studio/state.json'])
+      // bringing back: one file turned away once, then sent
+      const home = tmp()
+      let asked = 0
+      const out: MoveLink = {
+        http: async <T,>() => ({ folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [{ path: 'clip.mov', size: 4 }], bytes: 4 }) as T,
+        studioFile: async () => {
+          if (asked++ === 0) throw busy()
+          return new Response('clip')
+        },
+        upload: async () => ({})
+      }
+      let came: string | null | undefined
+      void bringHere({ link: out, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true }).then(r => (came = r), (e: Error) => (came = e.message))
+      await tick(() => came !== undefined)
+      expect(came).toBe(join(home, 'Duel'))
+      expect(readFileSync(join(home, 'Duel', 'clip.mov'), 'utf8')).toBe('clip')
+      // a host that never stops turning it away: the move ends with its words, after the wait
+      const never: MoveLink = { ...link, upload: async () => Promise.reject(busy()) }
+      let ended: string | undefined
+      void sendToHost({ link: never, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true }).then(r => (ended = r), (e: Error) => (ended = e.message))
+      await tick(() => ended !== undefined)
+      expect(ended).toMatch(/Too many Studio requests/)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {
     const home = tmp()
     const files: Record<string, string> = { '.conduit-studio/state.json': JSON.stringify({ file: '/root/.hermes/studio/films/Duel/.conduit-studio/cuts/w.mp4', agents: { a: { kind: 'hermes', host: 'hermes-host' } } }), '.conduit-studio/cuts/w.mp4': 'cut' }
