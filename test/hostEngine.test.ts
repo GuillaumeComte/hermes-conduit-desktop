@@ -241,9 +241,22 @@ describe('HostEngine', () => {
     const root = tmp()
     // Home's list names it, its folder gone before this engine started: it never opens
     writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'd1d2d3d4d5', title: 'Away', folder: join(root, 'films', 'Away'), opened: 1 }]))
+    mkdirSync(join(root, 'engine'), { recursive: true })
     const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
     stops.push(() => engine.stop())
     engine.moves()
+    expect(engine.films.list()).toEqual([])
+    // and its copy for the phone is asked off, as an open film's is
+    const forgotten = JSON.parse(readFileSync(join(root, 'engine', 'forgotten-films.json'), 'utf8')) as { id: string }[]
+    expect(forgotten.map(f => f.id)).toContain('d1d2d3d4d5')
+  })
+
+  it('passes over a hand-edited registry entry with no folder instead of stopping every pass', () => {
+    const root = tmp()
+    writeFileSync(join(root, 'registry.json'), JSON.stringify([{ id: 'e1e2e3e4e5', title: 'Broken' }]))
+    const engine = new HostEngine({ root, link: plugin(() => ({ ok: true, value: {} })).link, tools: null, watch: false })
+    stops.push(() => engine.stop())
+    expect(() => engine.moves()).not.toThrow()
     expect(engine.films.list()).toEqual([])
   })
 
