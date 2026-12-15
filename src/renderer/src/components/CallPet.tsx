@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import { $petsShown, usePet, useStore } from '../state/pets'
+import { $petsOut, $petsShown, isOut, usePet, useStore } from '../state/pets'
 import { callPetState, type CallBarPhase } from '../state/callLevel'
 import { PetSprite } from './PetSprite'
 
@@ -10,7 +10,9 @@ export const CallPetProfile = createContext<string | null>(null)
 export function CallPet({ phase, muted = false }: { phase: CallBarPhase; muted?: boolean }) {
   const profile = useContext(CallPetProfile)
   const shown = useStore($petsShown)
-  const pet = usePet(profile ?? undefined, undefined, shown && profile !== null)
-  if (!shown || profile === null || !pet) return null
+  // A popped-out pet stays the one pet: its own window is over everything.
+  const out = isOut(useStore($petsOut), profile ?? '')
+  const pet = usePet(profile ?? undefined, undefined, shown && profile !== null && !out)
+  if (!shown || profile === null || out || !pet) return null
   return <PetSprite info={pet} state={callPetState(phase, muted)} height={34} className="call-pet" />
 }

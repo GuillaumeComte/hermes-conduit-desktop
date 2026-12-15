@@ -5047,8 +5047,8 @@ function Shell({
         />
       ) : null}
       {/* The on-screen bot's pet, floating over the window (Hermes' pets, petdex). It steps aside while this chat's
-          call card shows: the card's own pet stands by its bars (CallPet). */}
-      {callHere ? null : (
+          call card shows (Chats on screen): the card's own pet stands by its bars (CallPet). */}
+      {callHere && section === 'chats' ? null : (
         <FloatingPet
           profile={selected.profile ?? chatProfile ?? 'default'}
           botTitle={chatBot?.title ?? selected.profile ?? 'Hermes'}
