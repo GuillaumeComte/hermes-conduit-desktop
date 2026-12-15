@@ -70843,5 +70843,20 @@
     "tr": "Hermes sunucundaki Studio'da bu film önceki bir gönderimden zaten var. Önce buraya getir, sonra yeniden gönder.",
     "zh-Hans": "你的 Hermes 主机上的 Studio 已经有这部影片（来自之前的一次发送）。请先把它移到这里，再重新发送。",
     "zh-Hant": "你的 Hermes 主機上的 Studio 已經有這部影片（來自先前的一次傳送）。請先把它移到這裡，再重新傳送。"
+  },
+  "Studio couldn’t read the film’s plan. Try again in a moment.": {
+    "de": "Studio konnte den Plan des Films nicht lesen. Versuch es gleich noch einmal.",
+    "es": "Studio no pudo leer el plan de la película. Vuelve a intentarlo en un momento.",
+    "fr": "Studio n’a pas pu lire le plan du film. Réessaie dans un instant.",
+    "id": "Studio tidak bisa membaca rencana film. Coba lagi sebentar lagi.",
+    "it": "Studio non è riuscito a leggere il piano del film. Riprova tra un momento.",
+    "ja": "Studio が映画のプランを読み込めませんでした。少ししてからもう一度お試しください。",
+    "ko": "Studio가 영화의 플랜을 읽지 못했습니다. 잠시 후 다시 시도하세요.",
+    "pl": "Studio nie mogło odczytać planu filmu. Spróbuj ponownie za chwilę.",
+    "pt-BR": "O Studio não conseguiu ler o plano do filme. Tente de novo daqui a pouco.",
+    "ru": "Studio не удалось прочитать план фильма. Попробуйте ещё раз чуть позже.",
+    "tr": "Studio filmin planını okuyamadı. Birazdan yeniden dene.",
+    "zh-Hans": "Studio 无法读取影片的计划。请稍后再试。",
+    "zh-Hant": "Studio 無法讀取影片的計畫。請稍後再試。"
   }
 }
