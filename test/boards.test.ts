@@ -36,6 +36,15 @@ describe("history rows that name their tool in tool_name alone (a resume's messa
     expect(tool.board?.cards).toHaveLength(1)
     expect(missingBoards(state)).toEqual([])
   })
+
+  it('reads a resent start\'s current name, not the alias an earlier start left', () => {
+    const answer = JSON.stringify({ ok: true, cards: [stats] })
+    let state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 'live_2', name: '', tool_name: 'conduit_show' } })
+    state = applyEvent(state, { type: 'tool.start', payload: { tool_id: 'live_2', name: 'terminal' } })
+    expect(missingBoards(state)).toEqual([])
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'live_2', result: answer } })
+    expect((state.items.find(item => item.kind === 'tool') as ToolItem).board).toBeUndefined()
+  })
 })
 
 describe('a queued prompt between a board and its reply (issue 550)', () => {
