@@ -62,6 +62,36 @@ export function tabTarget(tab: WorkspaceTab): ChatTabTarget {
   return { id, profile, title, ...(folder ? { folder } : {}), ...(draft !== undefined && id === null ? { draft } : {}) }
 }
 
+/** How many claimed New Chats keep their draft key for the floating pet. */
+const CLAIMED_DRAFTS_KEPT = 50
+
+/**
+ * The floating pet's key for the chat on screen: a New Chat keeps its draft's key after Hermes names it
+ * (`claimed`, written by claimSentSelection's callers), so the claim mid-turn isn't a chat switch.
+ */
+export function petChatKey(selected: { id: string | null; draft?: number }, claimed: ReadonlyMap<string, string>): string | undefined {
+  if (selected.id) return claimed.get(selected.id) ?? selected.id
+  return selected.draft !== undefined ? `draft-${selected.draft}` : undefined
+}
+
+/**
+ * claimSentSelection, and when the claim takes, the id's draft key kept in `claimed` (the last 50) for
+ * petChatKey. A send whose draft is no longer on screen claims nothing and keeps nothing.
+ */
+export function claimSentSelectionKeepingDraft<T extends { id: string | null; draft?: number; folder?: string }>(
+  selected: T,
+  draft: number | undefined,
+  id: string,
+  claimed: Map<string, string>
+): T {
+  const next = claimSentSelection(selected, draft, id)
+  if (next !== selected && draft !== undefined) {
+    claimed.set(id, `draft-${draft}`)
+    if (claimed.size > CLAIMED_DRAFTS_KEPT) claimed.delete(claimed.keys().next().value!)
+  }
+  return next
+}
+
 /** Apply a created id only while the send's own draft is still on screen (desktop#661). */
 export function claimSentSelection<T extends { id: string | null; draft?: number; folder?: string }>(selected: T, draft: number | undefined, id: string): T {
   return selected.draft === draft && !selected.id ? savedSelection(selected, id) as T : selected

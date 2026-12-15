@@ -66,7 +66,8 @@ import {
   showsTabStrip,
   stepTab,
   tabTarget,
-  claimSentSelection,
+  claimSentSelectionKeepingDraft,
+  petChatKey,
   draftTakesBot,
   type WorkspaceTab,
   type WorkspaceTabs
@@ -880,7 +881,7 @@ function Shell({
       if (created === false) {
         if (!now.id && now.draft === linkSend.draft) setQuote(quoteRequest({ draft: linkSend.text }))
       } else if (created) {
-        setSelected(s => claimSentSelection(s, linkSend.draft, created))
+        setSelected(s => claimSentSelectionKeepingDraft(s, linkSend.draft, created, claimedDrafts.current))
         // The New Chat's draft and its sends still out belong to the chat Hermes just named (desktop#1130).
         setDraftClaim({ id: created })
         void list.refresh()
@@ -2511,11 +2512,7 @@ function Shell({
       }
       if (created) {
         setCallTarget(current => (current && !current.id && current.draft === startedDraft ? { ...current, id: created } : current))
-        if (startedDraft !== undefined) {
-          claimedDrafts.current.set(created, `draft-${startedDraft}`)
-          if (claimedDrafts.current.size > 50) claimedDrafts.current.delete(claimedDrafts.current.keys().next().value!)
-        }
-        setSelected(s => claimSentSelection(s, startedDraft, created))
+        setSelected(s => claimSentSelectionKeepingDraft(s, startedDraft, created, claimedDrafts.current))
         // The New Chat's draft, and the sends still out from it, belong to the chat Hermes just named (desktop#1130).
         setDraftClaim({ id: created })
         void list.refresh()
@@ -4957,7 +4954,7 @@ function Shell({
         needsCount={needsCount}
         onOpenNeeds={() => setSection('needs')}
         chatTitle={selected.title}
-        chatId={(selected.id && (claimedDrafts.current.get(selected.id) ?? selected.id)) || (selected.draft !== undefined ? `draft-${selected.draft}` : undefined)}
+        chatId={petChatKey(selected, claimedDrafts.current)}
       />
     </GlowContext.Provider>
   )
