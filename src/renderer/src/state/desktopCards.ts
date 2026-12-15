@@ -136,7 +136,7 @@ export function withSpokenCards(markdown: string): string {
       .join('\n')
   let out = ''
   let at = 0
-  for (const [start, end] of spokenWords(markdown)) {
+  for (const [start, end] of drawnTextRanges(markdown)) {
     if (start < at) continue
     out += `${markdown.slice(at, start)}${say(markdown.slice(start, end))}`
     at = end
@@ -167,11 +167,11 @@ function foldWords(node: SpokenNode, source: string, apart: Set<number>, found: 
   for (let line = first; line < first + lines && !changed; line++) changed = apart.has(line)
   if (!changed) return
   const words = block.replace(/<[^>\n]*>/g, tag => ' '.repeat(tag.length))
-  for (const [from, to] of spokenWords(words, depth + 1)) found.push([from + start, to + start])
+  for (const [from, to] of drawnTextRanges(words, depth + 1)) found.push([from + start, to + start])
 }
 
 /** Where the reply's text sits in the source: every text node the drawing reads, outside what KEEPS_TEXT holds back. */
-function spokenWords(markdown: string, depth = 0): [number, number][] {
+function drawnTextRanges(markdown: string, depth = 0): [number, number][] {
   // Only a reply with a directive in it has anything to say as a card: most replies parse nothing here.
   if (!markdown.includes('::') || depth > 3) return []
   const apart = foldTagLines(markdown)
@@ -248,4 +248,33 @@ export function remarkDesktopCards() {
     node.children = next
   }
   return (tree: Node) => walk(tree)
+}
+
+/**
+ * `text` without the directives the drawing turns into cards (or the Pulse line or a board's hidden line): the
+ * reply's words as a selection sees them, for finding a quote in the reply's source (desktop#1903). A directive in a
+ * quote, a table cell or a link's words stays, as the drawing keeps it text (KEEPS_TEXT).
+ */
+export function withoutDesktopCards(text: string): string {
+  if (!text.includes('::')) return text
+  const cuts: [number, number][] = []
+  for (const [start, end] of drawnTextRanges(text)) {
+    let at = start
+    for (const part of segments(text.slice(start, end))) {
+      if (typeof part === 'string') at += part.length
+      else {
+        cuts.push([at, at + part.source.length])
+        at += part.source.length
+      }
+    }
+  }
+  if (!cuts.length) return text
+  let out = ''
+  let cursor = 0
+  for (const [from, to] of cuts) {
+    if (from < cursor) continue
+    out += text.slice(cursor, from)
+    cursor = to
+  }
+  return out + text.slice(cursor)
 }

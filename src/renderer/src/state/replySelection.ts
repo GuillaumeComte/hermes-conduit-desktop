@@ -34,17 +34,22 @@ function outermostNotWords(node: Node, row: HTMLElement): Element | null {
   return found
 }
 
-const BLOCKS = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr, dt, dd, div, figcaption'
+const BLOCKS = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, tr, td, th, dt, dd, div, figcaption'
+const CELLS = new Set(['TD', 'TH'])
 
 /**
  * A range's words with what isn't the reply's words left out, a line break between blocks (two around a paragraph)
- * as a selection's text has them.
+ * as a selection's text has them, a tab between the cells of a table's row (as Chromium's own selection text has
+ * them; desktop#1903), and a paragraph-ending `<br>` not adding a third newline before the next block.
  */
 function wordsOf(range: Range): string {
   const root = range.commonAncestorContainer
   if (root instanceof Text) return root.data.slice(range.startOffset, range.endOffset)
   let out = ''
   let block: Element | null | undefined
+  // Newlines at the end of `out` that came from a `<br>` or a block join, not from the text itself: only those are
+  // held to a paragraph's two at a join, so a code block's own blank lines stay (desktop#1903's review).
+  let breaks = 0
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode: node =>
       node instanceof Element && node.matches(NOT_REPLY_TEXT)
@@ -55,7 +60,10 @@ function wordsOf(range: Range): string {
   })
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (node instanceof Element) {
-      if (node.tagName === 'BR') out += '\n'
+      if (node.tagName === 'BR') {
+        out += '\n'
+        breaks += 1
+      }
       continue
     }
     const text = node as Text
@@ -64,9 +72,21 @@ function wordsOf(range: Range): string {
     const piece = text.data.slice(begin, end)
     const here = text.parentElement?.closest(BLOCKS)
     if (!piece || (!piece.trim() && here !== block)) continue
-    if (out && block !== undefined && here !== block) out += block?.tagName === 'P' || here?.tagName === 'P' ? '\n\n' : '\n'
+    if (out && block !== undefined && here !== block) {
+      const cells = block && here && CELLS.has(block.tagName) && CELLS.has(here.tagName) && block.closest('tr') === here.closest('tr')
+      if (cells) out += '\t'
+      else if (block?.tagName === 'P' || here?.tagName === 'P') {
+        // A paragraph-ending `<br>` already put one newline there: the paragraph gap stays two newlines, not three.
+        out += '\n'.repeat(Math.max(0, 2 - breaks))
+        breaks = 2
+      } else {
+        out += '\n'
+        breaks += 1
+      }
+    }
     block = here
     out += piece
+    breaks = 0
   }
   return out
 }
