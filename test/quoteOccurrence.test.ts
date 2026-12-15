@@ -74,4 +74,17 @@ describe('several quotes', () => {
     expect(addingQuote([quote], { ...quote, at: undefined, comment: 'Why?' })).toEqual([{ author: 'H', text: 'the keys', source: 'r1', passage: true, comment: 'Why?' }])
     expect(addingQuote([{ author: 'H', text: 'the keys' }], quote)).toEqual([quote])
   })
+
+  it("marks a given-back short quote's line in the drawn row, the bot's name and file labels aside (desktop#1893)", () => {
+    const text = 'Nobody minds:\n1. [ ] No'
+    const found = givenBackSource('No', [{ key: 'r1', text }])
+    expect(found).toEqual({ source: 'r1', passage: true, at: 1 })
+    const row = document.createElement('div')
+    row.innerHTML =
+      '<div class="reply-head"><span class="reply-name">Nova</span></div>' +
+      '<p>Nobody minds:</p><ol><li><input type="checkbox"> <span class="file-type">No</span>No</li></ol>'
+    const range = passageRange(row, 'No', found!.at)!
+    expect(range.startContainer.textContent).toBe('No')
+    expect(range.startContainer.parentElement?.tagName).toBe('LI')
+  })
 })

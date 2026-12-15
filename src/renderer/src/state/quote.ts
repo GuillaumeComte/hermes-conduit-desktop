@@ -330,7 +330,7 @@ export function givenBackSource(
 
 /** A Markdown line as it's drawn: without its quote marks, heading, list mark or checkbox. */
 export function drawnLine(line: string): string {
-  return line.trim().replace(/^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?/, '')
+  return line.trim().replace(/^(?:>\s*)*(?:#{1,6}\s+|(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)?/, '')
 }
 
 /** As a selection reads the words: a link as its text, Markdown's emphasis and code marks not drawn. */
