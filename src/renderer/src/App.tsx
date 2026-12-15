@@ -656,6 +656,8 @@ function Shell({
   statusUrlRef.current = status.url
   // Every New Chat is numbered, the first one too, so its picks come back with its tab (desktop#661).
   const draftCount = useRef(0)
+  /** A New Chat's draft key, kept by the id Hermes named for it, so the floating pet sees one chat across the claim. */
+  const claimedDrafts = useRef(new Map<string, string>())
   const [selected, setSelected] = useState<{ id: string | null; profile?: string; title?: string; botChat?: boolean; folder?: string; draft?: number }>(() => ({ id: null, draft: ++draftCount.current }))
   /**
    * The chat a send from a New Chat just made: its draft and its sends still out move to the chat's own key, and the
@@ -2509,6 +2511,10 @@ function Shell({
       }
       if (created) {
         setCallTarget(current => (current && !current.id && current.draft === startedDraft ? { ...current, id: created } : current))
+        if (startedDraft !== undefined) {
+          claimedDrafts.current.set(created, `draft-${startedDraft}`)
+          if (claimedDrafts.current.size > 50) claimedDrafts.current.delete(claimedDrafts.current.keys().next().value!)
+        }
         setSelected(s => claimSentSelection(s, startedDraft, created))
         // The New Chat's draft, and the sends still out from it, belong to the chat Hermes just named (desktop#1130).
         setDraftClaim({ id: created })
@@ -4951,7 +4957,7 @@ function Shell({
         needsCount={needsCount}
         onOpenNeeds={() => setSection('needs')}
         chatTitle={selected.title}
-        chatId={selected.id || (selected.draft !== undefined ? `draft-${selected.draft}` : undefined)}
+        chatId={(selected.id && (claimedDrafts.current.get(selected.id) ?? selected.id)) || (selected.draft !== undefined ? `draft-${selected.draft}` : undefined)}
       />
     </GlowContext.Provider>
   )
