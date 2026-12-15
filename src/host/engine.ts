@@ -17,7 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { platform } from 'node:os'
 import { HermesRelay, reachWith, type HermesLink } from '../main/studio/hermes'
 import { FILMS_CAPABILITY, FilmMirror, type MirrorFilm } from '../main/studio/mirror'
-import { ON_A_COMPUTER, Production, type SceneRenderer } from '../main/studio/production'
+import { DATA_DIR, ON_A_COMPUTER, Production, type SceneRenderer } from '../main/studio/production'
 import type { Tools } from '../main/studio/media'
 import { FilmChats } from '../main/studio/filmChat'
 import { Films } from '../main/studio/films'
@@ -149,10 +149,19 @@ export class HostEngine {
   moves(): void {
     const engineDir = join(this.deps.root, 'engine')
     const movesDir = join(engineDir, 'moves')
-    // a film listed whose folder is gone isn't here: a send of it opens as new rather than fail for good
-    const here = (film: string) => this.films.open.has(film) || this.films.known(film) !== undefined
+    // a film whose folder was removed outside Studio isn't here, open or only listed: a send of it opens as new
+    // rather than fail for good
+    const gone = new Set<string>()
+    const here = (film: string) => {
+      const p = this.films.open.get(film)
+      // judged before the arrival takes its folder, which may be the very one that went
+      if (p && !existsSync(join(p.folder, DATA_DIR))) gone.add(film)
+      return (p !== undefined && !gone.has(film)) || this.films.known(film) !== undefined
+    }
     for (const a of takeArrivals(movesDir, join(this.deps.root, 'films'), HOST_KEY, here)) {
       try {
+        // the one still open there closes, so the film sent is the one served (and its folder name can be reused)
+        if (gone.has(a.film)) this.films.forget(a.film)
         const p = this.films.openFolder(a.folder)
         settleMove(movesDir, a.move, { film: p.id })
       } catch (e) {

@@ -100,7 +100,7 @@ export function movedState(text: string | unknown, from: string, to: string, her
 
 /**
  * `file` written whole or left as it was. No part file stays after a failure, and one a crash leaves is named as every
- * part file is (`.conduit-part`), so a film's files never list it and the next save's sweep takes it.
+ * part file is (`.conduit-part`), so a film's files never list it.
  */
 export function writeWhole(file: string, text: string): void {
   const part = `${file}.${randomBytes(3).toString('hex')}.conduit-part`
@@ -131,7 +131,9 @@ export function moveRecords(data: string, from: string, to: string, hermes?: str
   try {
     text = readFileSync(cut, 'utf8')
   } catch (e) {
-    throw new Error(t('Studio couldn’t read the film’s plan ({why}). Try again in a moment.', { why: (e as NodeJS.ErrnoException).code ?? (e as Error).message }))
+    // the words alone, so the computer that sent the film shows them in its own language
+    console.warn('Conduit Studio: a moved film’s plan couldn’t be read:', (e as Error).message)
+    throw new Error(t('Studio couldn’t read the film’s plan. Try again in a moment.'))
   }
   let moved: string | null = null
   try {

@@ -7,7 +7,7 @@ import { STUDIO_MOVE_FILE_PATH, STUDIO_MOVE_UPLOAD_PATH } from '../src/main/conn
 import { bringHere, filmFiles, freeFolder, insideFilm, moveRecords, movedState, sendToHost, settleMove, takeArrivals, writeWhole, type MoveLink } from '../src/main/studio/move'
 
 // a disk that refuses the part files of the records named here, as a full or read-only one would
-const refused = vi.hoisted(() => ({ parts: null as RegExp | null }))
+const refused = vi.hoisted(() => ({ parts: null as RegExp | null, renames: null as RegExp | null }))
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return {
@@ -15,7 +15,11 @@ vi.mock('node:fs', async importOriginal => {
     writeFileSync: ((file: Parameters<typeof fs.writeFileSync>[0], ...rest: unknown[]) => {
       if (refused.parts?.test(String(file))) throw Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' })
       return (fs.writeFileSync as (...a: unknown[]) => void)(file, ...rest)
-    }) as typeof fs.writeFileSync
+    }) as typeof fs.writeFileSync,
+    renameSync: ((from: Parameters<typeof fs.renameSync>[0], to: Parameters<typeof fs.renameSync>[1]) => {
+      if (refused.renames?.test(String(from))) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+      return fs.renameSync(from, to)
+    }) as typeof fs.renameSync
   }
 })
 const parts = (dir: string) => readdirSync(dir).filter(n => n.endsWith('.conduit-part'))
@@ -41,6 +45,20 @@ function film(): string {
 describe('moving a film', () => {
   it('takes its folder without tools’ files, the phone’s small copies or where its copy for the phone went', () => {
     expect(filmFiles(film()).map(f => f.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov'])
+  })
+
+  it('never carries a record’s part file a crash left between its write and its rename', () => {
+    const f = film()
+    // the rename refused, as a crash just after the write would leave it
+    refused.renames = /state\.json\.[0-9a-f]{6}\.conduit-part$/
+    try {
+      expect(() => writeWhole(join(f, '.conduit-studio', 'state.json'), '{}')).toThrow()
+    } finally {
+      refused.renames = null
+    }
+    // the catch took it; one a crash left stays, under the same name, and the film's files skip it
+    writeFileSync(join(f, '.conduit-studio', 'state.json.abc123.conduit-part'), '{}')
+    expect(filmFiles(f).map(x => x.path).sort()).toEqual(['.conduit-studio/cuts/w.mp4', '.conduit-studio/state.json', 'clip.mov'])
   })
 
   it.skipIf(process.platform === 'win32')('never follows a link out of the film, nor round in a loop', () => {
@@ -282,7 +300,7 @@ describe('moving a film', () => {
     // and a plan the disk won't give fails the move, in words, rather than adopt one that points into the folder it left
     const data = join(tmp(), '.conduit-studio')
     mkdirSync(join(data, 'cut.json'), { recursive: true })
-    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow(/couldn’t read the film’s plan \(EISDIR\)/)
+    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow(/couldn’t read the film’s plan\. Try again/)
   })
 
   it('fails a move whose fitted plan can’t be written, and leaves no part file in the film', () => {
