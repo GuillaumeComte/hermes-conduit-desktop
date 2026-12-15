@@ -91,7 +91,7 @@ import { compose, frameMap } from './compose'
 import { t } from '../../shared/i18n'
 import { EditError, applySet, planSound, sceneOps, type FileOf } from './edits'
 import { BEAT_SR, findBeats, nearest, type Beats } from './beats'
-import { PLAN_DIR, Pages } from './pages'
+import { FOLDER_GONE, PLAN_DIR, Pages } from './pages'
 import { assemble, clipFrames, conform, contactSheet, decodeMono, drawOver, filmstrip, frameOf, layout, musicStamp, peaks, poster, probeFrames, probeRate, probeSeconds, type Mix, type SoundClip, type Tools } from './media'
 import { cleanRender, commandKey, commandLine, fill, logTail, renderHash, rendersRange, runCommand, type Run, type Vars } from './commands'
 import { AUDIO_FILE as SOURCE_AUDIO, FOLDS_CASE, VIDEO_FILE, absOf, hasTranscript, listSources, planPath, readCopies, readTranscript, samePath, writeCopies, writeTranscript } from './sources'
@@ -304,6 +304,8 @@ export class Production extends EventEmitter {
   private musicSeen: string | null = null
   /** The last thing board.json broke, so it is logged once. */
   private boardProblem: string | null = null
+  /** Whether the film already said its folder went and its saves are skipped. */
+  private saidGone = false
   /** Sources' lengths by path, read again when a file's size or time changes. */
   private lengths = new Map<string, { stamp: string; s: number; rate?: number | null }>()
   /** For each scene Studio makes from its picture, that picture's version (the scene's version is it plus the edits). */
@@ -397,7 +399,13 @@ export class Production extends EventEmitter {
   /** Whether the record was written: a folder removed outside Studio has none left to keep. */
   private save(): boolean {
     // never made again here (a save into it, from a timer, would also take the whole process down)
-    if (!existsSync(this.data)) return false
+    if (!existsSync(this.data)) {
+      if (!this.saidGone) {
+        this.saidGone = true
+        this.log('The film’s folder is gone; changes aren’t being saved.')
+      }
+      return false
+    }
     const f = join(this.data, 'state.json')
     // an agent's inbox key stays in memory: the production folder may be synced or committed (the agent gives it again when it rejoins)
     const agents = Object.fromEntries(Object.entries(this.s.agents).map(([k, { token: _t, ...a }]) => [k, a]))
@@ -409,6 +417,8 @@ export class Production extends EventEmitter {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT' && !existsSync(this.data)) return false
       throw e
     }
+    // a folder that came back (or a fresh one that holds the same data) can be reported gone again later
+    this.saidGone = false
     return true
   }
 
@@ -513,6 +523,8 @@ export class Production extends EventEmitter {
   }
 
   setPlan(plan: Plan): void {
+    // a folder removed outside Studio is refused, not written into (an ENOENT here would leak the path, no word of it)
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     writeFileSync(join(this.data, 'cut.json'), JSON.stringify(plan, null, 1))
     this.cutRead = null
     this.planChanged()
@@ -913,6 +925,7 @@ export class Production extends EventEmitter {
    */
   markCopies(marks: unknown, o: { files: boolean; by: string }): void {
     if (!Array.isArray(marks) || !marks.length || marks.length > 500) throw new Error('copies is a list of { file, of } (at most 500): file is a copy of of; of null unmarks it')
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     const fold = this.folds
     const copies = readCopies(this.data, fold)
     /** The key a path is kept under, however its case is spelled. */
@@ -1136,6 +1149,7 @@ export class Production extends EventEmitter {
     const slots = new Set(this.s.shelf.map(x => x.slot))
     const unknown = [...new Set(next.flatMap(b => b.refs ?? []).filter(r => !slots.has(r)))]
     if (unknown.length) throw new Error(`no shelf slot named ${unknown.map(x => `“${x}”`).join(', ')}: publish it first, or leave it out of refs`)
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     mkdirSync(this.data, { recursive: true })
     writeFileSync(join(this.data, 'board.json'), JSON.stringify({ ...(said ? { idea: said } : {}), beats: next }, null, 1))
     this.log(beats === undefined ? `${by} said the idea on the Board` : `${by} laid out the Board (${next.length} beat${next.length === 1 ? '' : 's'})`)
@@ -1313,8 +1327,8 @@ export class Production extends EventEmitter {
    */
   setPlanFrom(a: Record<string, unknown>, o: { files: boolean; by: string }): void {
     const plan = this.planFrom(a, o)
-    this.log(`${o.by} changed the Cut's plan`)
     this.setPlan(plan)
+    this.log(`${o.by} changed the Cut's plan`)
   }
 
   /** The plan an agent's change makes, checked whole, without writing it (a suggestion is checked so before it waits). */
@@ -1507,8 +1521,8 @@ export class Production extends EventEmitter {
       added.push(id)
     }
     if (added.length) {
-      this.log(`added ${added.length} clip${added.length > 1 ? 's' : ''} to the Cut`)
       this.setPlan(plan)
+      this.log(`added ${added.length} clip${added.length > 1 ? 's' : ''} to the Cut`)
     }
     return added
   }
@@ -1517,8 +1531,8 @@ export class Production extends EventEmitter {
     const plan = this.plan()
     const rel = file ? relative(this.folder, file) : null
     plan.music = file && rel ? (rel.startsWith('..') || isAbsolute(rel) ? file : rel.split(sep).join('/')) : null
-    this.log(plan.music ? `music: ${basename(file!)}` : 'no music')
     this.setPlan(plan)
+    this.log(plan.music ? `music: ${basename(file!)}` : 'no music')
   }
 
   configure(o: { title?: string; sceneUrl?: string }): void {
@@ -3270,9 +3284,10 @@ export class Production extends EventEmitter {
   trySuggestion(id: string): Note {
     const n = this.suggestion(id)
     if (n.suggest.state !== 'open' || !n.suggest.plan) throw new Error('this suggestion is not waiting to be tried')
+    // a folder removed outside Studio is refused before anything is kept, so a refused try leaves no pass behind
+    if (!existsSync(this.data)) throw new Error(FOLDER_GONE)
     if (n.suggest.base !== this.planVersion()) throw new Error('The plan changed since this was suggested. Reply to ask for it on the plan as it is now.')
     const by = this.s.agents[n.by ?? '']?.name ?? 'an agent'
-    // checked before anything is kept, so a refused try leaves no pass behind
     const plan = this.planFrom({ ...n.suggest.plan, base_version: n.suggest.base }, { files: !!n.suggest.files })
     this.savePass(`Before ${n.id}`, { when: 'before', batch: n.id })
     const file = join(this.data, 'cut.json')
@@ -3305,6 +3320,9 @@ export class Production extends EventEmitter {
   async dismissSuggestion(id: string, why?: string): Promise<Note> {
     const n = this.suggestion(id)
     if (n.suggest.state !== 'open' && n.suggest.state !== 'trying') throw new Error('this suggestion was already decided')
+    // putting the old plan back needs the folder: refused (not taken as "the plan changed"), so the undo can still
+    // happen once the folder is back and the suggestion stays trying meanwhile
+    if (n.suggest.state === 'trying' && !existsSync(this.data)) throw new Error(FOLDER_GONE)
     // undone while nothing else changed the plan since; after that, putting the old plan back would undo the rest too,
     // so the plan stands and the agent hears its change may still be in it
     const stayed = n.suggest.state === 'trying' && n.suggest.tried !== this.planVersion()
