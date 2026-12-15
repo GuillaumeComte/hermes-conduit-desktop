@@ -221,6 +221,17 @@ export function freshAfterRead(current: ReadonlySet<number> | null, cards: reado
   return new Set([...(current ?? []), ...unseen])
 }
 
+/** How long the Pulse page waits before a read tries a failed mark-seen again. */
+export const SEEN_RETRY_MS = 30_000
+
+/**
+ * Whether a feed read marks the cards seen: when a card joined New, or when an earlier mark failed and its retry time
+ * has come. The reload a failed mark brings comes before that time, so a host that keeps refusing isn't asked in a loop.
+ */
+export function markSeenDue(joined: boolean, retryAt: number | null, now: number): boolean {
+  return joined || (retryAt !== null && now >= retryAt)
+}
+
 /** Put away by Not now or Wrong time, and not done meanwhile. */
 export const isResting = (card: PulseCard) => card.dismissedAt !== undefined && card.doneAt === undefined
 
