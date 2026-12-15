@@ -5,7 +5,7 @@ import { locale, t } from '@shared/i18n'
 import { gateway } from '../gateway'
 import { PULSE, doItBots } from '../state/pulse'
 import { saveDoItBot, savedDoItBot } from '../state/pulseDoItBot'
-import { STATUS_PATH, askPluginStatus, watchPulseCapabilities } from '../state/plugin'
+import { STATUS_PATH, askPluginStatus, usePulseCapabilities } from '../state/plugin'
 import {
   FOLLOWUP_BUDGETS,
   MAX_REPORT_TIMES,
@@ -74,12 +74,8 @@ export function PulseSettings({
   // that shows these settings (a docked dashboard's included) knows what a
   // Leave out pick may send; until they're known the checkboxes wait, so a
   // pick never sends a list read earlier (hermes-conduit issue 3269).
-  const [capabilities, setCapabilities] = useState<readonly string[] | null>(null)
-  useEffect(() =>
-    watchPulseCapabilities(
-      () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)),
-      caps => setCapabilities(caps)
-    ), [connected])
+  // Null again while the connection is down, so a pick after a reconnect waits for that plugin's answer.
+  const capabilities = usePulseCapabilities(!!connected, () => askPluginStatus(() => gateway.http('GET', STATUS_PATH, undefined, 8_000)))
 
   const load = useCallback(async () => {
     try {

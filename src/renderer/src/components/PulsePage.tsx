@@ -21,6 +21,8 @@ import {
   hasChat,
   heading,
   freshAfterRead,
+  markSeenDue,
+  SEEN_RETRY_MS,
   isCleared,
   isHeld,
   isRatable,
@@ -153,12 +155,15 @@ export function PulsePage({ pulse, onOpenChat, onOpenBoard, chips = [], onPickHo
   }
 
   // A later read's unseen card (back from a rest, or just made) joins New too, and is marked seen (phone issue 4566).
+  // A mark that failed is tried again on a read SEEN_RETRY_MS later, not on the reload its own failure brings.
+  const seenRetryAt = useRef<number | null>(null)
   useEffect(() => {
     if (!feed) return
     const next = freshAfterRead(fresh, feed.cards)
-    if (next === fresh) return
-    setFresh(next)
-    if (feed.unseen > 0) void pulse.markSeen().catch(() => undefined)
+    if (!markSeenDue(next !== fresh, seenRetryAt.current, Date.now())) return
+    if (next !== fresh) setFresh(next)
+    seenRetryAt.current = null
+    if (feed.unseen > 0) void pulse.markSeen().catch(() => { seenRetryAt.current = Date.now() + SEEN_RETRY_MS })
   }, [feed, fresh, pulse])
 
   useEffect(() => {

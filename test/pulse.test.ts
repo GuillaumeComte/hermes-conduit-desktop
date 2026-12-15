@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, freshAfterRead, heading, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
+import { restChoices, restTitle, actionMessage, backText, doItBots, doItMessage, doItOpensOwnChat, canAct, inProgressText, isInProgress, withTapHere, canBeDone, canPutAwayForGood, clearedTitle, freshAfterRead, heading, markSeenDue, SEEN_RETRY_MS, layout, lookedText, parseFeed } from '../src/renderer/src/state/pulse'
 
 describe('Pulse Not now', () => {
   it('keeps existing choices until both capabilities are reported', () => {
@@ -179,5 +179,15 @@ describe('New after a later feed read (phone issue 4566)', () => {
     expect([...later].sort()).toEqual([1, 2])
     // A cleared card never joins.
     expect(freshAfterRead(first, cards([{ id: 3, dismissed_at: 1795013200 }]))).toBe(first)
+  })
+})
+
+describe('marking seen after a failed mark (desktop#1841 review)', () => {
+  it('marks when a card joins, retries a failed mark only once its time comes', () => {
+    expect(markSeenDue(true, null, 0)).toBe(true)
+    expect(markSeenDue(false, null, 0)).toBe(false)
+    // The reload a failed mark brings lands before the retry time: no loop.
+    expect(markSeenDue(false, 1_000 + SEEN_RETRY_MS, 1_500)).toBe(false)
+    expect(markSeenDue(false, 1_000 + SEEN_RETRY_MS, 1_000 + SEEN_RETRY_MS)).toBe(true)
   })
 })
