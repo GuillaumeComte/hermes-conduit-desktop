@@ -272,6 +272,8 @@ export function GeminiLiveCall({
   const owesRecap = useRef(false)
   // The recap is owed because thinking stalled (issue 4588): the new session is asked to run what was asked.
   const recapStalled = useRef(false)
+  // The stalled session's handle, kept while the fresh one sets up: a stall that turns out not to be one resumes with it.
+  const stalledHandle = useRef<string | null>(null)
   const startHandoff = useRef<((next: number) => void) | null>(null)
   // Thinking that keeps saying it's checking and never calls a function hands off to a session without it.
   const stall = useRef(new ThinkingStall())
@@ -658,7 +660,10 @@ export function GeminiLiveCall({
         return
       case 'resumption':
         // While a fresh session sets up after a stall, the retiring connection's handle must not come back.
-        if (recapStalled.current) return
+        if (recapStalled.current) {
+          if (event.resumable && event.handle) stalledHandle.current = event.handle
+          return
+        }
         if (event.resumable && event.handle) resumeHandle.current = event.handle
         return
       case 'goAway':
@@ -767,6 +772,7 @@ export function GeminiLiveCall({
       trace.current?.step('Thinking stalled without a function call: going on without thinking')
       noteThinkingStall(model)
       thinking = null
+      stalledHandle.current = resumeHandle.current
       resumeHandle.current = null
       owesRecap.current = true
       recapStalled.current = true
@@ -779,6 +785,9 @@ export function GeminiLiveCall({
       handoff.current.drop()
       clearThinkingStall(model)
       thinking = geminiThinking()
+      // This session goes on: a drop now resumes it, context and all.
+      resumeHandle.current = stalledHandle.current
+      stalledHandle.current = null
       owesRecap.current = false
       recapStalled.current = false
     }
