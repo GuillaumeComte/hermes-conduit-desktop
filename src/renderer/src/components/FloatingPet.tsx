@@ -61,7 +61,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [open, setOpen] = useState(false)
-  const beat = useTurnBeat(activity, `${profile ?? ''}\n${chatId ?? ''}`)
+  const beat = useTurnBeat(activity, `${(profile || 'default').toLowerCase()}\n${chatId ?? ''}`)
 
   useEffect(() => {
     const resized = () => setView({ width: window.innerWidth, height: window.innerHeight })
@@ -184,9 +184,12 @@ export function useTurnBeat(activity: PetActivity, subject = ''): Pick<PetActivi
   const whose = useRef(subject)
   useEffect(() => {
     if (whose.current !== subject) {
+      // The render that names the new chat may still carry the old one's transcript (it resets after
+      // commit), so its `running` isn't the new chat's: start as not running, and the new chat's own
+      // renders arm it again.
       whose.current = subject
-      was.current = activity.running
-      setBeat({})
+      was.current = false
+      setBeat(current => (current.done || current.failed ? {} : current))
       return
     }
     const ended = was.current && !activity.running
