@@ -437,18 +437,38 @@ a{color:#b3261e;background:#fff;border-radius:8px;padding:5px 12px;font-weight:6
 </style><div><span>${line}${where ? ` <small>· ${where}</small>` : ''}</span><a href="${STOP_URL}">${esc(t('Stop'))}${hotkey ? ` <small>${esc(stopLabel())}</small>` : ''}</a></div>`
 }
 
+/** The bar's place: a 40 px strip at the top of the primary display's work area, at most 560 wide. */
+export function barBounds(area: { x: number; y: number; width: number; height: number }) {
+  const width = Math.min(560, area.width - 40)
+  return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + 8, width, height: 40 }
+}
+
+/**
+ * Puts the bar back on its strip. macOS 27 drew it over the whole display, a solid red wall over
+ * every window (desktop issue 1886), so its size is pinned (no full screen, a fixed minimum and
+ * maximum) and set again at each show and whenever the system resizes it.
+ */
+function pinBar(win: BrowserWindow) {
+  const place = barBounds(screen.getPrimaryDisplay().workArea)
+  const now = win.getBounds()
+  if (now.x === place.x && now.y === place.y && now.width === place.width && now.height === place.height) return
+  win.setMinimumSize(place.width, place.height)
+  win.setMaximumSize(place.width, place.height)
+  win.setBounds(place)
+}
+
 function showBar(botName: string, host: string, chat: string) {
   active = { bot: botName, host, chat }
   if (barTimer) clearTimeout(barTimer)
   barTimer = null
   if (!bar || bar.isDestroyed()) {
-    const area = screen.getPrimaryDisplay().workArea
-    const width = Math.min(560, area.width - 40)
+    const place = barBounds(screen.getPrimaryDisplay().workArea)
     bar = new BrowserWindow({
-      width,
-      height: 40,
-      x: Math.round(area.x + (area.width - width) / 2),
-      y: area.y + 8,
+      ...place,
+      minWidth: place.width,
+      maxWidth: place.width,
+      minHeight: place.height,
+      maxHeight: place.height,
       frame: false,
       // Opaque on Linux for the same reason as the ask: the bar's own red fills it.
       transparent: process.platform !== 'linux',
@@ -457,6 +477,7 @@ function showBar(botName: string, host: string, chat: string) {
       movable: true,
       minimizable: false,
       maximizable: false,
+      fullscreenable: false,
       skipTaskbar: true,
       focusable: false,
       alwaysOnTop: true,
@@ -472,6 +493,10 @@ function showBar(botName: string, host: string, chat: string) {
       if (url.startsWith(STOP_URL)) stopControl()
     })
     bar.on('closed', () => (bar = null))
+    const own = bar
+    own.on('resize', () => {
+      if (!own.isDestroyed()) pinBar(own)
+    })
   }
   // Tried at every action, since another app may hold the keys for a while; the bar
   // shows them only while they're ours.
@@ -485,7 +510,9 @@ function showBar(botName: string, host: string, chat: string) {
     bar.hide()
     if (!hiddenForCaptures || hiddenForCaptures.isDestroyed()) hiddenForCaptures = bar
   } else {
+    pinBar(bar)
     bar.showInactive()
+    pinBar(bar)
   }
   changed()
 }
@@ -517,7 +544,10 @@ export function barOutOfCapture<T>(capture: () => Promise<T>): Promise<T> {
       // The bar may have gone for good meanwhile (Stop, the timer): then nothing comes back.
       const back = hiddenForCaptures
       hiddenForCaptures = null
-      if (back && !back.isDestroyed()) back.showInactive()
+      if (back && !back.isDestroyed()) {
+        pinBar(back)
+        back.showInactive()
+      }
     })
 }
 
