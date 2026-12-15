@@ -23,6 +23,8 @@ export function PetHatch({ profile, botTitle, onKept }: { profile: string; botTi
 
   useEffect(() => {
     let live = true
+    // Another bot's Hermes may not draw: nothing is offered until it's asked.
+    setAble(null)
     void canHatch(profile).then(yes => live && setAble(yes))
     return () => {
       live = false
@@ -73,7 +75,17 @@ export function PetHatch({ profile, botTitle, onKept }: { profile: string; botTi
             onKeyDown={e => e.key === 'Enter' && (prompt.trim() || reference) && void draftPet(profile, prompt, reference?.dataUrl ?? null)}
           />
           <div className="pet-hatch-row">
-            <input ref={file} type="file" accept="image/*" hidden onChange={e => pickFile(e.target.files?.[0])} />
+            <input
+              ref={file}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={e => {
+                pickFile(e.target.files?.[0])
+                // Let go, so the same picture can be picked again after Remove Picture.
+                e.currentTarget.value = ''
+              }}
+            />
             <button className="ask-btn" onClick={() => file.current?.click()}>
               {reference ? t('Picture: {name}', { name: reference.name }) : t('Add a Picture…')}
             </button>

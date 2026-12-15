@@ -48,6 +48,7 @@ describe('a new pet’s name', () => {
     expect(nameFromPrompt('a cute sleepy red panda in a scarf')).toBe('Sleepy Red Panda')
     expect(nameFromPrompt('the a of')).toBe('The A Of')
     expect(nameFromPrompt('🐉!!')).toBe('Pet')
+    expect(nameFromPrompt('extraordinary magnificent creature')).toBe('Extraordinary Magnificent')
   })
 })
 
@@ -207,6 +208,23 @@ describe('hatching a pet', () => {
       params: { profile: 'furina', slug: 'kept-not' }
     })
     expect($petHatch.get().step).toBe('idle')
+  })
+
+  it('keeps a hatched pet that couldn’t be deleted, saying so', async () => {
+    const gateway = stubWindow(method => {
+      if (method === 'pet.generate') return new Promise(() => {})
+      if (method === 'pet.hatch') return { ok: true, slug: 'stuck', pet: { enabled: true } }
+      if (method === 'pet.remove') throw new Error('gone away')
+      return { ok: true }
+    })
+    void draftPet('furina', 'owl', null)
+    await Promise.resolve()
+    gateway.send('pet.generate.progress', { token: 'tok', count: 4, index: 0, dataUri: 'data:a' })
+    await letGo()
+    await hatchPet()
+    await letGo()
+    expect($petHatch.get()).toMatchObject({ step: 'hatched', error: 'gone away', pet: { slug: 'stuck' } })
+    $petHatch.set({ ...$petHatch.get(), step: 'idle' })
   })
 
   it('says so when Hermes can’t draw, and lets the person try again', async () => {

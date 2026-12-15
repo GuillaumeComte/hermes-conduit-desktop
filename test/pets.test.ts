@@ -12,6 +12,8 @@ import {
   petKey,
   forgetPets,
   heldPet,
+  $petsAsPictures,
+  showPetsAsPictures,
   type PetInfo
 } from '../src/renderer/src/state/pets'
 import { PET_LINE_MAX, petText, pluginPet } from '../src/renderer/src/plugins/pet'
@@ -168,5 +170,15 @@ describe('a plugin’s line on the pet (ctx.pet)', () => {
     pet.say('still heard')
     expect(warn).not.toHaveBeenCalled()
     warn.mockRestore()
+  })
+})
+
+describe('pets as bots’ pictures', () => {
+  it('is off until turned on', () => {
+    expect($petsAsPictures.get()).toBe(false)
+    showPetsAsPictures(true)
+    expect($petsAsPictures.get()).toBe(true)
+    showPetsAsPictures(false)
+    expect($petsAsPictures.get()).toBe(false)
   })
 })

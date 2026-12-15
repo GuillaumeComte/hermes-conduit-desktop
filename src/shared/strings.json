@@ -71534,6 +71534,21 @@
     "zh-Hans": "宠物的样子",
     "zh-Hant": "寵物的樣子"
   },
+  "Use pets as bots’ pictures": {
+    "de": "Haustiere als Bilder der Bots",
+    "es": "Usar las mascotas como imagen de los bots",
+    "fr": "Utiliser les compagnons comme images des bots",
+    "id": "Pakai peliharaan sebagai gambar bot",
+    "it": "Usa gli animaletti come immagini dei bot",
+    "ja": "ペットをボットの画像にする",
+    "ko": "펫을 봇 사진으로 사용",
+    "pl": "Używaj zwierzątek jako obrazków botów",
+    "pt-BR": "Usar os pets como imagem dos bots",
+    "ru": "Питомцы вместо картинок ботов",
+    "tr": "Evcil hayvanları bot resmi olarak kullan",
+    "zh-Hans": "用宠物作为机器人的头像",
+    "zh-Hant": "用寵物作為機器人的頭像"
+  },
   "Ask {bot}…": {
     "de": "{bot} fragen…",
     "es": "Preguntar a {bot}…",

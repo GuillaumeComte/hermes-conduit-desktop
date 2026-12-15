@@ -362,6 +362,7 @@ export function rankedPets(gallery: PetGallery, query: string, cap = 60): PetGal
 // —— This computer's choices ———————————————————————————————————————————————————
 
 const SHOW_KEY = 'conduit.pets.show'
+const PICTURES_KEY = 'conduit.pets.pictures'
 const SIZE_KEY = 'conduit.pets.size'
 const PLACE_KEY = 'conduit.pets.place'
 
@@ -397,6 +398,29 @@ export const $petsShown = atom<boolean>((() => {
 export function showPets(on: boolean) {
   $petsShown.set(on)
   write(SHOW_KEY, on ? null : 'off')
+}
+
+/**
+ * Whether a bot's pet is its picture on this computer (pets stage 2, Eric 2026-12-14): its face shows its pet,
+ * moving where the face moves (Bots home), in place of its photo, wherever a bot with a pet shows. Off until turned on.
+ */
+export const $petsAsPictures = atom<boolean>((() => {
+  try {
+    return localStorage.getItem(PICTURES_KEY) === 'on'
+  } catch {
+    return false
+  }
+})())
+export function showPetsAsPictures(on: boolean) {
+  $petsAsPictures.set(on)
+  write(PICTURES_KEY, on ? 'on' : null)
+}
+
+/** Whether a face shows its bot's pet as its picture: pets as pictures and pets both on, for the dashboard on screen's bot. */
+export function usePetPicture(host?: string): boolean {
+  const pictures = useStore($petsAsPictures)
+  const shown = useStore($petsShown)
+  return pictures && shown && !host
 }
 
 /** The floating pet's size on this computer, on top of the size its bot's Hermes keeps (`display.pet.scale`). */

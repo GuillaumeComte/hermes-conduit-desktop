@@ -67,12 +67,16 @@ export function nameFromPrompt(prompt: string): string {
     .split(/\s+/)
     .filter(Boolean)
   const kept = words.filter(w => !FILLER.has(w.toLowerCase()))
-  const name = (kept.length ? kept : words)
-    .slice(0, 3)
-    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ')
-    .slice(0, 28)
-    .trim()
+  // Whole words only, up to 28 characters (a first word longer than that is cut).
+  let name = ''
+  for (const word of (kept.length ? kept : words).slice(0, 3).map(w => w.charAt(0).toUpperCase() + w.slice(1))) {
+    const next = name ? `${name} ${word}` : word
+    if (next.length > 28) {
+      if (!name) name = word.slice(0, 28)
+      break
+    }
+    name = next
+  }
   return name || t('Pet')
 }
 
@@ -256,7 +260,13 @@ export async function letGo(): Promise<void> {
   const stops = now.step === 'drafting' ? now.token : now.step === 'hatching' ? now.cancel : null
   if (stops) void gateway.rpc('pet.cancel', { profile: now.profile, token: stops }).catch(() => {})
   if ((now.step === 'hatched' || now.step === 'keeping') && now.pet) {
-    await gateway.rpc('pet.remove', { profile: now.profile, slug: now.pet.slug }).catch(() => {})
+    try {
+      await gateway.rpc('pet.remove', { profile: now.profile, slug: now.pet.slug })
+    } catch (error) {
+      // Still installed: it stays here, saying so, to be let go again or kept.
+      patch({ step: 'hatched', error: failure(error) })
+      return
+    }
   }
   // A stop keeps the looks that came: one can still be picked and hatched.
   if ((now.step === 'drafting' || now.step === 'hatching') && now.drafts.length && now.token) {
