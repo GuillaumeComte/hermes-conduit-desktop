@@ -23,7 +23,7 @@ export function saidLine(answer: unknown, seen: number): PetSaid | null {
   if (typeof id !== 'string' || !id || typeof text !== 'string' || !text.trim()) return null
   if (typeof at !== 'number' || typeof until !== 'number' || !Number.isFinite(at) || !Number.isFinite(until) || until <= at) return null
   // The host's clock may not be this computer's: the line lasts as long as asked, from when it was first read.
-  const line: PetSaid = { id, text: text.trim().slice(0, 140), until: seen + Math.min(120, until - at) * 1000 }
+  const line: PetSaid = { id, text: [...text.trim()].slice(0, 140).join(''), until: seen + Math.min(120, until - at) * 1000 }
   if (tone === 'info' || tone === 'wait' || tone === 'error' || tone === 'success') line.tone = tone
   return line
 }
@@ -45,9 +45,13 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
     }
     let live = true
     let timer: number | undefined
-    const seen = new Map<string, number>()
+    // When each bot's line was first read here, by bot and line id; only the lines still answered are kept.
+    let seen = new Map<string, number>()
     let shown: ReadonlyMap<string, PetSaid> = new Map()
+    let reading = false
     const read = async () => {
+      if (reading) return
+      reading = true
       if (!document.hidden && !unsupported.has(host)) {
         const names = key.split('\n')
         const answers = await Promise.all(
@@ -64,24 +68,37 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
         if (!live) return
         const now = Date.now()
         const next = new Map<string, PetSaid>()
+        const nextSeen = new Map<string, number>()
         names.forEach((name, i) => {
           const id = ((answers[i] as { said?: { id?: unknown } } | null)?.said?.id as string | undefined) ?? ''
-          if (id && !seen.has(id)) seen.set(id, now)
-          const line = saidLine(answers[i], seen.get(id) ?? now)
+          const seenKey = `${name}\n${id}`
+          const first = seen.get(seenKey) ?? now
+          if (id) nextSeen.set(seenKey, first)
+          const line = saidLine(answers[i], first)
           if (line && line.until > now) next.set(name, line)
         })
+        seen = nextSeen
         shown = next
         setLines(current => (sameLines(current, next) ? current : next))
       }
       // Read again on the pace, or as a line shown runs out, whichever is first, so it goes on time.
       const ends = [...shown.values()].map(line => line.until - Date.now())
       const wait = Math.max(250, Math.min(PET_SAID_MS, ...ends.filter(ms => ms > 0)))
+      reading = false
       if (live && !unsupported.has(host)) timer = window.setTimeout(() => void read(), wait)
     }
+    // Shown again: read at once, so a line doesn't linger past its end or wait out the pace.
+    const onVisible = () => {
+      if (document.hidden || !live) return
+      window.clearTimeout(timer)
+      void read()
+    }
+    document.addEventListener('visibilitychange', onVisible)
     void read()
     return () => {
       live = false
       window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [active, key, host])
   return lines

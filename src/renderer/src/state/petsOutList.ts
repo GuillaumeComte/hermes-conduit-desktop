@@ -16,6 +16,13 @@ interface Inputs {
   said?: ReadonlyMap<string, PetSaid>
 }
 
+/** The pets out whose bots are on the dashboard on screen (`bots`): $petsOut is kept per computer, not per dashboard. */
+export function petsOutOn(out: readonly string[], bots: readonly { name?: string }[] | null | undefined): string[] {
+  if (!bots) return []
+  const names = new Set(bots.map(bot => petOutKey(bot.name || 'default')))
+  return out.filter(profile => names.has(petOutKey(profile)))
+}
+
 /**
  * What the main window tells each popped-out pet's window: its bot's name, whether it's at work and on what step (the
  * chat on screen's live, any other chat's from the plugin), whether it failed (the chat on screen's turn alone), and

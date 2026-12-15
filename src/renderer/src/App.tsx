@@ -102,7 +102,7 @@ import { awaitingResponse, emptyTranscript } from './state/transcript'
 import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
-import { petsOutList } from './state/petsOutList'
+import { petsOutList, petsOutOn } from './state/petsOutList'
 import { usePetSaid } from './state/petSaid'
 import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
@@ -3106,8 +3106,9 @@ function Shell({
   const petsOut = usePetStore($petsOut)
   const petsShown = usePetStore($petsShown)
   const shownPetBot = selected.profile ?? chatProfile ?? 'default'
-  // What the on-screen bot and the popped-out ones say through their pets (the plugin's conduit_pet_say).
-  const petSaidBots = useMemo(() => [shownPetBot, ...petsOut], [shownPetBot, petsOut])
+  // What the on-screen bot and the popped-out ones say through their pets (the plugin's conduit_pet_say). The pets out
+  // are kept per computer, so only those whose bots are on the dashboard on screen are asked it.
+  const petSaidBots = useMemo(() => [shownPetBot, ...petsOutOn(petsOut, roster.bots)], [shownPetBot, petsOut, roster.bots])
   const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected)
   const petsOutNow = useMemo(
     () =>
