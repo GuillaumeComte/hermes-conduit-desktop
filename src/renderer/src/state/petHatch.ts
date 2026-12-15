@@ -7,351 +7,270 @@
  * finds it where it was; it can take many minutes. Hermes streams the looks (`pet.generate.progress`) and the
  * rows it draws (`pet.hatch.progress`).
  */
-import { atom } from "nanostores";
-import { t } from "../../../shared/i18n";
-import { gateway } from "../gateway";
-import { isMissingMethod } from "./missingMethod";
-import { rereadPets, type PetInfo } from "./pets";
+import { atom } from 'nanostores'
+import { t } from '../../../shared/i18n'
+import { gateway } from '../gateway'
+import { isMissingMethod } from './missingMethod'
+import { rereadPets, type PetInfo } from './pets'
 
 export interface PetDraft {
-  index: number;
-  dataUri: string;
+  index: number
+  dataUri: string
 }
 
-export type HatchStep =
-  | "idle"
-  | "drafting"
-  | "picking"
-  | "hatching"
-  | "hatched"
-  | "keeping"
-  | "failed";
+export type HatchStep = 'idle' | 'drafting' | 'picking' | 'hatching' | 'hatched' | 'keeping' | 'failed'
 
 export interface PetHatch {
-  step: HatchStep;
+  step: HatchStep
   /** The bot it's for: the picker it was started from. */
-  profile: string;
-  prompt: string;
-  reference: string | null;
-  token: string | null;
+  profile: string
+  prompt: string
+  reference: string | null
+  token: string | null
   /** While hatching: the hatch's own stop token (the drafts' token still names the look). */
-  cancel: string | null;
-  drafts: PetDraft[];
-  picked: number | null;
-  name: string;
+  cancel: string | null
+  drafts: PetDraft[]
+  picked: number | null
+  name: string
   /** While hatching: what Hermes is drawing now. */
-  stage: string | null;
+  stage: string | null
   /** Once hatched: the new pet, played before it's kept. */
-  pet: (PetInfo & { slug: string }) | null;
-  error: string | null;
+  pet: (PetInfo & { slug: string }) | null
+  error: string | null
 }
 
 const IDLE: PetHatch = {
-  step: "idle",
-  profile: "",
-  prompt: "",
+  step: 'idle',
+  profile: '',
+  prompt: '',
   reference: null,
   token: null,
   cancel: null,
   drafts: [],
   picked: null,
-  name: "",
+  name: '',
   stage: null,
   pet: null,
-  error: null,
-};
+  error: null
+}
 
-export const $petHatch = atom<PetHatch>(IDLE);
+export const $petHatch = atom<PetHatch>(IDLE)
 
-const patch = (next: Partial<PetHatch>) =>
-  $petHatch.set({ ...$petHatch.get(), ...next });
+const patch = (next: Partial<PetHatch>) => $petHatch.set({ ...$petHatch.get(), ...next })
 
 /** Words that don't make a name: the pet's prompt is grounding, its first few other words name it until you do. */
-const FILLER = new Set([
-  "a",
-  "an",
-  "and",
-  "at",
-  "by",
-  "cute",
-  "for",
-  "from",
-  "in",
-  "of",
-  "on",
-  "style",
-  "the",
-  "to",
-  "with",
-]);
+const FILLER = new Set(['a', 'an', 'and', 'at', 'by', 'cute', 'for', 'from', 'in', 'of', 'on', 'style', 'the', 'to', 'with'])
 
 export function nameFromPrompt(prompt: string): string {
   const words = prompt
-    .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .split(/\s+/)
-    .filter(Boolean);
-  const kept = words.filter((w) => !FILLER.has(w.toLowerCase()));
+    .filter(Boolean)
+  const kept = words.filter(w => !FILLER.has(w.toLowerCase()))
   const name = (kept.length ? kept : words)
     .slice(0, 3)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ")
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
     .slice(0, 28)
-    .trim();
-  return name || t("Pet");
+    .trim()
+  return name || t('Pet')
 }
 
 /** A `pet.hatch.progress` frame in words: the row being drawn ("waving, 3 of 9"), then putting it together, then saving. */
-export function hatchStageText(
-  frame:
-    | { event?: unknown; state?: unknown; done?: unknown; total?: unknown }
-    | undefined,
-): string | null {
-  if (!frame) return null;
-  if (frame.event === "row" && typeof frame.state === "string" && frame.state) {
-    const done = Number(frame.done);
-    const total = Number(frame.total);
+export function hatchStageText(frame: { event?: unknown; state?: unknown; done?: unknown; total?: unknown } | undefined): string | null {
+  if (!frame) return null
+  if (frame.event === 'row' && typeof frame.state === 'string' && frame.state) {
+    const done = Number(frame.done)
+    const total = Number(frame.total)
     return done > 0 && total > 0
-      ? t("Drawing {pose} ({done} of {total})", {
+      ? t('Drawing {pose} ({done} of {total})', {
           pose: frame.state,
           done,
-          total,
+          total
         })
-      : t("Drawing {pose}", { pose: frame.state });
+      : t('Drawing {pose}', { pose: frame.state })
   }
-  if (frame.event === "compose") return t("Putting it together");
-  if (frame.event === "save") return t("Saving");
-  return null;
+  if (frame.event === 'compose') return t('Putting it together')
+  if (frame.event === 'save') return t('Saving')
+  return null
 }
 
 /** Whether this Hermes has an image model that can draw a pet. Unknown (an older Hermes, a failed read) says yes; the draft says otherwise. */
 export async function canHatch(profile: string): Promise<boolean> {
   try {
-    const answer = await gateway.rpc<{ available?: boolean } | null>(
-      "pet.generate.status",
-      { profile },
-    );
-    return answer?.available !== false;
+    const answer = await gateway.rpc<{ available?: boolean } | null>('pet.generate.status', { profile })
+    return answer?.available !== false
   } catch (error) {
-    return !isMissingMethod(error);
+    return !isMissingMethod(error)
   }
 }
 
 /** Bumped by every new round and every stop: an older call's answer, or its stream, then writes nothing. */
-let round = 0;
+let round = 0
 
-function listen(
-  type: string,
-  take: (payload: Record<string, unknown>) => void,
-): () => void {
-  if (typeof window === "undefined" || !window.conduit?.onEvent)
-    return () => {};
-  return window.conduit.onEvent((event) => {
-    if (
-      event.type === type &&
-      event.payload &&
-      typeof event.payload === "object"
-    )
-      take(event.payload as Record<string, unknown>);
-  });
+function listen(type: string, take: (payload: Record<string, unknown>) => void): () => void {
+  if (typeof window === 'undefined' || !window.conduit?.onEvent) return () => {}
+  return window.conduit.onEvent(event => {
+    if (event.type === type && event.payload && typeof event.payload === 'object') take(event.payload as Record<string, unknown>)
+  })
 }
 
-const failure = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const failure = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Four first looks for the bot's new pet, from words, a picture or both. A hatched pet not yet kept goes first. */
-export async function draftPet(
-  profile: string,
-  prompt: string,
-  reference: string | null,
-): Promise<void> {
-  const words = prompt.trim();
-  if (!words && !reference) return;
-  await letGo();
-  const mine = ++round;
+export async function draftPet(profile: string, prompt: string, reference: string | null): Promise<void> {
+  const words = prompt.trim()
+  if (!words && !reference) return
+  await letGo()
+  const mine = ++round
   $petHatch.set({
     ...IDLE,
-    step: "drafting",
+    step: 'drafting',
     profile,
     prompt: words,
-    reference,
-  });
-  const off = listen("pet.generate.progress", (frame) => {
-    if (mine !== round || $petHatch.get().step !== "drafting") return;
-    if (typeof frame.token === "string" && frame.token)
-      patch({ token: frame.token });
-    if (
-      typeof frame.index !== "number" ||
-      typeof frame.dataUri !== "string" ||
-      !frame.dataUri
-    )
-      return;
-    const drafts = $petHatch.get().drafts;
-    if (drafts.some((d) => d.index === frame.index)) return;
+    reference
+  })
+  const off = listen('pet.generate.progress', frame => {
+    if (mine !== round || $petHatch.get().step !== 'drafting') return
+    if (typeof frame.token === 'string' && frame.token) patch({ token: frame.token })
+    if (typeof frame.index !== 'number' || typeof frame.dataUri !== 'string' || !frame.dataUri) return
+    const drafts = $petHatch.get().drafts
+    if (drafts.some(d => d.index === frame.index)) return
     patch({
-      drafts: [
-        ...drafts,
-        { index: frame.index as number, dataUri: frame.dataUri },
-      ].sort((a, b) => a.index - b.index),
-    });
-  });
+      drafts: [...drafts, { index: frame.index as number, dataUri: frame.dataUri }].sort((a, b) => a.index - b.index)
+    })
+  })
   try {
     const answer = await gateway.rpc<{
-      ok?: boolean;
-      token?: string;
-      drafts?: PetDraft[];
-    } | null>("pet.generate", {
+      ok?: boolean
+      token?: string
+      drafts?: PetDraft[]
+    } | null>('pet.generate', {
       profile,
       prompt: words,
-      style: "auto",
+      style: 'auto',
       count: 4,
-      ...(reference ? { referenceImage: reference } : {}),
-    });
-    if (mine !== round) return;
-    if (!answer?.ok || !answer.token || !answer.drafts?.length)
-      throw new Error(t("Hermes drew no looks."));
+      ...(reference ? { referenceImage: reference } : {})
+    })
+    if (mine !== round) return
+    if (!answer?.ok || !answer.token || !answer.drafts?.length) throw new Error(t('Hermes drew no looks.'))
     patch({
-      step: "picking",
+      step: 'picking',
       token: answer.token,
       drafts: answer.drafts,
       picked: answer.drafts[0]!.index,
-      name: nameFromPrompt(words),
-    });
+      name: nameFromPrompt(words)
+    })
   } catch (error) {
-    if (mine !== round) return;
+    if (mine !== round) return
     patch({
-      step: "failed",
-      error: isMissingMethod(error)
-        ? t("This Hermes can’t hatch pets. They come with a newer Hermes.")
-        : failure(error),
-    });
+      step: 'failed',
+      error: isMissingMethod(error) ? t('This Hermes can’t hatch pets. They come with a newer Hermes.') : failure(error)
+    })
   } finally {
-    off();
+    off()
   }
 }
 
 export function pickDraft(index: number) {
-  if ($petHatch.get().step === "picking") patch({ picked: index });
+  if ($petHatch.get().step === 'picking') patch({ picked: index })
 }
 
 export function nameHatch(name: string) {
-  patch({ name });
+  patch({ name })
 }
 
 /** The picked look hatched into a full pet: installed on the bot's Hermes, not yet the bot's. */
 export async function hatchPet(): Promise<void> {
-  const now = $petHatch.get();
-  const name = now.name.trim();
-  if (
-    now.step !== "picking" ||
-    now.token === null ||
-    now.picked === null ||
-    !name
-  )
-    return;
-  const mine = ++round;
-  const cancel = crypto.randomUUID();
-  patch({ step: "hatching", stage: null, error: null, cancel });
-  const off = listen("pet.hatch.progress", (frame) => {
-    if (mine !== round || $petHatch.get().step !== "hatching") return;
-    const stage = hatchStageText(frame);
-    if (stage) patch({ stage });
-  });
+  const now = $petHatch.get()
+  const name = now.name.trim()
+  if (now.step !== 'picking' || now.token === null || now.picked === null || !name) return
+  const mine = ++round
+  const cancel = crypto.randomUUID()
+  patch({ step: 'hatching', stage: null, error: null, cancel })
+  const off = listen('pet.hatch.progress', frame => {
+    if (mine !== round || $petHatch.get().step !== 'hatching') return
+    const stage = hatchStageText(frame)
+    if (stage) patch({ stage })
+  })
   try {
     const answer = await gateway.rpc<{
-      ok?: boolean;
-      slug?: string;
-      displayName?: string;
-      pet?: PetInfo;
-    } | null>("pet.hatch", {
+      ok?: boolean
+      slug?: string
+      displayName?: string
+      pet?: PetInfo
+    } | null>('pet.hatch', {
       profile: now.profile,
       token: now.token,
       index: now.picked,
       name,
       cancelToken: cancel,
       prompt: now.prompt || name,
-      style: "auto",
-    });
+      style: 'auto'
+    })
     if (mine !== round) {
       // Stopped while Hermes went on: what it made is let go.
-      if (answer?.slug)
-        void gateway
-          .rpc("pet.remove", { profile: now.profile, slug: answer.slug })
-          .catch(() => {});
-      return;
+      if (answer?.slug) void gateway.rpc('pet.remove', { profile: now.profile, slug: answer.slug }).catch(() => {})
+      return
     }
-    if (!answer?.ok || !answer.slug)
-      throw new Error(t("Hermes didn’t hatch it."));
+    if (!answer?.ok || !answer.slug) throw new Error(t('Hermes didn’t hatch it.'))
     patch({
-      step: "hatched",
+      step: 'hatched',
       stage: null,
       pet: {
         ...(answer.pet ?? { enabled: true }),
         enabled: true,
         slug: answer.slug,
-        displayName: answer.displayName ?? name,
-      },
-    });
+        displayName: answer.displayName ?? name
+      }
+    })
   } catch (error) {
-    if (mine !== round) return;
-    patch({ step: "picking", stage: null, error: failure(error) });
+    if (mine !== round) return
+    patch({ step: 'picking', stage: null, error: failure(error) })
   } finally {
-    off();
+    off()
   }
 }
 
 /** The hatched pet made the bot's own. */
 export async function keepHatched(): Promise<void> {
-  const now = $petHatch.get();
-  if (now.step !== "hatched" || !now.pet) return;
-  patch({ step: "keeping", error: null });
+  const now = $petHatch.get()
+  if (now.step !== 'hatched' || !now.pet) return
+  patch({ step: 'keeping', error: null })
   try {
-    await gateway.rpc("pet.select", {
+    await gateway.rpc('pet.select', {
       profile: now.profile,
-      slug: now.pet.slug,
-    });
-    rereadPets();
-    $petHatch.set(IDLE);
+      slug: now.pet.slug
+    })
+    rereadPets()
+    $petHatch.set(IDLE)
   } catch (error) {
-    patch({ step: "hatched", error: failure(error) });
+    patch({ step: 'hatched', error: failure(error) })
   }
 }
 
 /** Stops a round on its way (the looks that came kept) or lets a hatched pet go, deleting it; or, once stopped, starts over. */
 export async function letGo(): Promise<void> {
-  const now = $petHatch.get();
-  round++;
-  const stops =
-    now.step === "drafting"
-      ? now.token
-      : now.step === "hatching"
-        ? now.cancel
-        : null;
-  if (stops)
-    void gateway
-      .rpc("pet.cancel", { profile: now.profile, token: stops })
-      .catch(() => {});
-  if ((now.step === "hatched" || now.step === "keeping") && now.pet) {
-    await gateway
-      .rpc("pet.remove", { profile: now.profile, slug: now.pet.slug })
-      .catch(() => {});
+  const now = $petHatch.get()
+  round++
+  const stops = now.step === 'drafting' ? now.token : now.step === 'hatching' ? now.cancel : null
+  if (stops) void gateway.rpc('pet.cancel', { profile: now.profile, token: stops }).catch(() => {})
+  if ((now.step === 'hatched' || now.step === 'keeping') && now.pet) {
+    await gateway.rpc('pet.remove', { profile: now.profile, slug: now.pet.slug }).catch(() => {})
   }
   // A stop keeps the looks that came: one can still be picked and hatched.
-  if (
-    (now.step === "drafting" || now.step === "hatching") &&
-    now.drafts.length &&
-    now.token
-  ) {
+  if ((now.step === 'drafting' || now.step === 'hatching') && now.drafts.length && now.token) {
     patch({
-      step: "picking",
+      step: 'picking',
       stage: null,
       cancel: null,
       picked: now.picked ?? now.drafts[0]!.index,
-      name: now.name || nameFromPrompt(now.prompt),
-    });
-    return;
+      name: now.name || nameFromPrompt(now.prompt)
+    })
+    return
   }
-  $petHatch.set(IDLE);
+  $petHatch.set(IDLE)
 }
 
 /** A picture picked for the pet to look like, as a data URL Hermes takes (the largest Hermes Desktop sends). */
-export const REFERENCE_MAX_BYTES = 8 * 1024 * 1024;
+export const REFERENCE_MAX_BYTES = 8 * 1024 * 1024
