@@ -132,7 +132,14 @@ export function moveRecords(data: string, from: string, to: string, hermes?: str
       console.warn('Conduit Studio: a moved film’s record couldn’t be read:', (e as Error).message)
       throw new Error(t('Studio couldn’t read the film’s record. Try again in a moment.'))
     }
-    writeWhole(state, movedState(record, from, to, hermes))
+    let fitted: string
+    try {
+      fitted = movedState(record, from, to, hermes)
+    } catch (e) {
+      console.warn('Conduit Studio: a moved film’s record couldn’t be read:', (e as Error).message)
+      throw new Error(t('Studio couldn’t read the film’s record. Try again in a moment.'))
+    }
+    writeWhole(state, fitted)
   }
   const cut = join(data, 'cut.json')
   if (!existsSync(cut)) return
