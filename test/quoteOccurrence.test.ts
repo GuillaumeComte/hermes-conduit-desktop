@@ -1,0 +1,64 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from 'vitest'
+import { cleanDraft } from '../src/shared/composerDrafts'
+import { passageRange } from '../src/renderer/src/state/passageRange'
+import { addingQuote, givenBackSource, parsePartsEnvelope, partsEnvelope } from '../src/renderer/src/state/quote'
+import { QuoteDesk } from '../src/renderer/src/state/quoteDesk'
+
+// Issue 4524: the leftovers of several quotes (issue 1672).
+describe('several quotes', () => {
+  it('marks the showing of a passage that was selected', () => {
+    const row = document.createElement('div')
+    row.innerHTML = '<p>Rotate the keys.</p><p>Then rotate the keys again.</p>'
+    const first = passageRange(row, 'the keys')!
+    const second = passageRange(row, 'the keys', 1)!
+    expect(first.startContainer.textContent).toBe('Rotate the keys.')
+    expect(second.startContainer.textContent).toBe('Then rotate the keys again.')
+    // Past the last showing, the first.
+    expect(passageRange(row, 'the keys', 5)!.startContainer).toBe(first.startContainer)
+  })
+
+  it('keeps words that read as the next quote as the message', () => {
+    const parts = [{ text: 'a' }, { text: 'b' }]
+    const sent = partsEnvelope(parts, '3. > not a quote')
+    expect(sent.endsWith('\n3\\. > not a quote')).toBe(true)
+    expect(parsePartsEnvelope(sent)).toEqual({ parts: [{ quote: 'a', comment: '' }, { quote: 'b', comment: '' }], message: '3. > not a quote' })
+    // Only the next number is escaped.
+    const other = partsEnvelope(parts, '1. > fine')
+    expect(other.endsWith('\n1. > fine')).toBe(true)
+    expect(parsePartsEnvelope(other)?.message).toBe('1. > fine')
+    // As the phone writes it (ChatQuote.swift QuotedPartsEnvelope).
+    expect(parsePartsEnvelope('[Replying to parts of earlier messages]\n1. > a\n\n2. > b\n\n3\\. > mine')?.message).toBe('3. > mine')
+  })
+
+  it('finds the reply a given-back quote came from, latest first, whole before passage', () => {
+    const replies = [
+      { key: 'r1', text: 'Rotate the keys every month.' },
+      { key: 'r2', text: 'Whole answer' },
+      { key: 'r3', text: 'Also: rotate the keys every month.' }
+    ]
+    expect(givenBackSource('Whole answer', replies)).toEqual({ source: 'r2', passage: false })
+    expect(givenBackSource('the keys every', replies)).toEqual({ source: 'r3', passage: true })
+    expect(givenBackSource('Rotate the keys every month.', replies)).toEqual({ source: 'r1', passage: false })
+    expect(givenBackSource('nowhere at all', replies)).toBeNull()
+    // A word or two is in too many replies to say which.
+    expect(givenBackSource('the', replies)).toBeNull()
+  })
+
+  it('publishes a given-back quote with no row for the transcript to place', () => {
+    const desk = new QuoteDesk()
+    desk.publish([{ author: 'H', text: 'given back' }, { author: 'H', text: 'the keys', source: 'r1', passage: true, at: 1 }])
+    expect(desk.get()).toEqual([
+      { n: 1, source: '', text: 'given back', passage: false, at: 0 },
+      { n: 2, source: 'r1', text: 'the keys', passage: true, at: 1 }
+    ])
+  })
+
+  it('keeps which showing was quoted in a stored draft, and moves it when quoted again', () => {
+    const quote = { author: 'H', text: 'the keys', source: 'r1', passage: true as const, at: 1 }
+    expect(cleanDraft({ text: '', attachments: [], quotes: [quote] })?.quotes).toEqual([quote])
+    expect(cleanDraft({ text: '', attachments: [], quotes: [{ ...quote, passage: undefined }] })?.quotes).toEqual([{ author: 'H', text: 'the keys', source: 'r1' }])
+    expect(addingQuote([quote], { ...quote, at: undefined, comment: 'Why?' })).toEqual([{ author: 'H', text: 'the keys', source: 'r1', passage: true, comment: 'Why?' }])
+    expect(addingQuote([{ author: 'H', text: 'the keys' }], quote)).toEqual([quote])
+  })
+})

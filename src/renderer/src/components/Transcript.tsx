@@ -30,8 +30,9 @@ import { openPageInBrowser, saveHostFile, sayIfFailed } from '../state/saveMedia
 import { FileViewer, viewerKind } from './FileViewer'
 import { locale, t } from '@shared/i18n'
 import { sentTime } from '../state/sentTime'
+import { passageRange } from '../state/passageRange'
 import { replySelection } from '../state/replySelection'
-import { blockquote, copyableReply, excerpt, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
+import { blockquote, copyableReply, excerpt, givenBackSource, holdsPassage, parsePartsEnvelope, parseQuotedMessage, parseReplyEnvelope, sameQuotedText, type QuotedPart, type QuoteRequest, type ReplyReference } from '../state/quote'
 import { useQuoteMarks, type QuoteDesk, type QuoteMark } from '../state/quoteDesk'
 import { BoardFollowUps, BoardView } from './BoardView'
 import { LivePageCard } from './LivePages'
@@ -340,7 +341,7 @@ function QuoteMarks({ marks, scroller, inner, rows, onEdit }: { marks: QuoteMark
         // Only a drawn row: a mark never opens the window or unpins the reader from the latest.
         const row = drawnRowElement(container, mark.source)
         if (!row) continue
-        const range = mark.passage ? passageRange(row, mark.text) : null
+        const range = mark.passage ? passageRange(row, mark.text, mark.at) : null
         if (mark.passage && !range) continue
         if (range) ranges.push(range)
         // A row inside a closed <details> is drawn but has no box: no mark.
@@ -415,40 +416,6 @@ export function revealMessage(container: HTMLElement | null, key: string | undef
   el.classList.remove('flash')
   void el.offsetWidth
   el.classList.add('flash')
-}
-
-/** What a passage search skips in a reply: its foot (time and action row) and notes, which aren't the reply's words. */
-const NOT_REPLY_TEXT = '.reply-foot, .message-actions, .message-menu, .read-problem, .followed-up'
-
-/**
- * The range of `passage` in a reply's drawn text, whitespace aside (the
- * selection it was pinned from may have had line breaks between blocks
- * that the text nodes don't), or null when the reply doesn't show it.
- */
-export function passageRange(root: HTMLElement, passage: string): Range | null {
-  const target = passage.replace(/\s+/g, '')
-  if (!target) return null
-  const chars: string[] = []
-  const at: { node: Text; offset: number }[] = []
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: node => (node.parentElement?.closest(NOT_REPLY_TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
-  })
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    const text = node.data
-    for (let i = 0; i < text.length; i++) {
-      if (/\s/.test(text[i]!)) continue
-      chars.push(text[i]!)
-      at.push({ node, offset: i })
-    }
-  }
-  const index = chars.join('').indexOf(target)
-  if (index < 0) return null
-  const start = at[index]!
-  const end = at[index + target.length - 1]!
-  const range = document.createRange()
-  range.setStart(start.node, start.offset)
-  range.setEnd(end.node, end.offset + 1)
-  return range
 }
 
 const PASSAGE_HIGHLIGHT = 'pinned-passage'
@@ -1633,7 +1600,17 @@ export function Transcript({
   /** The chat's quote desk: the quotes waiting in its composer are marked in their replies (issue 1672). */
   quoteDesk?: QuoteDesk
 }) {
-  const quoteMarks = useQuoteMarks(quoteDesk)
+  const deskMarks = useQuoteMarks(quoteDesk)
+  // A quote given back with no row is marked on the reply it's found in (issue 4524).
+  const quoteMarks = useMemo(() => {
+    if (deskMarks.every(m => m.source)) return deskMarks
+    const replies = state.items.flatMap(i => (i.kind === 'assistant' && !i.streaming ? [{ key: i.key, text: i.text }] : []))
+    return deskMarks.flatMap((m): QuoteMark[] => {
+      if (m.source) return [m]
+      const found = givenBackSource(m.text, replies)
+      return found ? [{ ...m, source: found.source, passage: found.passage }] : []
+    })
+  }, [deskMarks, state.items])
   const transcriptInner = useRef<HTMLDivElement>(null)
   const [thinkingShown, setThinkingShown] = useState(false)
   const showsThinking = display.thinking === 'show' || (display.thinking === 'on_request' && thinkingShown)
@@ -2123,14 +2100,14 @@ export function Transcript({
 
   // Right-click on text selected in a finished reply: Copy, Quote, and Pin or Unpin for the passage.
   // Right-click on one of the chat's own notes: Copy and Remove (issue 3696).
-  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; key: string; text: string; note?: true } | null>(null)
+  const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; key: string; text: string; at?: number; note?: true } | null>(null)
   const closeSelectionMenu = useCallback(() => setSelectionMenu(null), [])
   const onContextMenu = (e: React.MouseEvent) => {
     const selected = replySelection()
     const item = selected && state.items.find(i => i.key === selected.key && i.kind === 'assistant')
     if (selected && item && item.kind === 'assistant' && !item.streaming) {
       e.preventDefault()
-      setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text })
+      setSelectionMenu({ x: e.clientX, y: e.clientY, key: selected.key, text: selected.text, ...(selected.at ? { at: selected.at } : {}) })
       return
     }
     // A link or control inside a note keeps its own menu (Copy Link and the like).
@@ -2147,7 +2124,7 @@ export function Transcript({
     const picked = inside ? selection.toString() : ''
     setSelectionMenu({ x: e.clientX, y: e.clientY, key: note.key, text: picked.trim() ? picked : note.text, note: true })
   }
-  const selectionItems = (menu: { key: string; text: string; note?: true }): MessageMenuItem[] => {
+  const selectionItems = (menu: { key: string; text: string; at?: number; note?: true }): MessageMenuItem[] => {
     if (menu.note) {
       return [
         { label: t('Copy'), onSelect: () => void navigator.clipboard.writeText(menu.text) },
@@ -2159,7 +2136,7 @@ export function Transcript({
     const pinnedPassage = pins && reply ? pinForPassage(menu.text, reply, pins.list, state.items) : undefined
     return [
       { label: t('Copy'), onSelect: () => void navigator.clipboard.writeText(menu.text) },
-      ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: menu.text, source: menu.key, passage: true } })) }] : []),
+      ...(onQuote ? [{ label: t('Quote'), onSelect: () => onQuote(quoteRequest({ reply: { author, text: menu.text, source: menu.key, passage: true, ...(menu.at ? { at: menu.at } : {}) } })) }] : []),
       ...(pins && reply
         ? [
             pinnedPassage
