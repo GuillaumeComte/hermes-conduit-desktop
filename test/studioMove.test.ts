@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STUDIO_MOVE_FILE_PATH, STUDIO_MOVE_UPLOAD_PATH } from '../src/main/connection'
-import { bringHere, filmFiles, freeFolder, insideFilm, moveRecords, movedState, sendToHost, settleMove, takeArrivals, type MoveLink } from '../src/main/studio/move'
+import { bringHere, filmFiles, freeFolder, insideFilm, moveRecords, movedState, sendToHost, settleMove, takeArrivals, writeWhole, type MoveLink } from '../src/main/studio/move'
 
 const BASE = '/api/plugins/conduit_push'
 const tmp = () => mkdtempSync(join(tmpdir(), 'studio-move-'))
@@ -93,13 +93,14 @@ describe('moving a film', () => {
     expect(JSON.parse(readFileSync(join(moves, a.move, 'adopted.json'), 'utf8'))).toEqual({ film: 'a1b2c3d4e5' })
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
     expect(freeFolder(join(root, 'films'), 'A/B:C')).toBe(join(root, 'films', 'A-B-C'))
-    // the same film sent again: the first stays the only one, and the sender hears the film is there
+    // the same film sent again: the first stays the only one, and the sender hears why, keeping its own copy
     const again = join(moves, 'fedcba9876543210fedc')
     mkdirSync(join(again, 'staging'), { recursive: true })
     writeFileSync(join(again, 'manifest.json'), JSON.stringify({ film: 'a1b2c3d4e5', folder: 'Anime' }))
     writeFileSync(join(again, 'ready.json'), JSON.stringify({ from: 'C:\\PC\\Anime' }))
     expect(takeArrivals(moves, join(root, 'films'), 'hermes-host', id => id === 'a1b2c3d4e5')).toEqual([])
-    expect(JSON.parse(readFileSync(join(again, 'adopted.json'), 'utf8'))).toEqual({ film: 'a1b2c3d4e5' })
+    expect(existsSync(join(again, 'adopted.json'))).toBe(false)
+    expect(JSON.parse(readFileSync(join(again, 'failed.json'), 'utf8')).why).toMatch(/has this film already/)
     expect(existsSync(join(root, 'films', 'Anime 3'))).toBe(false)
     // two sends ready in the same pass, the engine down for the first: one film
     const two = tmp()
@@ -109,7 +110,8 @@ describe('moving a film', () => {
       writeFileSync(join(two, m, 'ready.json'), JSON.stringify({ from: '/pc/Duel' }))
     }
     expect(takeArrivals(two, join(root, 'films'), 'hermes-host')).toHaveLength(1)
-    expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'adopted.json')))).toHaveLength(1)
+    expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'adopted.json')))).toHaveLength(0)
+    expect(['aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbb'].filter(m => existsSync(join(two, m, 'failed.json')))).toHaveLength(1)
     // a record that can't be read fails the move and leaves nothing among the films
     const bad = tmp()
     mkdirSync(join(bad, 'cccccccccccccccccccc', 'staging', '.conduit-studio'), { recursive: true })
@@ -238,6 +240,32 @@ describe('moving a film', () => {
     }
     await expect(bringHere({ link: saved, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/changed on your Hermes host/)
     expect(posted).toEqual([])
+    // a listing that names one file twice for one that's gone is no copy of the film either
+    lists = 0
+    const doubled: MoveLink = {
+      ...link,
+      http: async <T,>(method: string, path: string, body?: unknown) => {
+        if (method === 'GET' && path.endsWith('/moves/out/a1b2c3d4e5') && ++lists === 2) {
+          const one = { path: '.conduit-studio/state.json', size: files['.conduit-studio/state.json'].length }
+          return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [one, one], bytes: 10 } as T
+        }
+        return link.http<T>(method, path, body)
+      }
+    }
+    await expect(bringHere({ link: doubled, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/changed on your Hermes host/)
+    expect(posted).toEqual([])
+  })
+
+  it('writes a record whole or leaves it as it was, with no part file after a failed rename', () => {
+    const dir = tmp()
+    // a folder in the record's place: the part file is written, the rename refused
+    mkdirSync(join(dir, 'adopted.json', 'x'), { recursive: true })
+    expect(() => writeWhole(join(dir, 'adopted.json'), '{}')).toThrow()
+    expect(existsSync(join(dir, 'adopted.json.part'))).toBe(false)
+    // and a plan the disk won't give fails the move rather than adopt one that points into the folder it left
+    const data = join(tmp(), '.conduit-studio')
+    mkdirSync(join(data, 'cut.json'), { recursive: true })
+    expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow()
   })
 
   it('fails a move whose fitted plan can’t be written, and leaves no part file in the film', () => {

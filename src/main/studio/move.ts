@@ -101,36 +101,37 @@ export function movedState(text: string, from: string, to: string, hermes?: stri
  * A moved film's records fit for its new place: state.json always (one that can't be read stops the move), and the
  * plan in cut.json when it names a path in the old folder (written only then, so its version stays the same otherwise).
  */
-export function moveRecords(data: string, from: string, to: string, hermes?: string): void {
-  // each whole or as it was, as Studio writes its records
-  const write = (file: string, text: string) => {
+/** `file` written whole or left as it was, and no part file stays (for a later move to carry, in a film). */
+export function writeWhole(file: string, text: string): void {
+  try {
+    writeFileSync(`${file}.part`, text)
+    renameSync(`${file}.part`, file)
+  } catch (e) {
     try {
-      writeFileSync(`${file}.part`, text)
-      renameSync(`${file}.part`, file)
-    } catch (e) {
-      // no part file stays in the film for a later move to carry
-      try {
-        rmSync(`${file}.part`, { force: true })
-      } catch {
-        // not a file of ours
-      }
-      throw e
+      rmSync(`${file}.part`, { force: true })
+    } catch {
+      // not a file of ours
     }
+    throw e
   }
+}
+
+export function moveRecords(data: string, from: string, to: string, hermes?: string): void {
   const state = join(data, 'state.json')
-  if (existsSync(state)) write(state, movedState(readFileSync(state, 'utf8'), from, to, hermes))
+  if (existsSync(state)) writeWhole(state, movedState(readFileSync(state, 'utf8'), from, to, hermes))
   const cut = join(data, 'cut.json')
   if (!existsSync(cut)) return
+  // a plan the disk won't give fails the move, as the record does: adopted, it would point into the folder it left
+  const text = readFileSync(cut, 'utf8')
   let moved: string | null = null
   try {
-    const text = readFileSync(cut, 'utf8')
     const fitted = movedState(text, from, to)
     if (fitted !== JSON.stringify(JSON.parse(text), null, 1)) moved = fitted
   } catch {
-    // a plan that can't be read is the film's to fix, as before the move
+    // one that can't be parsed is the film's to fix, as before the move
   }
-  // one that can't be written fails the move, as the record does
-  if (moved !== null) write(cut, moved)
+  // one that can't be written fails the move too
+  if (moved !== null) writeWhole(cut, moved)
 }
 
 /** A free folder for a film in `home`, by its name ("Anime", "Anime 2", …). */
@@ -169,10 +170,10 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film: string; folder: string }
       const { from } = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8')) as { from: string }
-      // sent twice (a retry after a slow engine): the film the first one brought stays the only one, and the
-      // sender hears it's here, so it lets its own copy go as after the first
+      // sent twice (two sends ready in one pass, or the first taken while this one came): the film here stays the
+      // only one, and the sender keeps its own copy, which may hold edits this one doesn't
       if (here(manifest.film) || taken.has(manifest.film)) {
-        settleMove(moves, move, { film: manifest.film })
+        settleMove(moves, move, { why: t('Studio on your Hermes host has this film already, from an earlier send. Bring it here first, then send it again.') })
         continue
       }
       mkdirSync(films, { recursive: true })
@@ -194,14 +195,17 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
 export function settleMove(moves: string, move: string, r: { film: string } | { why: string }): void {
   try {
     // whole or not there: the plugin reads it as soon as it appears
-    const file = join(moves, move, 'film' in r ? 'adopted.json' : 'failed.json')
-    writeFileSync(`${file}.part`, JSON.stringify(r))
-    renameSync(`${file}.part`, file)
-    // the copy is a film now; the move's own files go
-    rmSync(join(moves, move, 'staging'), { recursive: true, force: true })
+    writeWhole(join(moves, move, 'film' in r ? 'adopted.json' : 'failed.json'), JSON.stringify(r))
   } catch (e) {
     // the move's folder went meanwhile, or the disk refused: the engine's next pass tries again
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Conduit Studio engine: a move’s answer couldn’t be written:', (e as Error).message)
+    return
+  }
+  try {
+    // the copy is a film now; the move's own files go (the plugin's sweep takes the folder after a day)
+    rmSync(join(moves, move, 'staging'), { recursive: true, force: true })
+  } catch (e) {
+    console.warn('Conduit Studio engine: a move’s copy couldn’t be removed:', (e as Error).message)
   }
 }
 
@@ -321,7 +325,8 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
       const before = was.get(f?.path)
       return !before || before.size !== f.size || (before.mtime !== undefined && before.mtime !== f.mtime)
     }
-    if (!Array.isArray(again.files) || again.files.length !== was.size || again.files.some(changed))
+    // the same files, each once: a listing that names one twice can't stand in for one that's gone
+    if (!Array.isArray(again.files) || again.files.length !== was.size || new Set(again.files.map(f => f?.path)).size !== was.size || again.files.some(changed))
       throw new Error(t('The film changed on your Hermes host while it was coming here. Try again in a moment.'))
     moveRecords(join(target, '.conduit-studio'), r.from, target, o.hermes)
     await link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`)

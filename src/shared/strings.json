@@ -70813,5 +70813,20 @@
     "tr": "Film buraya gelirken Hermes sunucunda değişti. Birazdan yeniden dene.",
     "zh-Hans": "影片在移到这里的过程中，在你的 Hermes 主机上发生了变化。请稍后再试。",
     "zh-Hant": "影片在移到這裡的過程中，在你的 Hermes 主機上有了變化。請稍後再試。"
+  },
+  "Studio on your Hermes host has this film already, from an earlier send. Bring it here first, then send it again.": {
+    "de": "Studio auf deinem Hermes-Host hat diesen Film schon, von einem früheren Senden. Hol ihn zuerst hierher und sende ihn dann noch einmal.",
+    "es": "Studio en tu host de Hermes ya tiene esta película, de un envío anterior. Tráela aquí primero y luego vuelve a enviarla.",
+    "fr": "Studio sur ton hôte Hermes a déjà ce film, d’un envoi précédent. Ramène-le d’abord ici, puis envoie-le de nouveau.",
+    "id": "Studio di host Hermes kamu sudah punya film ini, dari pengiriman sebelumnya. Bawa ke sini dulu, lalu kirim lagi.",
+    "it": "Studio sul tuo host Hermes ha già questo film, da un invio precedente. Riportalo prima qui, poi invialo di nuovo.",
+    "ja": "Hermes ホストの Studio には、以前の送信でこの映画がすでにあります。先にこちらへ戻してから、もう一度送ってください。",
+    "ko": "Hermes 호스트의 Studio에 이전에 보낸 이 영화가 이미 있습니다. 먼저 이쪽으로 가져온 다음 다시 보내세요.",
+    "pl": "Studio na twoim hoście Hermes ma już ten film z wcześniejszego wysłania. Najpierw przenieś go tutaj, a potem wyślij ponownie.",
+    "pt-BR": "O Studio no seu host do Hermes já tem este filme, de um envio anterior. Traga-o para cá primeiro e depois envie de novo.",
+    "ru": "В Studio на вашем хосте Hermes этот фильм уже есть, с прошлой отправки. Сначала перенесите его сюда, затем отправьте снова.",
+    "tr": "Hermes sunucundaki Studio'da bu film önceki bir gönderimden zaten var. Önce buraya getir, sonra yeniden gönder.",
+    "zh-Hans": "你的 Hermes 主机上的 Studio 已经有这部影片（来自之前的一次发送）。请先把它移到这里，再重新发送。",
+    "zh-Hant": "你的 Hermes 主機上的 Studio 已經有這部影片（來自先前的一次傳送）。請先把它移到這裡，再重新傳送。"
   }
 }
