@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { boardFrom, dialable, mailtoLink, people, placeBoards, sameBoards, share, smsLink, textRecipient, withCurrentLiveCards, type Board } from '../src/renderer/src/state/boards'
 import { namingFiles, splitReply, withoutBoardLines } from '../src/renderer/src/state/media'
 import { copyableReply, sameQuotedText } from '../src/renderer/src/state/quote'
-import { addPendingUser, applyEvent, emptyTranscript, fromHistory } from '../src/renderer/src/state/transcript'
+import { addPendingUser, applyEvent, emptyTranscript, fromHistory, missingBoards } from '../src/renderer/src/state/transcript'
 import type { ToolItem, TranscriptItem, TranscriptState } from '../src/renderer/src/state/transcript'
 
 const stats = { type: 'stats', title: 'Today', stats: [{ label: 'Steps', value: '8,412' }] }
@@ -24,6 +24,17 @@ describe("history rows that name their tool in tool_name alone (a resume's messa
     // Any other stored tool keeps its plain step.
     const other = fromHistory([{ role: 'tool', tool_call_id: 'call_2', tool_name: 'terminal', content: 'ok' } as never])
     expect((other.find(item => item.kind === 'tool') as ToolItem).board).toBeUndefined()
+  })
+
+  it('draws a live conduit_show call with a blank name as its board', () => {
+    // The older shape live: a blank `name`, the tool in `tool_name` (#1892's review).
+    const answer = JSON.stringify({ ok: true, cards: [stats], markdown: '### Today\n\n- **Steps:** 8,412' })
+    let state = applyEvent(emptyTranscript, { type: 'tool.start', payload: { tool_id: 'live_1', name: '', tool_name: 'conduit_show' } })
+    expect(missingBoards(state)).toEqual(['live_1'])
+    state = applyEvent(state, { type: 'tool.complete', payload: { tool_id: 'live_1', result: answer } })
+    const tool = state.items.find(item => item.kind === 'tool') as ToolItem
+    expect(tool.board?.cards).toHaveLength(1)
+    expect(missingBoards(state)).toEqual([])
   })
 })
 

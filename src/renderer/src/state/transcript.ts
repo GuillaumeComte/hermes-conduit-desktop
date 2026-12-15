@@ -978,7 +978,7 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
               ...item,
               status: 'done' as const,
               summary: str(payload.summary) ?? item.summary,
-              board: boardFrom(item.name, payload.result, payload.args) ?? item.board,
+              board: boardFrom(shownToolName(item), payload.result, payload.args) ?? item.board,
               args: toolDetail(payload.args) ?? item.args,
               ...(onUserComputer(payload.args) || item.onUser ? { onUser: true as const, ...(refusedOnUser(payload.result) ? { notRun: true as const } : {}) } : {}),
               result: toolDetail(payload.result) ?? item.result,
@@ -1270,6 +1270,11 @@ export function failPendingUser(state: TranscriptState, error: string, key?: str
   return { ...state, items, turnFrom }
 }
 
+/** The tool a row ran, for its board: an older gateway's blank `name` names it in `tool_name` (#1892's review). */
+function shownToolName(item: ToolItem): string {
+  return item.legacyTitleName ?? item.name
+}
+
 /**
  * History rows of conduit_show calls without their board: session.resume
  * leaves tool answers out. A finished row still under the wrapper's name
@@ -1277,7 +1282,7 @@ export function failPendingUser(state: TranscriptState, error: string, key?: str
  */
 export function missingBoards(state: TranscriptState): string[] {
   return state.items.flatMap(item =>
-    item.kind === 'tool' && !item.board && (item.name.toLowerCase() === SHOW_TOOL || (item.status === 'done' && isWrapperName(item.name))) ? [item.toolId] : []
+    item.kind === 'tool' && !item.board && (shownToolName(item).toLowerCase() === SHOW_TOOL || (item.status === 'done' && isWrapperName(item.name))) ? [item.toolId] : []
   )
 }
 
@@ -1286,7 +1291,7 @@ export function missingToolIds(state: TranscriptState, skip: ReadonlySet<string>
   const ids = new Set<string>()
   for (const item of state.items) {
     if (item.kind !== 'tool' || skip.has(item.toolId)) continue
-    const boardMissing = !item.board && (item.name.toLowerCase() === SHOW_TOOL || (item.status === 'done' && isWrapperName(item.name)))
+    const boardMissing = !item.board && (shownToolName(item).toLowerCase() === SHOW_TOOL || (item.status === 'done' && isWrapperName(item.name)))
     const detailsMissing = item.status === 'done' && !item.result && !item.board
     if (boardMissing || detailsMissing) ids.add(item.toolId)
   }
