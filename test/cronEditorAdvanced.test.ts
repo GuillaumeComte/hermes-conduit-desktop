@@ -167,6 +167,12 @@ describe('the scheduled-job editor’s Advanced section (desktop#1406)', () => {
     type('art')
     expect(folds()).toEqual([])
     expect(rows()).toEqual(['pixel-art'])
+    // One category found still says which.
+    expect(host.querySelector('.job-skill-heading')!.textContent).toBe('Creative')
+    // Enter filters nothing more and doesn't save the job.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    act(() => void search.dispatchEvent(enter))
+    expect(enter.defaultPrevented).toBe(true)
     type('triage')
     expect(rows()).toEqual(['email'])
     type('nothing like it')
