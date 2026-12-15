@@ -60,6 +60,8 @@ describe('replying to a whole reply', () => {
   it('previews in a line without Markdown', () => {
     expect(excerpt('## Plan\n- **first** step\n```\ncode\n```\n1. `two`')).toBe('Plan first step code two')
     expect(excerpt('x'.repeat(300), 10)).toBe('xxxxxxxxxx…')
+    // A numbered task line previews without its checkbox, as a bulleted one does (desktop#1897).
+    expect(excerpt('1. [ ] No')).toBe('No')
   })
 })
 

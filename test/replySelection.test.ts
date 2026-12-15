@@ -4,11 +4,17 @@ import { replySelection } from '../src/renderer/src/state/replySelection'
 
 // A selection dragged into a reply's foot takes only the reply's words, not its time (issue 1205).
 describe('replySelection', () => {
-  function reply(words: string): { body: Text; time: Text } {
+  function reply(words: string): { body: Text; time: Text; name: Text } {
     document.body.innerHTML = ''
     const row = document.createElement('div')
     row.className = 'assistant'
     row.dataset.key = 'r1'
+    const head = document.createElement('div')
+    head.className = 'reply-head'
+    const name = document.createElement('span')
+    name.className = 'reply-name'
+    name.textContent = 'Nova'
+    head.append(name)
     const p = document.createElement('p')
     p.textContent = words
     const foot = document.createElement('div')
@@ -17,9 +23,9 @@ describe('replySelection', () => {
     time.className = 'time'
     time.textContent = 'Yesterday 14:32'
     foot.append(time)
-    row.append(p, foot)
+    row.append(head, p, foot)
     document.body.append(row)
-    return { body: p.firstChild as Text, time: time.firstChild as Text }
+    return { body: p.firstChild as Text, time: time.firstChild as Text, name: name.firstChild as Text }
   }
 
   function select(startNode: Node, start: number, endNode: Node, end: number) {
@@ -59,5 +65,13 @@ describe('replySelection', () => {
     // "the keys" twice, the second chosen.
     select(body, 29, body, 37)
     expect(replySelection()).toEqual({ key: 'r1', text: 'the keys', at: 1 })
+  })
+
+  it("leaves the bot's name out, as a passage's showings do (desktop#1897)", () => {
+    const { body, name } = reply('No rush.')
+    select(name, 0, name, name.length)
+    expect(replySelection()).toBeNull()
+    select(name, 0, body, 2)
+    expect(replySelection()).toEqual({ key: 'r1', text: 'No' })
   })
 })
