@@ -71533,5 +71533,50 @@
     "tr": "Evcil hayvanın görünüşü",
     "zh-Hans": "宠物的样子",
     "zh-Hant": "寵物的樣子"
+  },
+  "Ask {bot}…": {
+    "de": "{bot} fragen…",
+    "es": "Preguntar a {bot}…",
+    "fr": "Demander à {bot}…",
+    "id": "Tanya {bot}…",
+    "it": "Chiedi a {bot}…",
+    "ja": "{bot} に聞く…",
+    "ko": "{bot}에게 묻기…",
+    "pl": "Zapytaj {bot}…",
+    "pt-BR": "Perguntar a {bot}…",
+    "ru": "Спросить {bot}…",
+    "tr": "{bot} botuna sor…",
+    "zh-Hans": "问 {bot}…",
+    "zh-Hant": "問 {bot}…"
+  },
+  "Show Conduit": {
+    "de": "Conduit zeigen",
+    "es": "Mostrar Conduit",
+    "fr": "Afficher Conduit",
+    "id": "Tampilkan Conduit",
+    "it": "Mostra Conduit",
+    "ja": "Conduit を表示",
+    "ko": "Conduit 보기",
+    "pl": "Pokaż Conduit",
+    "pt-BR": "Mostrar o Conduit",
+    "ru": "Показать Conduit",
+    "tr": "Conduit’i göster",
+    "zh-Hans": "显示 Conduit",
+    "zh-Hant": "顯示 Conduit"
+  },
+  "Back in the Window": {
+    "de": "Zurück ins Fenster",
+    "es": "Volver a la ventana",
+    "fr": "Retour dans la fenêtre",
+    "id": "Kembali ke Jendela",
+    "it": "Torna nella finestra",
+    "ja": "ウインドウに戻す",
+    "ko": "창으로 돌려놓기",
+    "pl": "Z powrotem do okna",
+    "pt-BR": "De volta à janela",
+    "ru": "Вернуть в окно",
+    "tr": "Pencereye geri al",
+    "zh-Hans": "放回窗口",
+    "zh-Hant": "放回視窗"
   }
 }

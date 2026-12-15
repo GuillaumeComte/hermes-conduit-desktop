@@ -193,9 +193,18 @@ describe('the floating pet’s chat key across a New Chat’s claim', () => {
     expect(petChatKey({ id: 'abc' }, claimed)).toBe('abc')
   })
 
-  it('keys an unclaimed chat by its id and a selection with neither as nothing', () => {
+  it('keeps a bot’s first Bot Chat key once Hermes names it', () => {
+    const claimed = new Map<string, string>()
+    const botChat = { id: null, profile: 'furina', botChat: true }
+    expect(petChatKey(botChat, claimed)).toBe('new')
+    const next = claimSentSelectionKeepingDraft(botChat, undefined, 'abc', claimed)
+    expect(next.id).toBe('abc')
+    expect(petChatKey(next, claimed)).toBe('new')
+  })
+
+  it('keys an unclaimed chat by its id and a selection with neither as a new chat', () => {
     expect(petChatKey({ id: 'abc' }, new Map())).toBe('abc')
-    expect(petChatKey({ id: null }, new Map())).toBeUndefined()
+    expect(petChatKey({ id: null }, new Map())).toBe('new')
   })
 
   it('keeps only the last 50 claims', () => {
