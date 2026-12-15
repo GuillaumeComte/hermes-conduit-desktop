@@ -949,7 +949,8 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
         items[running] = {
           ...prior,
           ...(name ? { name } : {}),
-          ...(legacyTitleName ? { legacyTitleName } : {}),
+          // A start that names the tool drops an earlier blank start's alias (#1895's review).
+          ...(legacyTitleName ? { legacyTitleName } : name?.trim() ? { legacyTitleName: undefined } : {}),
           context: str(payload.context) ?? str(payload.preview) ?? prior.context
         }
         return { ...state, items }
@@ -1328,7 +1329,7 @@ export function attachBoards(
     const verified = !!unwrapped && !!named && unwrapped.name.toLowerCase() === named.toLowerCase()
     const shownArgs = verified ? unwrapped.arguments : rawArgs
     // A show that answered only {ok: true} drew the cards it was given, so the restore reads them too.
-    const board = item.board ?? (answer === undefined ? null : boardFrom(named ?? item.name, answer, shownArgs))
+    const board = item.board ?? (answer === undefined ? null : boardFrom(named ?? shownToolName(item), answer, shownArgs))
     const result = item.result ?? (answer === undefined ? undefined : toolDetail(answer))
     // A row drawn under another tool's name (an envelope that diverged from its answer) holds
     // that tool's arguments: the page's replace them, as they fill a row that had none.
