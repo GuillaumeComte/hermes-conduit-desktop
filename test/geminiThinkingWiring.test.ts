@@ -199,11 +199,34 @@ describe('a Gemini Live call with a thinking model', () => {
     expect(thinkingStalledRecently('gemini-4-live')).toBe(true)
     await hear(frame({ toolCall: { functionCalls: [{ id: 'call-1', name: 'read_last_reply', args: {} }] } }, 'live-1'))
     expect(thinkingStalledRecently('gemini-4-live')).toBe(false)
+    // Answered on the thinking session, so without scheduling.
+    expect(answered()).toContain('"toolResponse"')
+    expect(answered()).not.toContain('"scheduling"')
     // The dropped handoff never takes over or gets a recap.
     sent = []
     await hear({ type: 'open', id: 'live-2' })
     await hear(frame({ setupComplete: {} }, 'live-2'))
     expect(turns().some(t => t.includes('never called a tool'))).toBe(false)
+    act(() => root.unmount())
+  })
+
+  it('resumes the thinking session with its handle when it drops after a cancelled stall', async () => {
+    const { root } = await mount()
+    await hear({ type: 'open', id: 'live-1' })
+    await hear(frame({ setupComplete: {} }, 'live-1'))
+    await hear(frame({ sessionResumptionUpdate: { resumable: true, newHandle: 'before' } }, 'live-1'))
+    await hear(frame({ serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    await hear(frame({ serverContent: { interactionStatus: 'IN_PROGRESS', turnComplete: true } }, 'live-1'))
+    for (let i = 0; i < 6; i++) await settle()
+    // Updates from the stalled session while the fresh one sets up are kept for a cancel.
+    await hear(frame({ sessionResumptionUpdate: { resumable: true, newHandle: 'during' } }, 'live-1'))
+    await hear(frame({ toolCall: { functionCalls: [{ id: 'call-1', name: 'read_last_reply', args: {} }] } }, 'live-1'))
+    sent = []
+    await hear({ type: 'close', id: 'live-1', code: 1006, reason: '' })
+    for (let i = 0; i < 6; i++) await settle()
+    await hear({ type: 'open', id: `live-${opens}` })
+    expect(setup()).toContain('"handle":"during"')
+    expect(setup()).toContain('thinkingConfig')
     act(() => root.unmount())
   })
 
