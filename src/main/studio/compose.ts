@@ -482,9 +482,9 @@ class Source {
   }
 
   private async spillRange(lo: number, hi: number, file: string): Promise<void> {
-    const fd = openSync(file, 'w+')
-    this.spill = { fd, file, from: lo, n: 0 }
     try {
+      const fd = openSync(file, 'w+')
+      this.spill = { fd, file, from: lo, n: 0 }
       while (this.at < hi) {
         const f = await this.reader.next()
         if (!f) break
