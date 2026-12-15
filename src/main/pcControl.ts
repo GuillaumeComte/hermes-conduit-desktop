@@ -26,6 +26,7 @@ import { adoptBareBots, pcAllowKey, pcAllowed, SCREEN_RECENT_MS } from '../share
 
 import { STOP_KEYS, claimStopKeys, releaseStopKeys } from './pcControlKeys'
 import { deviceFactsChanged } from './thisComputer'
+import { runTalk, type TalkMemory, type TalkMode, type TalkRun } from './talkClick'
 
 export { STOP_KEYS }
 /** The bar stays this long after the last action. */
@@ -391,6 +392,58 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
   } finally {
     running--
     holdBar()
+    if (!running) {
+      const waiting = idleWaiters
+      idleWaiters = []
+      for (const wake of waiting) wake()
+    }
+  }
+}
+
+/** The session Talk, it clicks keeps its window and last scroll under (one user, one session). */
+const TALK_SESSION = 'talk-click'
+const talkMemory: TalkMemory = { lastScroll: null }
+
+/**
+ * Talk, it clicks (talkClick.ts): the user's own short request, run with the same
+ * driver, bar and Stop as a bot's actions. Needs Control from Hermes on and the
+ * driver downloaded; a dry run posts nothing and shows no bar. A request that
+ * isn't an instant command comes back as a prompt for Hermes.
+ */
+export async function runTalkClick(request: { text?: unknown; mode?: unknown; app?: unknown }): Promise<TalkRun | { ok: false; code: string; message: string }> {
+  const text = typeof request?.text === 'string' ? request.text.slice(0, 2100) : ''
+  const mode: TalkMode = request?.mode === 'live' ? 'live' : 'dry-run'
+  const app = typeof request?.app === 'string' ? request.app.slice(0, 120) : ''
+  if (!text.trim()) return { ok: false, code: 'empty', message: 'Say what to do.' }
+  if (!pcControlSettings().on) return { ok: false, code: 'off', message: 'Turn on Control from Hermes in Settings first.' }
+  if (!driverPath()) return { ok: false, code: 'unavailable', message: 'The driver isn’t downloaded on this computer yet.' }
+  const stopsAtStart = stops
+  while (asking.size) await Promise.allSettled([...asking.values()].map(open => open.shown))
+  if (stops !== stopsAtStart) return { ok: false, code: 'stopped', message: 'Stopped.' }
+  running++
+  try {
+    if (mode === 'live') showBar(t('Talk, it clicks'), '', '')
+    executor ??= new Executor(await driver())
+    if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
+    return await runTalk(text, {
+      executor,
+      driver: await driver(),
+      session: TALK_SESSION,
+      app,
+      mode,
+      pointer: screen.getCursorScreenPoint(),
+      // Phase 1 asks nothing on screen yet: a confirm is a no until the card lands.
+      confirm: async () => false,
+      stillCurrent: () => stops === stopsAtStart,
+      memory: talkMemory
+    })
+  } catch (error) {
+    executor = null
+    stopDriver()
+    return { ok: false, code: 'driver', message: `The driver failed: ${(error as Error).message}` }
+  } finally {
+    running--
+    if (mode === 'live') holdBar()
     if (!running) {
       const waiting = idleWaiters
       idleWaiters = []

@@ -71743,5 +71743,20 @@
     "tr": "Şeker",
     "zh-Hans": "糖果",
     "zh-Hant": "糖果"
+  },
+  "Talk, it clicks": {
+    "de": "Sprechen, es klickt",
+    "es": "Habla y hace clic",
+    "fr": "Parlez, il clique",
+    "id": "Bicara, ia mengeklik",
+    "it": "Parla, lui clicca",
+    "ja": "話すとクリック",
+    "ko": "말하면 클릭",
+    "pl": "Mów, a kliknie",
+    "pt-BR": "Fale, ele clica",
+    "ru": "Говорите, оно нажмёт",
+    "tr": "Konuş, o tıklasın",
+    "zh-Hans": "说话，它来点击",
+    "zh-Hant": "說話，它來點擊"
   }
 }
