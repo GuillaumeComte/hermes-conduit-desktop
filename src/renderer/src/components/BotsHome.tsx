@@ -21,6 +21,8 @@ import { Icon } from "./icons";
 import { Orb } from "./Orb";
 import { orbForDoing } from "../state/liveDoing";
 import { FacePet } from "./FacePet";
+import { PetSprite } from "./PetSprite";
+import { usePet, usePetPicture } from "../state/pets";
 import { inviteRowLine, type RoomInvite } from "../state/roomInvites";
 import { copyLine, copyRoom, isOver, type RoomCopy } from "../state/roomCopies";
 import { draftLine, type RoomDraft } from "../state/roomDrafts";
@@ -69,6 +71,25 @@ export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size:
   const url = useFace(useAvatar(bot.name, bot.hasAvatar, host), moving);
   // Its ring is its chat's glow color, as on the phone.
   const color = useContext(GlowContext)(bot.name);
+  // Pets as pictures (Appearance › Pets): the bot's pet in its face, idling where the face moves. The dashboard on
+  // screen's bots only: another dashboard's pets aren't read.
+  const pet = usePet(bot.name, undefined, usePetPicture(host));
+  if (pet) {
+    return (
+      <span
+        className="bot-avatar pet-picture"
+        style={{
+          width: size,
+          height: size,
+          ["--face-ring" as string]: `color-mix(in srgb, ${color} 25%, transparent)`,
+          background: `color-mix(in srgb, ${color} 16%, var(--composer))`,
+        }}
+        aria-hidden="true"
+      >
+        <PetSprite info={pet} state="idle" height={Math.round(size * 0.92)} still={!moving} />
+      </span>
+    );
+  }
   return (
     <span
       className="bot-avatar"
