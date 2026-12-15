@@ -301,6 +301,10 @@ describe('moving a film', () => {
     const data = join(tmp(), '.conduit-studio')
     mkdirSync(join(data, 'cut.json'), { recursive: true })
     expect(() => moveRecords(data, '/pc/Anime', '/srv/Anime')).toThrow(/couldn’t read the film’s plan\. Try again/)
+    // the record too, in words the computer shows in its own language
+    const bare = join(tmp(), '.conduit-studio')
+    mkdirSync(join(bare, 'state.json'), { recursive: true })
+    expect(() => moveRecords(bare, '/pc/Anime', '/srv/Anime')).toThrow(/^Studio couldn’t read the film’s record\. Try again in a moment\.$/)
   })
 
   it('fails a move whose fitted plan can’t be written, and leaves no part file in the film', () => {

@@ -70858,5 +70858,20 @@
     "tr": "Studio filmin planını okuyamadı. Birazdan yeniden dene.",
     "zh-Hans": "Studio 无法读取影片的计划。请稍后再试。",
     "zh-Hant": "Studio 無法讀取影片的計畫。請稍後再試。"
+  },
+  "Studio couldn’t read the film’s record. Try again in a moment.": {
+    "de": "Studio konnte die Daten des Films nicht lesen. Versuch es gleich noch einmal.",
+    "es": "Studio no pudo leer el registro de la película. Vuelve a intentarlo en un momento.",
+    "fr": "Studio n’a pas pu lire le dossier du film. Réessaie dans un instant.",
+    "id": "Studio tidak bisa membaca catatan film. Coba lagi sebentar lagi.",
+    "it": "Studio non è riuscito a leggere i dati del film. Riprova tra un momento.",
+    "ja": "Studio が映画の記録を読み込めませんでした。少ししてからもう一度お試しください。",
+    "ko": "Studio가 영화의 기록을 읽지 못했습니다. 잠시 후 다시 시도하세요.",
+    "pl": "Studio nie mogło odczytać danych filmu. Spróbuj ponownie za chwilę.",
+    "pt-BR": "O Studio não conseguiu ler o registro do filme. Tente de novo daqui a pouco.",
+    "ru": "Studio не удалось прочитать данные фильма. Попробуйте ещё раз чуть позже.",
+    "tr": "Studio filmin kaydını okuyamadı. Birazdan yeniden dene.",
+    "zh-Hans": "Studio 无法读取影片的记录。请稍后再试。",
+    "zh-Hant": "Studio 無法讀取影片的紀錄。請稍後再試。"
   }
 }
