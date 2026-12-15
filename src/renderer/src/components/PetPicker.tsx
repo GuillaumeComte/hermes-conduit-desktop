@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import {
   $petSize,
+  $petsAsPictures,
   $petsShown,
   PET_SIZE_MAX,
   PET_SIZE_MIN,
   choosePet,
   setPetSize,
   showPets,
+  showPetsAsPictures,
   useStore,
   petGallery,
   petStateFor,
@@ -187,6 +189,7 @@ function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { e
  */
 export function PetsSetting({ bot }: { bot: { name: string; title: string } | null }) {
   const shown = useStore($petsShown)
+  const pictures = useStore($petsAsPictures)
   const size = useStore($petSize)
   const profile = bot?.name ?? 'default'
   const title = bot?.title ?? 'Hermes'
@@ -198,6 +201,12 @@ export function PetsSetting({ bot }: { bot: { name: string; title: string } | nu
         <input type="checkbox" role="switch" checked={shown} onChange={e => showPets(e.target.checked)} />
         {t('Show pets on this computer')}
       </label>
+      {shown ? (
+        <label className="toggle" data-setting="appearance.petPictures">
+          <input type="checkbox" role="switch" checked={pictures} onChange={e => showPetsAsPictures(e.target.checked)} />
+          {t('Use pets as bots’ pictures')}
+        </label>
+      ) : null}
       {shown ? (
         <label className="bg-slider pet-size">
           <span className="bg-slider-name">{t('Size')}</span>
