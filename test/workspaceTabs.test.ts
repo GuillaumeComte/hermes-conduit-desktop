@@ -9,6 +9,8 @@ import {
   showsTabStrip,
   stepTab,
   claimSentSelection,
+  claimSentSelectionKeepingDraft,
+  petChatKey,
   savedSelection,
   tabTarget,
   type WorkspaceTabs
@@ -171,5 +173,35 @@ describe('claimSentSelection', () => {
     expect(claimSentSelection(other, 3, 's1')).toBe(other)
     const saved = { ...other, draft: 3, id: 's0' }
     expect(claimSentSelection(saved, 3, 's1')).toBe(saved)
+  })
+})
+
+describe('the floating pet’s chat key across a New Chat’s claim', () => {
+  it('keeps the draft’s key once Hermes names the chat', () => {
+    const claimed = new Map<string, string>()
+    const next = claimSentSelectionKeepingDraft({ id: null, draft: 4, profile: 'furina' }, 4, 'abc', claimed)
+    expect(next.id).toBe('abc')
+    expect(petChatKey(next, claimed)).toBe('draft-4')
+    expect(petChatKey({ id: null, draft: 4 }, claimed)).toBe('draft-4')
+  })
+
+  it('keeps nothing when the send’s draft is no longer on screen', () => {
+    const claimed = new Map<string, string>()
+    const shown = { id: 'other', profile: 'furina' }
+    expect(claimSentSelectionKeepingDraft(shown, 4, 'abc', claimed)).toBe(shown)
+    expect(claimed.size).toBe(0)
+    expect(petChatKey({ id: 'abc' }, claimed)).toBe('abc')
+  })
+
+  it('keys an unclaimed chat by its id and a selection with neither as nothing', () => {
+    expect(petChatKey({ id: 'abc' }, new Map())).toBe('abc')
+    expect(petChatKey({ id: null }, new Map())).toBeUndefined()
+  })
+
+  it('keeps only the last 50 claims', () => {
+    const claimed = new Map<string, string>()
+    for (let i = 0; i < 51; i++) claimSentSelectionKeepingDraft({ id: null, draft: i }, i, `c${i}`, claimed)
+    expect(claimed.size).toBe(50)
+    expect(claimed.has('c0')).toBe(false)
   })
 })
