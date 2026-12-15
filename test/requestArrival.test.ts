@@ -78,6 +78,18 @@ describe('where a card may take the keyboard from', () => {
     // An empty field that isn't the composer (a search box) is still the user's.
     expect(mayTakeFocus(document.querySelector('#search'))).toBe(false)
   })
+  it("never from the other pane's chat or a quote's comment, given the card", () => {
+    document.body.innerHTML = `
+      <main><div class="transcript"><section class="ask" id="card"><span>A question</span></section><button id="copy">Copy</button></div>
+        <div class="composer-wrap"><div class="quote-editor"><textarea aria-label="Comment"></textarea></div><textarea id="main" aria-label="Message"></textarea></div></main>
+      <aside class="beside-chat"><div class="transcript"><button id="beside-copy">Copy</button></div><div class="composer-wrap"><textarea id="beside" aria-label="Message"></textarea></div></aside>`
+    const card = document.querySelector('#card')
+    expect(mayTakeFocus(document.querySelector('#main'), card)).toBe(true)
+    expect(mayTakeFocus(document.querySelector('#copy'), card)).toBe(true)
+    expect(mayTakeFocus(document.querySelector('.quote-editor textarea'), card)).toBe(false)
+    expect(mayTakeFocus(document.querySelector('#beside'), card)).toBe(false)
+    expect(mayTakeFocus(document.querySelector('#beside-copy'), card)).toBe(false)
+  })
 })
 
 describe("a card in the chat on screen, for a screen reader", () => {
@@ -109,6 +121,19 @@ describe("a card in the chat on screen, for a screen reader", () => {
     expect(document.activeElement).toBe(composer)
     show([question('p2', 'What time?')])
     expect(document.activeElement).toBe(title())
+  })
+
+  it('in a window behind another app, waits to be said until the window is used again', () => {
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    const { show } = chat()
+    show([question('p1', 'Which day?')])
+    expect(alert()).toBe('')
+    expect(document.activeElement).not.toBe(title())
+    focused.mockReturnValue(true)
+    act(() => window.dispatchEvent(new Event('focus')))
+    expect(alert()).toBe('Hermes asks: Which day?')
+    expect(document.activeElement).toBe(title())
+    focused.mockRestore()
   })
 
   it('empties its live line after a while, so reading the card meets the question once', () => {

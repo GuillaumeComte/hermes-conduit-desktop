@@ -21,7 +21,7 @@ export function requestAnnouncement(request: PendingRequest): string {
   if (input) return `${t('Input needed')}: ${input.title}`
   if (request.method === 'approval') {
     const { description } = approvalView(request.params)
-    return description ? `${t('Needs your OK')}: ${description}` : t('Needs your OK')
+    return description ? t('Needs your OK: {summary}', { summary: description }) : t('Needs your OK')
   }
   const questions = clarifyQuestions(request.params)
   const first = questions[0]?.question
@@ -33,20 +33,28 @@ export function requestAnnouncement(request: PendingRequest): string {
 const editable = (el: Element): el is HTMLInputElement | HTMLTextAreaElement =>
   el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(el.type))
 
+/** The pane a chat is drawn in: the beside pane's own, else the window's main chat (null). */
+const pane = (el: Element | null | undefined): Element | null => el?.closest('.beside-chat') ?? null
+
 /**
  * Whether a card that just came in may take the keyboard from `active`: from
- * nowhere (the page itself), from the transcript, or from the composer while
- * it's empty; never from a draft, another card, a dialog or menu, or anywhere
- * else in the window (the chats list, Settings).
+ * nowhere (the page itself), from its own chat's transcript, or from that
+ * chat's composer while it's empty; never from a draft, a quote's comment,
+ * another card, a dialog or menu, the other pane's chat (the beside pane's,
+ * or the main one from a card beside), or anywhere else in the window (the
+ * chats list, Settings). `card`: the card's own element, which names its chat;
+ * left out, any transcript and composer count.
  */
-export function mayTakeFocus(active: Element | null): boolean {
+export function mayTakeFocus(active: Element | null, card?: Element | null): boolean {
   if (!active || active === active.ownerDocument.body || active === active.ownerDocument.documentElement) return true
-  if (active.closest('.ask, [role="dialog"], [role="menu"], [role="listbox"]')) return false
+  if (active.closest('.ask, .quote-editor, [role="dialog"], [role="menu"], [role="listbox"]')) return false
+  if (card && pane(active) !== pane(card)) return false
   if (editable(active) || (active instanceof HTMLElement && active.isContentEditable)) {
     const text = editable(active) ? active.value : active.textContent ?? ''
     return text.trim() === '' && !!active.closest('.composer-wrap')
   }
-  return !!active.closest('.transcript')
+  const transcript = active.closest('.transcript')
+  return !!transcript && (!card || card.closest('.transcript') === transcript)
 }
 
 /** How long a card's live line keeps its words, time enough for a screen reader to start on them. */
@@ -76,14 +84,29 @@ export function useRequestArrival(request: PendingRequest, target: RefObject<HTM
     return () => clearTimeout(quiet)
   }, [said])
   useEffect(() => {
-    if (!enabled || met.has(request.id)) return
-    met.add(request.id)
-    // Filled after the line is drawn empty, so the screen reader hears it change.
-    setSaid(requestAnnouncement(request))
     const doc = target.current?.ownerDocument
-    if (!doc || !doc.hasFocus() || !mayTakeFocus(doc.activeElement)) return
-    from.current = doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body ? doc.activeElement : null
-    target.current?.focus({ preventScroll: false })
+    const win = doc?.defaultView
+    if (!enabled || !doc || !win) return
+    // Only while the window is the one in use: a card that comes into a window behind another app (a chat window,
+    // Quick Ask hidden) waits to be said until the window is used again.
+    const arrive = (): boolean => {
+      if (met.has(request.id)) return true
+      if (!doc.hasFocus() || doc.visibilityState === 'hidden') return false
+      met.add(request.id)
+      // Filled after the line is drawn empty, so the screen reader hears it change.
+      setSaid(requestAnnouncement(request))
+      if (mayTakeFocus(doc.activeElement, target.current)) {
+        from.current = doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body ? doc.activeElement : null
+        target.current?.focus({ preventScroll: false })
+      }
+      return true
+    }
+    if (arrive()) return
+    const onFocus = () => {
+      if (arrive()) win.removeEventListener('focus', onFocus)
+    }
+    win.addEventListener('focus', onFocus)
+    return () => win.removeEventListener('focus', onFocus)
   }, [enabled, request.id])
   // A layout effect: its cleanup runs while the card is still on the page, so it can tell it held the keyboard.
   useLayoutEffect(() => {
