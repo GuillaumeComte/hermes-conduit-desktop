@@ -251,6 +251,21 @@ describe.skipIf(!has('ffmpeg') || !has('ffprobe'))('compose and the FFmpeg slots
     expect(n).toBe(6)
   }, 30_000)
 
+  it('a video compose reads its length before it takes its slot', async () => {
+    // a video base made first; then all slots but one held: probing inside the slot would wait on a second one
+    const clip = join(dir, 'slots-clip.mp4')
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x808080:s=64x36:r=24', '-frames:v', '12', ...encodeArgs(24), '-y', clip])
+    const release: (() => void)[] = []
+    const held = Array.from({ length: FF_SLOTS - 1 }, () => ffSlot(() => new Promise<void>(r => release.push(r))))
+    const n = await Promise.race([
+      compose(tools, join(dir, 'slots-clip-out.mp4'), { base: clip, scene: { id: 'v', file: 'slots-clip.mp4', ops: [{ op: 'flip', h: true }] }, files: {}, stage: { w: 64, h: 36 }, fps: 24 }),
+      new Promise<'waited'>(r => setTimeout(() => r('waited'), 20_000))
+    ])
+    release.forEach(r => r())
+    await Promise.all(held)
+    expect(n).toBe(12)
+  }, 30_000)
+
   it.skipIf(process.platform === 'win32')('fails, and gives its slot back, when its encoder dies mid-compose', async () => {
     // FFmpeg that dies at once when it would encode (reading frames from stdin), and is FFmpeg otherwise
     const dying = join(dir, 'ffmpeg-dies')
