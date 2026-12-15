@@ -24,7 +24,7 @@ import type { ConnectionStatus, GatewayEventMessage, KeptHost, KeptHostState, Pe
  */
 export const MAX_KEPT = 11
 /** What the window may ask a kept host over its socket. */
-export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options']
+export const KEPT_RPC_METHODS: readonly string[] = ['profiles.list', 'profiles.get_asset', 'groups.list', 'model.options', 'pet.info.meta', 'pet.info']
 /**
  * The one change a kept socket takes: a bot's look in Hermes' `ui_meta['hermes-bots']` and nothing
  * else in that call, so a category filed or renamed on the combined Bots grid reaches another
@@ -246,7 +246,8 @@ export class KeptHosts {
 
   /**
    * A read over a kept host's socket: only what lists that host's bots, reads their pictures, lists its group chats
-   * and lists its models (a far scheduled job's model picker); and a bot's look (keptRpcWritable).
+   * and lists its models (a far scheduled job's model picker), reads its bots' pets (the small pet by a far bot's
+   * face); and a bot's look (keptRpcWritable).
    */
   async rpc<T>(url: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
     if (!KEPT_RPC_METHODS.includes(method) && !keptRpcWritable(method, params)) throw new Error('Only reads can go to another dashboard.')

@@ -282,7 +282,13 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
           {open && firstRequest ? <RequestCard request={firstRequest} chatTitle={chatTitle} /> : null}
           {open && more > 0 && onOpenNeeds ? (
             <button className="link pet-more" onClick={onOpenNeeds}>
-              {firstRequest ? t('{count} more need you', { count: more }) : t('{count} need you', { count: more })}
+              {firstRequest
+                ? more === 1
+                  ? t('{count} more needs you', { count: more })
+                  : t('{count} more need you', { count: more })
+                : more === 1
+                  ? t('{count} needs you@@one', { count: more })
+                  : t('{count} need you', { count: more })}
             </button>
           ) : null}
         </div>

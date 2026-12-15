@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
-import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, petRow, type PetInfo, type PetState } from '../state/pets'
+import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, petRow, petSmoothed, type PetInfo, type PetState } from '../state/pets'
 
 /**
  * A bot's pet, drawn from its petdex sheet: the row for its pose, stepping
@@ -43,7 +43,8 @@ export const PetSprite = memo(function PetSprite({
     const dpr = Math.min(3, window.devicePixelRatio || 1)
     element.width = Math.round(width * dpr)
     element.height = Math.round(height * dpr)
-    context.imageSmoothingEnabled = false
+    context.imageSmoothingEnabled = petSmoothed(element.height, frameH)
+    context.imageSmoothingQuality = 'high'
     let drawn = -1
     const draw = (frame: number) => {
       if (frame === drawn || !image.complete || !image.naturalWidth) return
