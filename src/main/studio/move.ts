@@ -100,17 +100,25 @@ export function movedState(text: string, from: string, to: string, hermes?: stri
  * plan in cut.json when it names a path in the old folder (written only then, so its version stays the same otherwise).
  */
 export function moveRecords(data: string, from: string, to: string, hermes?: string): void {
+  // each whole or as it was, as Studio writes its records
+  const write = (file: string, text: string) => {
+    writeFileSync(`${file}.part`, text)
+    renameSync(`${file}.part`, file)
+  }
   const state = join(data, 'state.json')
-  if (existsSync(state)) writeFileSync(state, movedState(readFileSync(state, 'utf8'), from, to, hermes))
+  if (existsSync(state)) write(state, movedState(readFileSync(state, 'utf8'), from, to, hermes))
   const cut = join(data, 'cut.json')
   if (!existsSync(cut)) return
+  let moved: string | null = null
   try {
     const text = readFileSync(cut, 'utf8')
-    const moved = movedState(text, from, to)
-    if (moved !== JSON.stringify(JSON.parse(text), null, 1)) writeFileSync(cut, moved)
+    const fitted = movedState(text, from, to)
+    if (fitted !== JSON.stringify(JSON.parse(text), null, 1)) moved = fitted
   } catch {
     // a plan that can't be read is the film's to fix, as before the move
   }
+  // one that can't be written fails the move, as the record does
+  if (moved !== null) write(cut, moved)
 }
 
 /** A free folder for a film in `home`, by its name ("Anime", "Anime 2", …). */

@@ -435,12 +435,15 @@ describe('what Home and the view read of a production', () => {
     writeFileSync(join(p.data, 'cut.json'), JSON.stringify({ scenes: [{ id: 'a' }, { id: 'bb' }] }))
     expect(p.plan().scenes.map(s => s.id)).toEqual(['a', 'bb'])
     expect(p.planVersion()).not.toBe(v1)
-    // the same size, its time put back as a coarse disk would leave it: still read again
-    const file = join(p.data, 'cut.json')
-    const { mtime } = statSync(file)
-    writeFileSync(file, JSON.stringify({ scenes: [{ id: 'a' }, { id: 'cc' }] }))
-    utimesSync(file, mtime, mtime)
-    expect(p.plan().scenes.map(s => s.id)).toEqual(['a', 'cc'])
+    // the same size, its time put back as a coarse disk would leave it: still read again (by its change time; on
+    // Windows that is the creation time, and the folder's watcher drops the cache instead)
+    if (process.platform !== 'win32') {
+      const file = join(p.data, 'cut.json')
+      const { mtime } = statSync(file)
+      writeFileSync(file, JSON.stringify({ scenes: [{ id: 'a' }, { id: 'cc' }] }))
+      utimesSync(file, mtime, mtime)
+      expect(p.plan().scenes.map(s => s.id)).toEqual(['a', 'cc'])
+    }
     // the same render and agents the view would say
     const v = p.view('', null)
     expect(p.glance()).toEqual({ rendering: v.rendering, working: [] })

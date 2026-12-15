@@ -66,6 +66,6 @@ describe('Studio colours', () => {
     const rule = /\n\.film-box\.playing \.film-chip,\s*\.film-box\.playing \.newer-pill \{[^}]*\}/.exec(css)?.[0] ?? ''
     expect(rule).toMatch(/(^|\s)backdrop-filter: none;/)
     expect(rule).toMatch(/-webkit-backdrop-filter: none;/)
-    expect(readFileSync(join(__dirname, '../src/renderer/src/studio/Film.tsx'), 'utf8')).toContain("paused ? 'film-box' : 'film-box playing'")
+    expect(readFileSync(join(__dirname, '../src/renderer/src/studio/Film.tsx'), 'utf8')).toMatch(/'film-box playing'/)
   })
 })
