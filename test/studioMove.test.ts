@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -156,6 +156,35 @@ describe('moving a film', () => {
     expect(existsSync(join(root, 'films', 'Broken'))).toBe(false)
   })
 
+  it('takes a move by renaming its ready.json, so a move the plugin stopped is never taken, nor a taken one stopped', () => {
+    const root = tmp()
+    const moves = join(root, 'engine', 'moves')
+    const move = (m: string, film: string, folder: string) => {
+      mkdirSync(join(moves, m, 'staging', '.conduit-studio'), { recursive: true })
+      writeFileSync(join(moves, m, 'staging', '.conduit-studio', 'state.json'), JSON.stringify({ id: film }))
+      writeFileSync(join(moves, m, 'manifest.json'), JSON.stringify({ film, folder }))
+      writeFileSync(join(moves, m, 'ready.json'), JSON.stringify({ from: `/pc/${folder}` }))
+      return join(moves, m)
+    }
+    // taken: ready.json is the engine's now (the plugin's stop finds no ready.json to rename, and refuses)
+    const one = move('11111111111111111111', 'a1a1a1a1a1', 'One')
+    const [a] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    expect(a.folder).toBe(join(root, 'films', 'One'))
+    expect(existsSync(join(one, 'ready.json'))).toBe(false)
+    expect(JSON.parse(readFileSync(join(one, 'taken.json'), 'utf8'))).toEqual({ from: '/pc/One' })
+    // stopped: the plugin renamed ready.json first, so the engine leaves it
+    const two = move('22222222222222222222', 'b2b2b2b2b2', 'Two')
+    renameSync(join(two, 'ready.json'), join(two, 'stopped.json'))
+    expect(takeArrivals(moves, join(root, 'films'), 'hermes-host')).toEqual([])
+    expect(existsSync(join(root, 'films', 'Two'))).toBe(false)
+    // taken by an engine that stopped before its folder went among the films: the next pass finishes it
+    const three = move('33333333333333333333', 'c3c3c3c3c3', 'Three')
+    renameSync(join(three, 'ready.json'), join(three, 'taken.json'))
+    const [c] = takeArrivals(moves, join(root, 'films'), 'hermes-host')
+    expect(c.film).toBe('c3c3c3c3c3')
+    expect(c.folder).toBe(join(root, 'films', 'Three'))
+  })
+
   it('reads and writes only inside the film, whatever the other side names', async () => {
     expect(['cuts/a.mp4', '.conduit-studio/state.json'].every(insideFilm)).toBe(true)
     expect(['../x', 'a/../../x', '/etc/passwd', 'C:/x', 'a\\b', '', 'a//b', './a'].some(insideFilm)).toBe(false)
@@ -209,6 +238,27 @@ describe('moving a film', () => {
     // the engine's refusal is said
     state = 'failed'
     await expect(sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })).rejects.toThrow(/couldn’t take/)
+  })
+
+  it('waits for the engine’s answer when a done’s answer was lost but the host had taken the film', async () => {
+    const folder = film()
+    let stops = 0
+    const link: MoveLink = {
+      http: async <T,>(method: string, path: string) => {
+        if (path === `${BASE}/studio/moves`) return { move: '0123456789abcdef0123', need: [], need_bytes: 0, reused_bytes: 0, free_bytes: 10 ** 10, fits: true } as T
+        // the done went through, its answer didn't
+        if (path.endsWith('/done')) throw Object.assign(new Error('timed out'), { code: 0 })
+        if (method === 'DELETE') {
+          stops++
+          throw Object.assign(new Error('The host is taking that film already'), { code: 409 })
+        }
+        return { state: 'adopted', film: 'a1b2c3d4e5' } as T
+      },
+      studioFile: async () => new Response(''),
+      upload: async () => ({ ok: true })
+    }
+    expect(await sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })).toBe('moved')
+    expect(stops).toBe(1)
   })
 
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {

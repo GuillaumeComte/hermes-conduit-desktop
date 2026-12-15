@@ -166,7 +166,7 @@ export function freeFolder(home: string, name: string): string {
   }
 }
 
-/** A move that arrived whole on the host and waits for the engine (the plugin wrote ready.json). */
+/** A move that arrived whole on the host and the engine took (the plugin wrote ready.json; the engine renamed it taken.json). */
 export interface Arrival {
   move: string
   film: string
@@ -189,10 +189,20 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
   }
   for (const move of names) {
     const dir = join(moves, move)
-    if (!existsSync(join(dir, 'ready.json')) || existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
+    if (existsSync(join(dir, 'adopted.json')) || existsSync(join(dir, 'failed.json'))) continue
+    const claim = join(dir, 'taken.json')
+    if (existsSync(join(dir, 'ready.json'))) {
+      // the move is the engine's once ready.json is renamed: the plugin stops a move by renaming the same file, so
+      // exactly one of the two wins, and a move stopped meanwhile is never taken (nor a taken one stopped)
+      try {
+        renameSync(join(dir, 'ready.json'), claim)
+      } catch {
+        continue
+      }
+    } else if (!existsSync(claim)) continue // still coming (a taken one with no answer is the engine's, stopped midway)
     try {
       const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as { film: string; folder: string }
-      const { from } = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8')) as { from: string }
+      const { from } = JSON.parse(readFileSync(claim, 'utf8')) as { from: string }
       // sent twice (two sends ready in one pass, or the first taken while this one came): the film here stays the
       // only one, and the sender keeps its own copy, which may hold edits this one doesn't
       if (here(manifest.film) || taken.has(manifest.film)) {
@@ -276,7 +286,12 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     files.push({ ...f, sha256: await sha256File(join(film.folder, ...f.path.split('/'))) })
   }
   const r = await link.http<{ move: string; need: string[]; need_bytes: number; reused_bytes: number; free_bytes: number; fits: boolean }>('POST', `${BASE}/studio/moves`, { film: film.id, title: film.title, folder: film.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), files }, 300_000)
-  const drop = () => link.http('DELETE', `${BASE}/studio/moves/${r.move}`).catch(() => {})
+  // true when the move is stopped (or never got far), false when the host's engine had taken it already (409)
+  const drop = () =>
+    link.http('DELETE', `${BASE}/studio/moves/${r.move}`).then(
+      () => true,
+      (e: unknown) => (e as { code?: number }).code !== 409
+    )
   // the host asks only for files this side listed; anything else is never read
   const sent = new Set(files.map(f => f.path))
   if (!Array.isArray(r.need) || r.need.some(p => typeof p !== 'string' || !sent.has(p))) {
@@ -298,8 +313,8 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     }
     await link.http('POST', `${BASE}/studio/moves/${r.move}/done`, { from: film.folder })
   } catch (e) {
-    await drop()
-    throw e
+    // a done whose answer was lost may have handed the film over: then it's the engine's, and its answer is waited for
+    if (await drop()) throw e
   }
   const until = Date.now() + MOVE_WAIT_MS
   while (Date.now() < until) {
