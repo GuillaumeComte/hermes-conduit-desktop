@@ -84,6 +84,8 @@ export function serveHostPages(dashboardFor: (key: string) => ShownDashboard | n
     let from: string | undefined
     try {
       from = details.frame?.url || details.webContents?.getURL()
+      // An about:blank, about:srcdoc or blob: frame takes its page's origin: it asks as that page.
+      if (from && /^(about|blob):/.test(from)) from = details.webContents?.getURL() || from
     } catch {
       // The frame is gone.
     }
