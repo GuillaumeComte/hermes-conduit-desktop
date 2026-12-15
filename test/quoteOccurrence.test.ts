@@ -41,8 +41,21 @@ describe('several quotes', () => {
     expect(givenBackSource('the keys every', replies)).toEqual({ source: 'r3', passage: true })
     expect(givenBackSource('Rotate the keys every month.', replies)).toEqual({ source: 'r1', passage: false })
     expect(givenBackSource('nowhere at all', replies)).toBeNull()
-    // A word or two is in too many replies to say which.
+    // A word or two is in too many replies to say which, unless it's a whole line of one.
     expect(givenBackSource('the', replies)).toBeNull()
+  })
+
+  it('finds a short given-back quote by a whole line, and marks that line', () => {
+    const replies = [
+      { key: 'r1', text: 'Pick one:\nYes' },
+      { key: 'r2', text: 'Yes-men aside, pick one:\n> - Yes\nNo' }
+    ]
+    // The latest reply holding it as a line; its first showing is inside Yes-men, so the mark goes to the second.
+    expect(givenBackSource('Yes', replies)).toEqual({ source: 'r2', passage: true, at: 1 })
+    expect(givenBackSource('No', replies)).toEqual({ source: 'r2', passage: true, at: 0 })
+    // Only an earlier reply holds it as a line.
+    expect(givenBackSource('Yes', [replies[0]!, { key: 'r3', text: 'Yesterday it ran.' }])).toEqual({ source: 'r1', passage: true, at: 0 })
+    expect(givenBackSource('Yes', [{ key: 'r3', text: 'Yesterday it ran.' }])).toBeNull()
   })
 
   it('publishes a given-back quote with no row for the transcript to place', () => {

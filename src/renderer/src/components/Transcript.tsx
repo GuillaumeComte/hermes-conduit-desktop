@@ -1608,7 +1608,7 @@ export function Transcript({
     return deskMarks.flatMap((m): QuoteMark[] => {
       if (m.source) return [m]
       const found = givenBackSource(m.text, replies)
-      return found ? [{ ...m, source: found.source, passage: found.passage }] : []
+      return found ? [{ ...m, source: found.source, passage: found.passage, at: found.at ?? m.at }] : []
     })
   }, [deskMarks, state.items])
   const transcriptInner = useRef<HTMLDivElement>(null)

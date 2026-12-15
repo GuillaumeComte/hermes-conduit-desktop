@@ -48,7 +48,7 @@ export function excerpt(markdown: string, limit = 200): string {
     if (length > limit) break
     let line = raw.trim()
     if (line.startsWith('```') || line.startsWith('~~~')) continue
-    line = line.replace(/^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?/, '')
+    line = drawnLine(line)
     line = line.replace(/\*\*|__|`/g, '')
     if (line) {
       words.push(line)
@@ -310,15 +310,55 @@ export function ownWords(content: string): string {
  * so its mark shows again: the latest reply that is the quote whole, else the latest that holds it as a passage, as
  * the phone finds it (quotedReplyMessageID). Null when none does.
  */
-export function givenBackSource(text: string, replies: readonly { key: string; text: string }[]): { source: string; passage: boolean } | null {
+export function givenBackSource(
+  text: string,
+  replies: readonly { key: string; text: string }[]
+): { source: string; passage: boolean; at?: number } | null {
   const quote = withoutBoardLines(text)
   for (let i = replies.length - 1; i >= 0; i--) {
     if (sameQuotedText(withoutBoardLines(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: false }
   }
   for (let i = replies.length - 1; i >= 0; i--) {
-    if (holdsPassage(withoutBoardLines(replies[i]!.text), quote)) return { source: replies[i]!.key, passage: true }
+    const reply = withoutBoardLines(replies[i]!.text)
+    if (!holdsPassage(reply, quote)) continue
+    // A short one is found as a whole line: marked there, not where its letters start a longer word earlier.
+    const at = wholeLineShowing(reply, quote)
+    return at === undefined ? { source: replies[i]!.key, passage: true } : { source: replies[i]!.key, passage: true, at }
   }
   return null
+}
+
+/** A Markdown line as it's drawn: without its quote marks, heading, list mark or checkbox. */
+export function drawnLine(line: string): string {
+  return line.trim().replace(/^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?/, '')
+}
+
+/** As a selection reads the words: a link as its text, Markdown's emphasis and code marks not drawn. */
+function foldDrawn(text: string): string {
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Which showing of a short passage, from 0 as passageRange counts them (whitespace aside), is the reply's first
+ * whole line of it. Undefined for a longer passage, or one no line holds whole.
+ */
+export function wholeLineShowing(reply: string, passage: string): number | undefined {
+  const wanted = foldDrawn(passage)
+  if (!wanted || [...wanted].length >= MIN_PASSAGE) return undefined
+  const lines = reply.split(/\r?\n/)
+  const index = lines.findIndex(line => foldDrawn(drawnLine(line)) === wanted)
+  if (index < 0) return undefined
+  const bare = (text: string) => text.replace(/\s+/g, '')
+  const before = bare(lines.slice(0, index).map(line => foldDrawn(drawnLine(line))).join(''))
+  const target = bare(wanted)
+  const through = before + target
+  let count = 0
+  for (let i = through.indexOf(target); i >= 0 && i < before.length; i = through.indexOf(target, i + 1)) count++
+  return count
 }
 
 /** Shorter passages are too common to find their reply by. */
@@ -326,19 +366,13 @@ const MIN_PASSAGE = 4
 
 /** Whether `reply` holds `passage`, whitespace folded: a selection spans lines as drawn (issue 1672). */
 export function holdsPassage(reply: string, passage: string): boolean {
-  // As a selection reads the words: a link as its text, Markdown's emphasis and code marks not drawn.
-  const fold = (text: string) =>
-    text
-      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/[*_`~]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
+  const fold = foldDrawn
   const wanted = fold(passage)
   if (!wanted) return false
   // A word or two is in too many replies to say which one it came from, unless it's a whole line of one, read
-  // without its heading, quote or list mark, as its mark is drawn (`Yes`, `No`; hermes-conduit#4660).
+  // as it's drawn (drawnLine: without its quote marks, heading, list mark or checkbox) (`Yes`, `No`; hermes-conduit#4660).
   if ([...wanted].length < MIN_PASSAGE) {
-    return reply.split(/\r?\n/).some(line => fold(line.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, '')) === wanted)
+    return reply.split(/\r?\n/).some(line => fold(drawnLine(line)) === wanted)
   }
   return fold(reply).includes(wanted)
 }

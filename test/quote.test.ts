@@ -209,5 +209,9 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
     expect(holdsPassage('# Yes\nThat works.', 'Yes')).toBe(true)
     expect(holdsPassage('- **No**', 'No')).toBe(true)
     expect(holdsPassage('Yesterday it rained.', 'Yes')).toBe(false)
+    // Nested quote marks, a quoted list and a checkbox are drawn away too, as excerpt reads a line.
+    expect(holdsPassage('> > Yes', 'Yes')).toBe(true)
+    expect(holdsPassage('>- No', 'No')).toBe(true)
+    expect(holdsPassage('- [x] Yes', 'Yes')).toBe(true)
   })
 })
