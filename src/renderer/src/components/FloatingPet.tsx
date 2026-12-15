@@ -21,7 +21,7 @@ import {
   useStore,
   type PetActivity
 } from '../state/pets'
-import { popsOut } from '@shared/petWindows'
+import { popsOut, type PetSaid } from '@shared/petWindows'
 import { PetSprite } from './PetSprite'
 import { RequestCard } from './RequestCard'
 
@@ -43,6 +43,8 @@ interface Props {
   chatTitle?: string
   /** The chat on screen: another one shown, even the same bot's, is no turn ending. */
   chatId?: string
+  /** What the bot is saying through its pet (the plugin's conduit_pet_say). */
+  said?: PetSaid
 }
 
 /**
@@ -53,13 +55,14 @@ interface Props {
  *
  * Its bubble shows what waits on you: the chat's approval or question, to
  * answer right there, and how many more wait in Needs you; plugins' lines
- * (`ctx.pet.say`) under their names. A click on the pet opens or closes it.
+ * (`ctx.pet.say`) under their names; and what the bot itself says through
+ * its pet (the plugin's `conduit_pet_say`). A click on the pet opens or closes it.
  *
  * Dragged past the window's edge and let go, it pops out into a window of its
  * own over every app (PetWindow), and the main window shows no pet for that
  * bot until it's dropped back in (pets stage 2).
  */
-export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId }: Props) {
+export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, said }: Props) {
   const shown = useStore($petsShown)
   // Only the main window's pets pop out: a dashboard window's bots are another Hermes'.
   const out = isOut(useStore($petsOut), profile) && canPopOut()
@@ -107,8 +110,10 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   // A plugin's line shows when nothing of the bot's own waits on you, the newest one only, as in Hermes Desktop.
   const newest = lines.filter(line => !line.until || line.until > Date.now()).at(-1)
   const liveLines = newest && !(open && firstRequest) ? [newest] : []
+  // The bot's own line goes above plugins' lines, and makes way for a request being answered too.
+  const saidNow = said && !(open && firstRequest) ? said : null
   const more = Math.max(0, needsCount - (firstRequest ? 1 : 0))
-  const bubble = (open && (!!firstRequest || more > 0)) || liveLines.length > 0
+  const bubble = (open && (!!firstRequest || more > 0)) || liveLines.length > 0 || !!saidNow
   // The bubble opens on the side with room: above the pet unless it sits near the top.
   const below = at.y < view.height / 2
 
@@ -158,6 +163,11 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     <div className={`floating-pet${drag ? ' dragging' : ''}${leaving ? ' leaving' : ''}`} style={{ left: at.x, top: at.y, width, height }}>
       {bubble ? (
         <div className={`pet-bubble${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`} role="status">
+          {saidNow ? (
+            <div className={`pet-line pet-said${saidNow.tone ? ` ${saidNow.tone}` : ''}`}>
+              <span>{saidNow.text}</span>
+            </div>
+          ) : null}
           {liveLines.map(line => (
             <div key={`${line.pluginId}\n${line.id}`} className={`pet-line${line.tone ? ` ${line.tone}` : ''}`}>
               <span className="pet-line-from">{line.pluginName}</span>

@@ -14,6 +14,15 @@ export interface PetOutActivity {
   failed?: boolean
 }
 
+/** A line the bot said through its pet (the plugin's `conduit_pet_say`), shown in the pet's bubble. */
+export interface PetSaid {
+  id: string
+  text: string
+  tone?: 'info' | 'wait' | 'error' | 'success'
+  /** When it stops showing, on this computer's clock (ms since 1970). */
+  until: number
+}
+
 /** One popped-out pet, as the main window tells it. */
 export interface PetOut {
   /** The bot's profile on the dashboard on screen. */
@@ -22,6 +31,8 @@ export interface PetOut {
   activity: PetOutActivity
   /** How many things of this bot's wait on you. */
   needs: number
+  /** What the bot is saying through its pet now. */
+  said?: PetSaid
   /** Where it was dropped (screen px, the pointer), for one just popped out. */
   at?: { x: number; y: number }
 }

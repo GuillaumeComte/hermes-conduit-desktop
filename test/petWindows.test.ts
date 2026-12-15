@@ -86,3 +86,29 @@ describe('Quick Ask from a pet', () => {
     expect(aimedPlace({}, 'default', bots)).toBeNull()
   })
 })
+
+describe('what a bot says through its pet', () => {
+  it('lasts as long as the bot asked, from when it was first read here', async () => {
+    const { saidLine, petSaidPath } = await import('../src/renderer/src/state/petSaid')
+    expect(saidLine({ said: { id: 'a', text: ' On it ', tone: 'wait', at: 5000, until: 5020 } }, 1000)).toEqual({ id: 'a', text: 'On it', tone: 'wait', until: 21000 })
+    expect(saidLine({ said: { id: 'a', text: 'Hi', tone: 'loud', at: 0, until: 1000 } }, 0)).toEqual({ id: 'a', text: 'Hi', until: 120000 })
+    expect(saidLine({ said: null }, 0)).toBeNull()
+    expect(saidLine({ said: { id: 'a', text: '', at: 0, until: 10 } }, 0)).toBeNull()
+    expect(saidLine({ said: { id: 'a', text: 'x', at: 10, until: 10 } }, 0)).toBeNull()
+    expect(petSaidPath('default')).toBe('/api/plugins/conduit_push/pet-said')
+    expect(petSaidPath('Furina Bot')).toBe('/api/plugins/conduit_push/pet-said?profile=Furina%20Bot')
+  })
+
+  it('reaches a popped-out pet', () => {
+    const said = new Map([['furina', { id: 'a', text: 'On it', until: 10 }]])
+    const [pet] = petsOutList({
+      out: ['furina'],
+      bots: [{ name: 'Furina', title: 'Furina' }],
+      answering: new Map(),
+      waiting: [],
+      shown: { profile: 'default', running: false, doing: null, failed: false, requests: 0 },
+      said
+    })
+    expect(pet!.said).toEqual({ id: 'a', text: 'On it', until: 10 })
+  })
+})
