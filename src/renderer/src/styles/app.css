@@ -20620,6 +20620,11 @@ button.rail-brand-button:hover {
 .floating-pet.leaving .pet-grab {
   opacity: 0.6;
 }
+/* Files over the pet (stage 3): it jumps, ringed, to say it takes them. */
+.floating-pet.dropping .pet-grab {
+  border-radius: 18px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
 /* A pet popped out (pets stage 2): alone in a window over every app, its bubble above it. */
 html[data-window='pet'],
 html[data-window='pet'] body {
@@ -20813,3 +20818,111 @@ html[data-window='pet'][data-platform='linux'] body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.pet-choice-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.pet-choice-wrap > .pet-choice {
+  flex: 1;
+}
+.pet-choice-actions {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.pet-choice-wrap:hover .pet-choice-actions,
+.pet-choice-wrap:focus-within .pet-choice-actions {
+  opacity: 1;
+}
+.pet-choice-action {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  font-size: 12px;
+}
+.pet-choice-action:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.pet-choice-action.warns {
+  color: var(--danger, #d33);
+  border-color: currentColor;
+}
+.pet-choice-rename {
+  margin-top: 4px;
+  width: 100%;
+  font-size: 12px;
+}
+.pet-hatch-open {
+  align-self: flex-start;
+}
+.pet-hatch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.pet-hatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pet-hatch-gap {
+  flex: 1;
+}
+.pet-drafts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.pet-draft {
+  aspect-ratio: 1;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pet-draft img {
+  max-width: 100%;
+  max-height: 100%;
+  image-rendering: pixelated;
+}
+.pet-draft.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.pet-draft.waiting {
+  animation: pet-draft-wait 1.4s ease-in-out infinite;
+}
+@keyframes pet-draft-wait {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-draft.waiting {
+    animation: none;
+  }
+}
+.pet-hatched {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
