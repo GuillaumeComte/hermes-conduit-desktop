@@ -18,6 +18,9 @@ describe("history rows that name their tool in tool_name alone (a resume's messa
     expect(tool.name).toBe('tool')
     expect(tool.board?.cards).toHaveLength(1)
     expect(tool.result).toBeTruthy()
+    // An older gateway's row with a blank `name` too (#1890's review).
+    const blank = fromHistory([{ role: 'tool', tool_call_id: 'call_3', name: '', tool_name: 'conduit_show', content: answer } as never])
+    expect((blank.find(item => item.kind === 'tool') as ToolItem).board?.cards).toHaveLength(1)
     // Any other stored tool keeps its plain step.
     const other = fromHistory([{ role: 'tool', tool_call_id: 'call_2', tool_name: 'terminal', content: 'ok' } as never])
     expect((other.find(item => item.kind === 'tool') as ToolItem).board).toBeUndefined()
