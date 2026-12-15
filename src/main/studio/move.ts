@@ -286,11 +286,14 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     files.push({ ...f, sha256: await sha256File(join(film.folder, ...f.path.split('/'))) })
   }
   const r = await link.http<{ move: string; need: string[]; need_bytes: number; reused_bytes: number; free_bytes: number; fits: boolean }>('POST', `${BASE}/studio/moves`, { film: film.id, title: film.title, folder: film.folder.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), files }, 300_000)
-  // true when the move is stopped (or never got far), false when the host's engine had taken it already (409)
-  const drop = () =>
+  // stopped (or it never got far), taken by the host's engine already (409), or not known (the host didn't answer)
+  const drop = (): Promise<'stopped' | 'taken' | 'unknown'> =>
     link.http('DELETE', `${BASE}/studio/moves/${r.move}`).then(
-      () => true,
-      (e: unknown) => (e as { code?: number }).code !== 409
+      () => 'stopped' as const,
+      (e: unknown) => {
+        const code = (e as { code?: number }).code
+        return code === 409 ? 'taken' : code ? 'stopped' : 'unknown'
+      }
     )
   // the host asks only for files this side listed; anything else is never read
   const sent = new Set(files.map(f => f.path))
@@ -303,6 +306,8 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     await drop()
     return 'cancelled'
   }
+  // the error of a done whose stop the host didn't answer, until where the move stands says which it was
+  let lost: unknown = undefined
   try {
     let done = 0
     for (const path of r.need) {
@@ -313,16 +318,28 @@ export async function sendToHost(o: { link: MoveLink; film: { id: string; title:
     }
     await link.http('POST', `${BASE}/studio/moves/${r.move}/done`, { from: film.folder })
   } catch (e) {
-    // a done whose answer was lost may have handed the film over: then it's the engine's, and its answer is waited for
-    if (await drop()) throw e
+    // a done whose answer was lost may have handed the film over: then it's the engine's, and its answer is waited
+    // for; a stop the host didn't answer either is settled by asking where the move stands
+    const stop = await drop()
+    if (stop === 'stopped') throw e
+    if (stop === 'unknown') lost = e
   }
   const until = Date.now() + MOVE_WAIT_MS
   while (Date.now() < until) {
     await sleep(1000)
-    const s = await link.http<{ state: string; why?: string }>('GET', `${BASE}/studio/moves/${r.move}`).catch(() => null)
+    const s = await link
+      .http<{ state: string; why?: string }>('GET', `${BASE}/studio/moves/${r.move}`)
+      .catch((e: unknown) => ((e as { code?: number }).code === 404 ? { state: 'gone', why: undefined } : null))
+    // the done never got there, or the stop did after all: the send failed as it said
+    if (lost !== undefined && (s?.state === 'sending' || s?.state === 'gone')) {
+      if (s.state === 'sending') await drop()
+      throw lost
+    }
     if (s?.state === 'adopted') return 'moved'
     if (s?.state === 'failed') throw new Error(s.why ? t(s.why) : t('Studio on your Hermes host couldn’t take that film.'))
   }
+  // nothing ever said where it stands: the send's own error, rather than a wait it may never have reached
+  if (lost !== undefined) throw lost
   throw new Error(t('Studio on your Hermes host hasn’t taken the film yet. It will once its engine is running; try again in a minute.'))
 }
 

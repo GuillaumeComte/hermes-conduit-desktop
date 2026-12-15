@@ -261,6 +261,41 @@ describe('moving a film', () => {
     expect(stops).toBe(1)
   })
 
+  it('asks where the move stands when neither a done nor its stop was answered', async () => {
+    const folder = film()
+    const run = async (state: string, failAt: 'done' | 'upload') => {
+      let stops = 0
+      const link: MoveLink = {
+        http: async <T,>(method: string, path: string) => {
+          if (path === `${BASE}/studio/moves`) return { move: '0123456789abcdef0123', need: ['clip.mov'], need_bytes: 4, reused_bytes: 0, free_bytes: 10 ** 10, fits: true } as T
+          if (path.endsWith('/done')) {
+            if (failAt === 'done') throw new Error('socket closed')
+            return { ok: true } as T
+          }
+          if (method === 'DELETE') {
+            stops++
+            throw new Error('socket closed')
+          }
+          return { state } as T
+        },
+        studioFile: async () => new Response(''),
+        upload: async () => {
+          if (failAt === 'upload') throw new Error('upload cut off')
+          return { ok: true }
+        }
+      }
+      const sent = sendToHost({ link, film: { id: 'a1b2c3d4e5', title: 'Anime', folder }, confirm: async () => true })
+      return { sent, stops: () => stops }
+    }
+    // the done got there and the engine took the film: moved, not failed
+    const taken = await run('adopted', 'done')
+    expect(await taken.sent).toBe('moved')
+    // the done never got there: the send's own error, and the move is stopped again
+    const cut = await run('sending', 'upload')
+    await expect(cut.sent).rejects.toThrow(/upload cut off/)
+    expect(cut.stops()).toBe(2)
+  })
+
   it('brings a host film here, its record fit for this computer, then the engine lets it go', async () => {
     const home = tmp()
     const files: Record<string, string> = { '.conduit-studio/state.json': JSON.stringify({ file: '/root/.hermes/studio/films/Duel/.conduit-studio/cuts/w.mp4', agents: { a: { kind: 'hermes', host: 'hermes-host' } } }), '.conduit-studio/cuts/w.mp4': 'cut' }
