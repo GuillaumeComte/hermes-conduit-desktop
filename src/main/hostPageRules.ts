@@ -136,6 +136,17 @@ export function namesThisComputer(url: string): boolean {
 export type BrowserKind = 'host' | 'web'
 
 /**
+ * Who a frame's request asks as, from the frame and its parents (nearest
+ * first): an about:blank, about:srcdoc or blob: frame takes the origin of
+ * the frame that made it, so it asks as the nearest one that names a page.
+ * A blank child of an external frame asks as that frame, never as the host
+ * page around it. Undefined when no frame in the chain names one.
+ */
+export function askingUrl(chain: readonly string[]): string | undefined {
+  return chain.find(url => !!url && !/^(about|blob):/.test(url))
+}
+
+/**
  * A host page's own request that names this computer (a fetch to
  * http://localhost:8000/api, an image from 127.0.0.1): it means the Hermes
  * host's, so an http one goes to that port's host page, through the

@@ -18,7 +18,7 @@ import { session, shell, type WebContents } from 'electron'
 import { createHash } from 'node:crypto'
 import { t } from '../shared/i18n'
 import { HOST_PAGE_SCHEME, HOST_PAGES_PARTITION, WEB_PAGES_PARTITION, hostPageParts } from '../shared/browserAddress'
-import { PAGE_HEADERS, PAGE_STATUS, PageCookies, answerHeaders, bodiless, browserFrameStays, browserGoes, errorPage, hostPageRequest, namesThisComputer, pageHeaderPairs, pageStatus, type BrowserKind } from './hostPageRules'
+import { PAGE_HEADERS, PAGE_STATUS, PageCookies, answerHeaders, askingUrl, bodiless, browserFrameStays, browserGoes, errorPage, hostPageRequest, namesThisComputer, pageHeaderPairs, pageStatus, type BrowserKind } from './hostPageRules'
 
 const PREVIEW_PATH = '/api/plugins/conduit_push/workspace/preview'
 
@@ -83,7 +83,10 @@ export function serveHostPages(dashboardFor: (key: string) => ShownDashboard | n
   hostPages.webRequest.onBeforeRequest((details, callback) => {
     let from: string | undefined
     try {
-      from = details.frame?.url || details.webContents?.getURL()
+      // A frame and its parents, nearest first: a blank or blob frame asks as the frame it came from.
+      const chain: string[] = []
+      for (let frame = details.frame; frame; frame = frame.parent) chain.push(frame.url)
+      from = askingUrl(chain) ?? details.webContents?.getURL()
     } catch {
       // The frame is gone.
     }
