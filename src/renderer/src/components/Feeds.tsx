@@ -341,6 +341,9 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     setStale(outcome.stale)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourcesKey, readPage])
+  // The read for what's shown now, for a tap whose requests answer after a filter changed.
+  const loadNow = useRef(load)
+  loadNow.current = load
 
   useEffect(() => {
     shownFor.current = ''
@@ -440,7 +443,8 @@ export function FeedReports({ feeds, scope, onAsk, onSettings }: ReportsProps) {
     }
     if (failed) void tell(t("Couldn't update the read state."))
     feeds.reload()
-    void load()
+    // The read for the filters shown now: one changed while the marks went has its own read under way.
+    void loadNow.current()
   }
 
   const now = new Date()

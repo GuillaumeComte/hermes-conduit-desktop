@@ -400,10 +400,10 @@ export function rereadReports(
       const had = current.filter(row => feedStoreKey(row.store) === key)
       const keptRows = had.filter(row => !dropsKept(row))
       pages.push({ store: answer.store, reports: keptRows.map(row => row.report) })
-      // A store whose kept rows all went keeps no next page: Load More would read one only for rows the list drops
-      // (hermes-conduit#4522).
+      // Its next page stays even when its kept rows all went: Load More reads only reports the list shows, so its
+      // other feeds' older ones still come, and a page with none clears it (hermes-conduit#4650's review).
       const kept = cursors.get(key)
-      if (kept && (keptRows.length > 0 || had.length === 0)) next.set(key, kept)
+      if (kept) next.set(key, kept)
     } else {
       pages.push({ store: answer.store, reports: answer.reports })
       if (answer.next) next.set(key, answer.next)
