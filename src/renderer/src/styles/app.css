@@ -20620,6 +20620,11 @@ button.rail-brand-button:hover {
 .floating-pet.leaving .pet-grab {
   opacity: 0.6;
 }
+/* Files over the pet (stage 3): it jumps, ringed, to say it takes them. */
+.floating-pet.dropping .pet-grab {
+  border-radius: 18px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
 /* A pet popped out (pets stage 2): alone in a window over every app, its bubble above it. */
 html[data-window='pet'],
 html[data-window='pet'] body {

@@ -604,6 +604,8 @@ function Shell({
   useState(() => setAvatarHost(status.url ?? ''))
   const connected = status.phase === 'open'
   const [railLayout, setRailLayout] = useState<RailLayout>(() => readRailLayout())
+  /** Files dropped on the floating pet, for the chat's composer to attach (FloatingPet's onFiles). */
+  const [petFiles, setPetFiles] = useState<{ id: number; files: File[] } | null>(null)
   const [section, setSection] = useState<Section>(() => {
     const first = resolveInitialSection(reopenedSection(status.url ?? ''), railLayout)
     // Studio opens a window, never a section of this one
@@ -4495,6 +4497,7 @@ function Shell({
                 }}
               />
               <Composer
+                stageFiles={petFiles}
                 pluginSessions={[chat.liveId ?? '', pluginStoredId ?? '']}
                 pluginPrimary
                 compressing={compressing}
@@ -5053,6 +5056,14 @@ function Shell({
         onOpenNeeds={() => setSection('needs')}
         chatTitle={selected.title}
         chatId={petChatKey(selected, claimedDrafts.current)}
+        onFiles={files => {
+          // As a drop on the chat: they attach to the bot's chat on screen, shown if another section, a docked chat
+          // or the archived list covers it.
+          setSection('chats')
+          closeDocked()
+          setArchivedOpen(false)
+          setPetFiles({ id: Date.now(), files })
+        }}
         said={petSaid.get(petOutKey(shownPetBot))}
       />
     </GlowContext.Provider>

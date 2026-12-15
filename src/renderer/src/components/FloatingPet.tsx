@@ -22,6 +22,7 @@ import {
   type PetActivity
 } from '../state/pets'
 import { popsOut, type PetSaid } from '@shared/petWindows'
+import { $petsRoam, restMs, stepToward, strollTarget, strolls } from '../state/petRoam'
 import { PetSprite } from './PetSprite'
 import { RequestCard } from './RequestCard'
 
@@ -43,6 +44,8 @@ interface Props {
   chatTitle?: string
   /** The chat on screen: another one shown, even the same bot's, is no turn ending. */
   chatId?: string
+  /** Files dropped on the pet: they attach to the bot's chat on screen, as a drop on the chat does. */
+  onFiles?: (files: File[]) => void
   /** What the bot is saying through its pet (the plugin's conduit_pet_say). */
   said?: PetSaid
 }
@@ -61,8 +64,11 @@ interface Props {
  * Dragged past the window's edge and let go, it pops out into a window of its
  * own over every app (PetWindow), and the main window shows no pet for that
  * bot until it's dropped back in (pets stage 2).
+ *
+ * Files dropped on it attach to its bot's chat; with wandering on, it strolls
+ * the window now and then while its bot rests (state/petRoam.ts) (stage 3).
  */
-export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, said }: Props) {
+export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, onFiles, said }: Props) {
   const shown = useStore($petsShown)
   // Only the main window's pets pop out: a dashboard window's bots are another Hermes'.
   const out = isOut(useStore($petsOut), profile) && canPopOut()
@@ -77,6 +83,12 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const [view, setView] = useState({ width: window.innerWidth, height: window.innerHeight })
   const [open, setOpen] = useState(false)
   const beat = useTurnBeat(activity, `${(profile || 'default').toLowerCase()}\n${chatId ?? ''}`)
+  const [dropping, setDropping] = useState(false)
+  // Wandering: the stroll's x while it walks (null at rest) and which way it faces.
+  const roams = useStore($petsRoam)
+  const [roamX, setRoamX] = useState<number | null>(null)
+  const [roamDir, setRoamDir] = useState(0)
+  const geometry = useRef<{ x: number; y: number; width: number; height: number; view: { width: number; height: number } } | null>(null)
 
   useEffect(() => {
     const resized = () => setView({ width: window.innerWidth, height: window.innerHeight })
@@ -98,15 +110,78 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
 
   const press = useRef<{ startX: number; startY: number; fromX: number; fromY: number; moved: boolean } | null>(null)
 
+  const resting = !activity.running && !activity.needsYou && !beat.done && !beat.failed
+  // It stays put while pressed (a drag starts from where it stands), while dropped on, and while its bubble says something.
+  const [pressing, setPressing] = useState(false)
+  const speaks = !!said || lines.some(line => !line.until || line.until > Date.now())
+  const wanders = roams && resting && visible && !drag && !pressing && !open && !dropping && !speaks && !reducesMotion()
+  // A file drag that ends off the pet (Esc, dropped elsewhere) leaves no dropping pose behind.
+  useEffect(() => {
+    if (!dropping) return
+    const done = () => setDropping(false)
+    window.addEventListener('dragend', done)
+    window.addEventListener('drop', done)
+    return () => {
+      window.removeEventListener('dragend', done)
+      window.removeEventListener('drop', done)
+    }
+  }, [dropping])
+  useEffect(() => {
+    if (!wanders) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let frame = 0
+    let x: number | null = null
+    // Where a stroll ends (or is cut short) is kept, as a drag's drop is.
+    const settle = () => {
+      const g = geometry.current
+      if (x !== null && g) savePetPlace(placeOf({ x, y: g.y }, g.view, g))
+      x = null
+      setRoamX(null)
+      setRoamDir(0)
+    }
+    const rest = () => {
+      timer = setTimeout(step, restMs())
+    }
+    const step = () => {
+      const g = geometry.current
+      if (!g || !strolls()) return rest()
+      const target = strollTarget(g.x, g.width, g.view.width)
+      if (Math.abs(target - g.x) < 2) return rest()
+      x = g.x
+      setRoamDir(Math.sign(target - g.x))
+      let last = performance.now()
+      const walk = (now: number) => {
+        x = stepToward(x ?? target, target, (now - last) / 1000)
+        last = now
+        setRoamX(x)
+        if (x === target) {
+          settle()
+          rest()
+          return
+        }
+        frame = requestAnimationFrame(walk)
+      }
+      frame = requestAnimationFrame(walk)
+    }
+    rest()
+    return () => {
+      clearTimeout(timer)
+      cancelAnimationFrame(frame)
+      settle()
+    }
+  }, [wanders])
+
   if (!info) return null
   const height = Math.round((info.frameH ?? DEFAULT_FRAME_H) * (info.scale ?? DEFAULT_PET_SCALE) * size)
   const width = Math.round((height * (info.frameW ?? DEFAULT_FRAME_W)) / (info.frameH ?? DEFAULT_FRAME_H))
   const box = { width, height }
-  const at = drag ?? petPoint(place, view, box)
-  // The sheet's pets face left: one on the window's left half turns to face the middle.
-  const mirror = at.x + width / 2 < view.width / 2
+  const kept = petPoint(place, view, box)
+  const at = drag ?? (roamX !== null ? { x: roamX, y: kept.y } : kept)
+  geometry.current = { x: at.x, y: at.y, width, height, view }
+  // The sheet's pets face left: one on the window's left half turns to face the middle, a strolling one the way it goes.
+  const mirror = roamX !== null ? roamDir > 0 : at.x + width / 2 < view.width / 2
   // `failed` names how the last turn ended; it shows only as the beat after it ends.
-  const state = petStateFor({ ...activity, failed: beat.failed, done: beat.done })
+  const state = roamX !== null ? 'run' : petStateFor({ ...activity, failed: beat.failed, done: beat.done })
   // A plugin's line shows when nothing of the bot's own waits on you, the newest one only, as in Hermes Desktop.
   const newest = lines.filter(line => !line.until || line.until > Date.now()).at(-1)
   const liveLines = newest && !(open && firstRequest) ? [newest] : []
@@ -121,6 +196,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     press.current = { startX: e.clientX, startY: e.clientY, fromX: at.x, fromY: at.y, moved: false }
+    setPressing(true)
   }
   const onPointerMove = (e: React.PointerEvent) => {
     const p = press.current
@@ -136,6 +212,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const onPointerUp = (e: React.PointerEvent) => {
     const p = press.current
     press.current = null
+    setPressing(false)
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     if (!p) return
     if (!p.moved) {
@@ -159,8 +236,36 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     }
   }
 
+  // Files dropped on the pet go to its bot's chat.
+  const filesIn = (e: React.DragEvent) => !!onFiles && Array.from(e.dataTransfer?.types ?? []).includes('Files')
+  const onDragOver = (e: React.DragEvent) => {
+    if (!filesIn(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'copy'
+    if (!dropping) setDropping(true)
+  }
+  const onDragLeave = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+  }
+  const onDrop = (e: React.DragEvent) => {
+    if (!filesIn(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    setDropping(false)
+    const files = Array.from(e.dataTransfer.files)
+    if (files.length) onFiles?.(files)
+  }
+
   return (
-    <div className={`floating-pet${drag ? ' dragging' : ''}${leaving ? ' leaving' : ''}`} style={{ left: at.x, top: at.y, width, height }}>
+    <div
+      className={`floating-pet${drag ? ' dragging' : ''}${leaving ? ' leaving' : ''}${dropping ? ' dropping' : ''}`}
+      style={{ left: at.x, top: at.y, width, height }}
+      onDragOver={onDragOver}
+      onDragEnter={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       {bubble ? (
         <div className={`pet-bubble${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`} role="status">
           {saidNow ? (
@@ -192,16 +297,19 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
         onPointerUp={onPointerUp}
         onPointerCancel={() => {
           press.current = null
+          setPressing(false)
           setDrag(null)
           setLeaving(false)
         }}
         onKeyDown={onKeyDown}
       >
-        <PetSprite info={info} state={state} height={height} mirror={mirror} />
+        <PetSprite info={info} state={dropping ? 'jump' : state} height={height} mirror={mirror} />
       </button>
     </div>
   )
 }
+
+const reducesMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** The main window's page, whose pets pop out (every other window's page names its kind). */
 const canPopOut = () => !document.documentElement.dataset.window
