@@ -15,6 +15,7 @@ import { SHOW_TOOL, boardFrom, type Board } from './boards'
 import { appliedOver, connectionFrom, type ConnectionCard } from './connections'
 import { TIMELINE_KINDS, delegationReport, timelineNotice, type DelegationEntry } from './timeline'
 import { silenceShown, streamShown } from './silence'
+import { shownToolName } from './liveDoing'
 
 export interface UserItem {
   kind: 'user'
@@ -971,7 +972,9 @@ export function applyEvent(state: TranscriptState, event: { type: string; payloa
       // The newest call under the id: an earlier turn's call numbered the same keeps its own result.
       const at = state.items.findLastIndex(item => item.kind === 'tool' && item.toolId === toolId)
       const started = at < 0 ? undefined : (state.items[at] as ToolItem)
-      const plan = isPlanTool(str(payload.name) ?? started?.name) ? parsePlan(payload.result) : null
+      // A blank name the start named in `tool_name` (an older gateway) is still the plan's tool (#1894's review).
+      const completedName = str(payload.name)?.trim() ? str(payload.name) : started ? shownToolName(started) : str(payload.name)
+      const plan = isPlanTool(completedName) ? parsePlan(payload.result) : null
       const items = state.items.map((item, index) =>
         index === at && item.kind === 'tool'
           ? {
@@ -1268,11 +1271,6 @@ export function failPendingUser(state: TranscriptState, error: string, key?: str
   // A notice put in above the turn boundary (a bubble an earlier turn's start confirmed) moves the boundary down.
   const turnFrom = state.turnFrom === undefined || state.turnFrom <= index ? state.turnFrom : state.turnFrom + 1
   return { ...state, items, turnFrom }
-}
-
-/** The tool a row ran, for its board: an older gateway's blank `name` names it in `tool_name` (#1892's review). */
-function shownToolName(item: ToolItem): string {
-  return item.legacyTitleName ?? item.name
 }
 
 /**

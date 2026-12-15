@@ -35,6 +35,15 @@ export function toolItemTitle(item: ToolItem): string {
 }
 
 /**
+ * The tool a row shows: a card (`conduit_show`) or a plan, read under an older gateway's `tool_name` when its
+ * `name` is blank (#1892, #1894). Only then, as the title: a current name always wins, even beside an alias a
+ * resent start left. What the row runs (a command, a file edit) is never read from the alias.
+ */
+export function shownToolName(item: ToolItem): string {
+  return !item.name.trim() || item.name === 'tool' ? item.legacyTitleName ?? item.name : item.name
+}
+
+/**
  * The open reply's line, for the bot's line in the Bots list and the chat's own status line, so both
  * say the same thing: Hermes' status when it sends one, Thinking… from the send until the first step
  * or word arrives, else the newest running step or thought. Null lets the Bots line say Working

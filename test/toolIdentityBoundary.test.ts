@@ -45,6 +45,22 @@ describe('current tool identity is not normalized by presentation', () => {
   })
 })
 
+describe('a blank current name an older gateway named in tool_name (#1894)', () => {
+  it('moves the plan for a live todo call', () => {
+    const state = applyEvent(start('', 'todo'), {
+      type: 'tool.complete', payload: { tool_id: 'fixture', result: '{"todos":[{"id":"1","content":"Plan","status":"pending"}]}' }
+    })
+    expect(state.plan?.items).toHaveLength(1)
+  })
+
+  it('keeps a show call with no card off the timeline, as a named one is', () => {
+    const named = applyEvent(start('conduit_show'), { type: 'tool.complete', payload: { tool_id: 'fixture', result: { ok: true, note: 'shown' } } })
+    const blank = applyEvent(start('', 'conduit_show'), { type: 'tool.complete', payload: { tool_id: 'fixture', result: { ok: true, note: 'shown' } } })
+    expect(timelineSteps(named.items)).toEqual([])
+    expect(timelineSteps(blank.items)).toEqual([])
+  })
+})
+
 describe("Bot's Screen timeline titles", () => {
   it('names a blank tool step Tool, as the chat card does', () => {
     const [running] = timelineSteps(start(' ').items)
