@@ -21,6 +21,8 @@ const LOCAL_FILES = new Set(['mirror.json', 'codex.json', 'claude.json', 'claude
 export interface MoveFile {
   path: string
   size: number
+  /** When the host last wrote it, in ms, where its plugin says: a same-size save made while the film came shows. */
+  mtime?: number
 }
 
 /** The files of a film's folder that move, by their path in it (with /), and their sizes. */
@@ -102,8 +104,18 @@ export function movedState(text: string, from: string, to: string, hermes?: stri
 export function moveRecords(data: string, from: string, to: string, hermes?: string): void {
   // each whole or as it was, as Studio writes its records
   const write = (file: string, text: string) => {
-    writeFileSync(`${file}.part`, text)
-    renameSync(`${file}.part`, file)
+    try {
+      writeFileSync(`${file}.part`, text)
+      renameSync(`${file}.part`, file)
+    } catch (e) {
+      // no part file stays in the film for a later move to carry
+      try {
+        rmSync(`${file}.part`, { force: true })
+      } catch {
+        // not a file of ours
+      }
+      throw e
+    }
   }
   const state = join(data, 'state.json')
   if (existsSync(state)) write(state, movedState(readFileSync(state, 'utf8'), from, to, hermes))
@@ -187,8 +199,9 @@ export function settleMove(moves: string, move: string, r: { film: string } | { 
     renameSync(`${file}.part`, file)
     // the copy is a film now; the move's own files go
     rmSync(join(moves, move, 'staging'), { recursive: true, force: true })
-  } catch {
-    // the move's folder went meanwhile
+  } catch (e) {
+    // the move's folder went meanwhile, or the disk refused: the engine's next pass tries again
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Conduit Studio engine: a move’s answer couldn’t be written:', (e as Error).message)
   }
 }
 
@@ -303,8 +316,12 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
     }
     // the engine may have rendered or saved meanwhile: a film that changed while it came is no copy of it
     const again = await link.http<{ files: MoveFile[] }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
-    const sizes = new Map(r.files.map(f => [f.path, f.size]))
-    if (!Array.isArray(again.files) || again.files.length !== sizes.size || again.files.some(f => sizes.get(f?.path) !== f?.size))
+    const was = new Map(r.files.map(f => [f.path, f]))
+    const changed = (f: MoveFile) => {
+      const before = was.get(f?.path)
+      return !before || before.size !== f.size || (before.mtime !== undefined && before.mtime !== f.mtime)
+    }
+    if (!Array.isArray(again.files) || again.files.length !== was.size || again.files.some(changed))
       throw new Error(t('The film changed on your Hermes host while it was coming here. Try again in a moment.'))
     moveRecords(join(target, '.conduit-studio'), r.from, target, o.hermes)
     await link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`)
