@@ -399,7 +399,7 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'appearance.faceShape', label: t('Avatar shape'), page: 'appearance', terms: [t('Squircle'), t('Circle')] },
     { id: 'appearance.pets', label: t('Pets'), page: 'appearance', terms: ['petdex', t('Size')] },
     { id: 'appearance.showPets', label: t('Show pets on this computer'), page: 'appearance' },
-    { id: 'appearance.petPictures', label: t('Use pets as bots’ pictures'), page: 'appearance' },
+    { id: 'appearance.petPictures', label: t('Use pets as bots’ pictures'), page: 'appearance', fallback: 'appearance.showPets' },
     { id: 'appearance.petsRoam', label: t('Let the pet wander the window while its bot rests'), page: 'appearance', fallback: 'appearance.showPets' },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }
   ]

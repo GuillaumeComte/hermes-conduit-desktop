@@ -61,7 +61,6 @@ export function useReplyFace(bot: Bot | undefined): ((moving: boolean) => ReactN
   return useMemo(() => (bot ? (moving: boolean) => <BotAvatar bot={bot} size={22} moving={moving} /> : undefined), [look]);
 }
 
-/** A bot's picture, else its starter face (on the color Hermes keeps for it, when it has one). */
 /**
  * A bot's face. A moving picture plays only where the face is what you're
  * looking at (`moving`: the bots sidebar, the newest reply's face, the editor),

@@ -13,6 +13,7 @@ import {
   forgetPets,
   heldPet,
   $petsAsPictures,
+  petPictureOn,
   showPetsAsPictures,
   type PetInfo
 } from '../src/renderer/src/state/pets'
@@ -180,5 +181,12 @@ describe('pets as bots’ pictures', () => {
     expect($petsAsPictures.get()).toBe(true)
     showPetsAsPictures(false)
     expect($petsAsPictures.get()).toBe(false)
+  })
+
+  it('stands in only with both switches on, for the dashboard on screen’s bots', () => {
+    expect(petPictureOn(true, true)).toBe(true)
+    expect(petPictureOn(true, false)).toBe(false)
+    expect(petPictureOn(false, true)).toBe(false)
+    expect(petPictureOn(true, true, 'https://far.example')).toBe(false)
   })
 })

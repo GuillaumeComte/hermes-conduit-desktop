@@ -418,8 +418,11 @@ export function showPetsAsPictures(on: boolean) {
 
 /** Whether a face shows its bot's pet as its picture: pets as pictures and pets both on, for the dashboard on screen's bot. */
 export function usePetPicture(host?: string): boolean {
-  const pictures = useStore($petsAsPictures)
-  const shown = useStore($petsShown)
+  return petPictureOn(useStore($petsAsPictures), useStore($petsShown), host)
+}
+
+/** Pets stand in for pictures only with both switches on, and only for the dashboard on screen's bots (no `host`). */
+export function petPictureOn(pictures: boolean, shown: boolean, host?: string): boolean {
   return pictures && shown && !host
 }
 
