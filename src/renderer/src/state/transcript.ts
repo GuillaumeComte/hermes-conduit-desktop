@@ -730,7 +730,8 @@ export function fromHistory(rows: HistoryRow[]): TranscriptItem[] {
         const shownName = wrapper?.name ?? row.name ?? 'tool'
         // A stored row (a resume's `messages`, an older gateway's) names its tool in `tool_name`
         // alone: read the board under that name too, or a conduit_show row is drawn as a plain step.
-        const boardName = shownName === 'tool' ? row.tool_name?.trim() || shownName : shownName
+        // A blank `name` (an older gateway's row) reads it there too, as its title does.
+        const boardName = !shownName.trim() || shownName === 'tool' ? row.tool_name?.trim() || shownName : shownName
         const given = wrapper ? wrapper.arguments : row.args
         const args = toolDetail(given)
         // An older gateway's row with no name keeps the one it gave as tool_name for its title, as live (desktop#844).
