@@ -152,7 +152,7 @@ export interface HandsFiles {
    * Runs `press` with the page's file picker caught from when it calls `arm`, just before its click goes in (so a
    * picker the user opens while the bot waits on their say shows as ever): a picker opened within `waitMs` never
    * shows, and takes `files` in its place ('set'), or none when it takes one file and these are more ('one-only').
-   * 'none' when no picker opened.
+   * 'none' when no picker opened, or when `signal` stopped the action (a picker opened since is the user's).
    */
   byPicker(press: (arm: () => Promise<void>) => Promise<HandsResult>, waitMs: number, files: string[], signal?: AbortSignal): Promise<{ result: HandsResult; picker: 'set' | 'one-only' | 'none' }>
 }
@@ -1427,6 +1427,8 @@ async function drive(page: HandsPage, action: HandsAction, signal: AbortSignal, 
 
   if (action.kind === 'click') {
     await beforeClick?.()
+    // The user may have acted while the picker was being readied: their stop holds the click too.
+    if (signal.aborted) return stopped(reasonOf(signal))
     await clickAt(page)
   } else if (action.kind === 'type') {
     const value = action.text ?? ''
