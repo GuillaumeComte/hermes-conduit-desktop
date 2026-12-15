@@ -246,7 +246,8 @@ export class KeptHosts {
 
   /**
    * A read over a kept host's socket: only what lists that host's bots, reads their pictures, lists its group chats
-   * and lists its models (a far scheduled job's model picker); and a bot's look (keptRpcWritable).
+   * and lists its models (a far scheduled job's model picker), reads its bots' pets (the small pet by a far bot's
+   * face); and a bot's look (keptRpcWritable).
    */
   async rpc<T>(url: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
     if (!KEPT_RPC_METHODS.includes(method) && !keptRpcWritable(method, params)) throw new Error('Only reads can go to another dashboard.')

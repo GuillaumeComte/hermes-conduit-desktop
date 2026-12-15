@@ -115,7 +115,7 @@ export function PetWindow({ profile }: { profile: string }) {
           {said ? <div className={`pet-line pet-said${said.tone ? ` ${said.tone}` : ''}`}>{said.text}</div> : null}
           {needs > 0 ? (
             <button className="link" onClick={() => window.conduit.actOnPetWindow?.('needs')}>
-              {needs === 1 ? t('{count} needs you', { count: needs }) : t('{count} need you', { count: needs })}
+              {needs === 1 ? t('{count} needs you@@one', { count: needs }) : t('{count} need you', { count: needs })}
             </button>
           ) : null}
         </div>

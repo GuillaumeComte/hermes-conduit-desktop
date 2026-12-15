@@ -99,10 +99,6 @@ const STATE_ROWS: Record<PetState, string[]> = {
 }
 
 /**
- * The sheet row and how many frames it has for a pose. A pose the sheet has no frames for
- * (an older 8-row sheet has no `waiting`) plays idle, as Hermes does.
- */
-/**
  * Whether a sheet's frame is drawn smoothed: shrunk below its own size (a face's corner, a bot's picture), nearest-pixel
  * sampling skips whole rows of the art and leaves speckles, so it's averaged; drawn at its size or larger, the pixels
  * stay crisp.
@@ -111,6 +107,10 @@ export function petSmoothed(drawnHeight: number, frameHeight: number): boolean {
   return drawnHeight < frameHeight
 }
 
+/**
+ * The sheet row and how many frames it has for a pose. A pose the sheet has no frames for
+ * (an older 8-row sheet has no `waiting`) plays idle, as Hermes does.
+ */
 export function petRow(info: PetInfo, state: PetState): { row: number; frames: number } {
   const rows = info.stateRows?.length ? info.stateRows : DEFAULT_STATE_ROWS
   const fallback = Math.max(1, info.framesPerState ?? 6)

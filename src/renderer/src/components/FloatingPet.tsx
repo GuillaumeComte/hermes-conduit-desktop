@@ -287,7 +287,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
                   ? t('{count} more needs you', { count: more })
                   : t('{count} more need you', { count: more })
                 : more === 1
-                  ? t('{count} needs you', { count: more })
+                  ? t('{count} needs you@@one', { count: more })
                   : t('{count} need you', { count: more })}
             </button>
           ) : null}
