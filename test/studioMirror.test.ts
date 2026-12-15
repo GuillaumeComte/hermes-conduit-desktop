@@ -250,9 +250,9 @@ describe('FilmMirror', () => {
     expect(keeps.sent.some(s => s.method === 'PUT')).toBe(true)
   })
 
-  it('a hosted Hermes that refuses films is left alone for a while', async () => {
+  it.each([403, 404, 501])('a hosted Hermes that refuses films (%i) is left alone for a while', async code => {
     const root = folder()
-    const hosted = hostLink({ refuse: 403 })
+    const hosted = hostLink({ refuse: code })
     const { f } = film(root)
     const m = mirrorWith({ 'https://hosted': hosted.link }, f)
     await expect(m.push(f.id)).rejects.toThrow('refused')
@@ -778,6 +778,20 @@ describe('a film a host refuses for itself', () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       expect(push).toHaveBeenCalledTimes(3)
       expect(warn).toHaveBeenCalledTimes(2)
+      // a try that ends another way (the link dropped) starts over: the same refusal after it is said again, once
+      code = 0
+      await vi.advanceTimersToNextTimerAsync()
+      expect(push).toHaveBeenCalledTimes(4)
+      expect(warn).toHaveBeenCalledTimes(3)
+      code = 413
+      await vi.advanceTimersToNextTimerAsync()
+      expect(push).toHaveBeenCalledTimes(5)
+      expect(warn).toHaveBeenCalledTimes(4)
+      await vi.advanceTimersByTimeAsync(10 * 60_000 - 1)
+      expect(push).toHaveBeenCalledTimes(5)
+      await vi.advanceTimersToNextTimerAsync()
+      expect(push).toHaveBeenCalledTimes(6)
+      expect(warn).toHaveBeenCalledTimes(4)
       mirror.stop()
       warn.mockRestore()
     } finally {

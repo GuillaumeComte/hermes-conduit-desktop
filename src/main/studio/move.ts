@@ -95,6 +95,32 @@ export function movedState(text: string, from: string, to: string, hermes?: stri
   return JSON.stringify(s, null, 1)
 }
 
+/**
+ * A moved film's records fit for its new place: state.json always (one that can't be read stops the move), and the
+ * plan in cut.json when it names a path in the old folder (written only then, so its version stays the same otherwise).
+ */
+export function moveRecords(data: string, from: string, to: string, hermes?: string): void {
+  // each whole or as it was, as Studio writes its records
+  const write = (file: string, text: string) => {
+    writeFileSync(`${file}.part`, text)
+    renameSync(`${file}.part`, file)
+  }
+  const state = join(data, 'state.json')
+  if (existsSync(state)) write(state, movedState(readFileSync(state, 'utf8'), from, to, hermes))
+  const cut = join(data, 'cut.json')
+  if (!existsSync(cut)) return
+  let moved: string | null = null
+  try {
+    const text = readFileSync(cut, 'utf8')
+    const fitted = movedState(text, from, to)
+    if (fitted !== JSON.stringify(JSON.parse(text), null, 1)) moved = fitted
+  } catch {
+    // a plan that can't be read is the film's to fix, as before the move
+  }
+  // one that can't be written fails the move, as the record does
+  if (moved !== null) write(cut, moved)
+}
+
 /** A free folder for a film in `home`, by its name ("Anime", "Anime 2", …). */
 export function freeFolder(home: string, name: string): string {
   const clean = name.replace(/[^\p{L}\p{M}\p{N}_ .()-]+/gu, '-').replace(/^[. ]+|[. ]+$/g, '') || 'Film'
@@ -141,8 +167,7 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
       const target = freeFolder(films, manifest.folder || 'Film')
       // the record is fit for its new place while it's still the move's, so one that can't be read leaves no folder
       // among the films
-      const staged = join(dir, 'staging', '.conduit-studio', 'state.json')
-      if (existsSync(staged)) writeFileSync(staged, movedState(readFileSync(staged, 'utf8'), from, target, hermes))
+      moveRecords(join(dir, 'staging', '.conduit-studio'), from, target, hermes)
       renameSync(join(dir, 'staging'), target)
       taken.add(manifest.film)
       out.push({ move, film: manifest.film, folder: target })
@@ -156,7 +181,10 @@ export function takeArrivals(moves: string, films: string, hermes: string, here:
 /** How a move went, for the plugin to tell the computer that sent it. */
 export function settleMove(moves: string, move: string, r: { film: string } | { why: string }): void {
   try {
-    writeFileSync(join(moves, move, 'film' in r ? 'adopted.json' : 'failed.json'), JSON.stringify(r))
+    // whole or not there: the plugin reads it as soon as it appears
+    const file = join(moves, move, 'film' in r ? 'adopted.json' : 'failed.json')
+    writeFileSync(`${file}.part`, JSON.stringify(r))
+    renameSync(`${file}.part`, file)
     // the copy is a film now; the move's own files go
     rmSync(join(moves, move, 'staging'), { recursive: true, force: true })
   } catch {
@@ -268,13 +296,17 @@ export async function bringHere(o: { link: MoveLink; film: string; home: string;
       mkdirSync(join(path, '..'), { recursive: true })
       const response = await link.studioFile(`${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/file?${new URLSearchParams({ path: f.path })}`, undefined, FILE_MS)
       if (!response.body) throw new Error(t('{file} didn’t arrive.', { file: f.path }))
-      await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, f.size), path)
+      await streamToFile(capped(response.body as import('node:stream/web').ReadableStream<Uint8Array>, f.size, size => t('That file is larger than {size}.', { size })), path)
       if (statSync(path).size !== f.size) throw new Error(t('{file} didn’t arrive.', { file: f.path }))
       done += f.size
       o.progress?.(done, bytes)
     }
-    const state = join(target, '.conduit-studio', 'state.json')
-    if (existsSync(state)) writeFileSync(state, movedState(readFileSync(state, 'utf8'), r.from, target, o.hermes))
+    // the engine may have rendered or saved meanwhile: a film that changed while it came is no copy of it
+    const again = await link.http<{ files: MoveFile[] }>('GET', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}`)
+    const sizes = new Map(r.files.map(f => [f.path, f.size]))
+    if (!Array.isArray(again.files) || again.files.length !== sizes.size || again.files.some(f => sizes.get(f?.path) !== f?.size))
+      throw new Error(t('The film changed on your Hermes host while it was coming here. Try again in a moment.'))
+    moveRecords(join(target, '.conduit-studio'), r.from, target, o.hermes)
     await link.http('POST', `${BASE}/studio/moves/out/${encodeURIComponent(o.film)}/release`)
   } catch (e) {
     // nothing half-made stays here

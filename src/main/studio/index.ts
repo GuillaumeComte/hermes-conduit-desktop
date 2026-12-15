@@ -661,6 +661,9 @@ async function bringFilm(hosted: HostFilms, id: string, title: string, host: str
     confirm: s => confirmMove(title, 'here', s)
   })
   if (!folder) return null
+  // an older copy of the film this computer still lists (left here when it went to the host) gives way to the one
+  // just brought
+  for (const e of films.forget(id)) forgetGlance(e.folder)
   // the engine lets it go within a few seconds; until then the film is still the host's
   for (let i = 0; i < 15 && hosted.has(id); i++) {
     await new Promise(r => setTimeout(r, 2000))

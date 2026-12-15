@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STUDIO_MOVE_FILE_PATH, STUDIO_MOVE_UPLOAD_PATH } from '../src/main/connection'
-import { bringHere, filmFiles, freeFolder, insideFilm, movedState, sendToHost, settleMove, takeArrivals, type MoveLink } from '../src/main/studio/move'
+import { bringHere, filmFiles, freeFolder, insideFilm, moveRecords, movedState, sendToHost, settleMove, takeArrivals, type MoveLink } from '../src/main/studio/move'
 
 const BASE = '/api/plugins/conduit_push'
 const tmp = () => mkdtempSync(join(tmpdir(), 'studio-move-'))
@@ -51,6 +51,26 @@ describe('moving a film', () => {
     const back = JSON.parse(movedState(JSON.stringify(s), '/root/.hermes/studio/films/Anime', 'C:\\Users\\Micro\\Videos\\Conduit Studio\\Anime 3', 'https://10.1.10.52:9119'))
     expect(back.cuts.working.file).toBe('C:\\Users\\Micro\\Videos\\Conduit Studio\\Anime 3\\.conduit-studio\\cuts\\w.mp4')
     expect(back.agents.a.host).toBe('https://10.1.10.52:9119')
+  })
+
+  it('fits the plan too when it names a path in the old folder, and leaves it as written otherwise', () => {
+    const data = join(tmp(), '.conduit-studio')
+    mkdirSync(data, { recursive: true })
+    writeFileSync(join(data, 'state.json'), '{}')
+    const plan = '{"scenes":[{"id":"s1","file":"C:\\\\PC\\\\Anime\\\\shelf\\\\a.mp4"},{"id":"s2","file":"shelf/b.mp4"}],"music":null}'
+    writeFileSync(join(data, 'cut.json'), plan)
+    moveRecords(data, 'C:\\PC\\Anime', '/srv/films/Anime')
+    const moved = JSON.parse(readFileSync(join(data, 'cut.json'), 'utf8'))
+    expect(moved.scenes.map((s: { file: string }) => s.file)).toEqual(['/srv/films/Anime/shelf/a.mp4', 'shelf/b.mp4'])
+    // a plan with nothing of the old folder keeps its bytes, so its version is the same after the move
+    const relative = '{"scenes":[{"id":"s2","file":"shelf/b.mp4"}]}'
+    writeFileSync(join(data, 'cut.json'), relative)
+    moveRecords(data, 'C:\\PC\\Anime', '/srv/films/Anime')
+    expect(readFileSync(join(data, 'cut.json'), 'utf8')).toBe(relative)
+    // one that can't be read stays for the film to fix
+    writeFileSync(join(data, 'cut.json'), '{"scenes')
+    expect(() => moveRecords(data, 'C:\\PC\\Anime', '/srv/films/Anime')).not.toThrow()
+    expect(readFileSync(join(data, 'cut.json'), 'utf8')).toBe('{"scenes')
   })
 
   it('opens a film that arrived whole on the host among the engine’s films, its record fit for there', () => {
@@ -192,5 +212,29 @@ describe('moving a film', () => {
     const asked: number[] = []
     await bringHere({ link, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async s => (asked.push(s.send), false) })
     expect(asked).toEqual([files['.conduit-studio/state.json'].length + 3])
+    // a render or a save on the host while the files came: no torn copy here, and the host keeps the film
+    posted.length = 0
+    let lists = 0
+    const busy: MoveLink = {
+      ...link,
+      http: async <T,>(method: string, path: string, body?: unknown) => {
+        if (method === 'GET' && path.endsWith('/moves/out/a1b2c3d4e5') && ++lists === 2) {
+          return { folder: 'Duel', from: '/root/.hermes/studio/films/Duel', files: [...Object.entries(files).map(([p, v]) => ({ path: p, size: v.length })), { path: '.conduit-studio/renders/new.mp4', size: 9 }], bytes: 19 } as T
+        }
+        return link.http<T>(method, path, body)
+      }
+    }
+    await expect(bringHere({ link: busy, film: 'a1b2c3d4e5', home, hermes: 'h', free: () => 10 ** 10, confirm: async () => true })).rejects.toThrow(/changed on your Hermes host/)
+    expect(posted).toEqual([])
+    expect(existsSync(join(home, 'Duel 2'))).toBe(false)
+  })
+
+  it('says how a move went in a file that is whole or not there', () => {
+    const moves = tmp()
+    mkdirSync(join(moves, 'dddddddddddddddddddd', 'staging'), { recursive: true })
+    settleMove(moves, 'dddddddddddddddddddd', { why: 'No room' })
+    expect(JSON.parse(readFileSync(join(moves, 'dddddddddddddddddddd', 'failed.json'), 'utf8'))).toEqual({ why: 'No room' })
+    expect(existsSync(join(moves, 'dddddddddddddddddddd', 'failed.json.part'))).toBe(false)
+    expect(existsSync(join(moves, 'dddddddddddddddddddd', 'staging'))).toBe(false)
   })
 })
