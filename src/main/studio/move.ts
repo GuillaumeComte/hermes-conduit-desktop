@@ -124,18 +124,11 @@ export function writeWhole(file: string, text: string): void {
 export function moveRecords(data: string, from: string, to: string, hermes?: string): void {
   const state = join(data, 'state.json')
   if (existsSync(state)) {
-    let record: string
-    try {
-      record = readFileSync(state, 'utf8')
-    } catch (e) {
-      // the words alone, so the computer that sent the film shows them in its own language
-      console.warn('Conduit Studio: a moved film’s record couldn’t be read:', (e as Error).message)
-      throw new Error(t('Studio couldn’t read the film’s record. Try again in a moment.'))
-    }
     let fitted: string
     try {
-      fitted = movedState(record, from, to, hermes)
+      fitted = movedState(readFileSync(state, 'utf8'), from, to, hermes)
     } catch (e) {
+      // the words alone, so the computer that sent the film shows them in its own language
       console.warn('Conduit Studio: a moved film’s record couldn’t be read:', (e as Error).message)
       throw new Error(t('Studio couldn’t read the film’s record. Try again in a moment.'))
     }
