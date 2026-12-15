@@ -21,6 +21,7 @@ import {
   type PetGalleryEntry
 } from '../state/pets'
 import { PetSprite } from './PetSprite'
+import { $petsRoam, letPetsRoam } from '../state/petRoam'
 
 /**
  * A bot's pet, picked from Hermes' petdex gallery: the bot's own, kept in its
@@ -188,6 +189,7 @@ function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { e
 export function PetsSetting({ bot }: { bot: { name: string; title: string } | null }) {
   const shown = useStore($petsShown)
   const size = useStore($petSize)
+  const roams = useStore($petsRoam)
   const profile = bot?.name ?? 'default'
   const title = bot?.title ?? 'Hermes'
   return (
@@ -210,6 +212,12 @@ export function PetsSetting({ bot }: { bot: { name: string; title: string } | nu
             onChange={e => setPetSize(Number(e.target.value) / 100)}
           />
           <span className="bg-slider-value">{Math.round(size * 100)}%</span>
+        </label>
+      ) : null}
+      {shown ? (
+        <label className="toggle" data-setting="appearance.petsRoam">
+          <input type="checkbox" role="switch" checked={roams} onChange={e => letPetsRoam(e.target.checked)} />
+          {t('Let the pet wander the window while its bot rests')}
         </label>
       ) : null}
       <p className="pet-for">{t("{bot}’s pet", { bot: title })}</p>
