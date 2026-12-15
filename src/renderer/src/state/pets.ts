@@ -300,6 +300,47 @@ export async function turnOffPet(profile: string, host?: string): Promise<void> 
   rereadPets()
 }
 
+/**
+ * Takes a pet off the bot's Hermes: a petdex pet is uninstalled (the gallery can install it again), a hatched one
+ * is deleted for good. The bot's own pet goes with it.
+ */
+export async function removePet(profile: string, slug: string, host?: string): Promise<void> {
+  await pickerRpc(host)('pet.remove', { profile, slug })
+  rereadPets()
+}
+
+/** Gives a hatched pet another name; Hermes may move it to a new slug, which comes back. */
+export async function renamePet(profile: string, slug: string, name: string, host?: string): Promise<{ slug: string; displayName: string }> {
+  const result = await pickerRpc(host)<{ ok?: boolean; slug?: string; displayName?: string | null } | null>('pet.rename', { profile, slug, name: name.trim() })
+  if (!result?.ok) throw new Error(t('Hermes didn’t rename it.'))
+  rereadPets()
+  return { slug: result.slug || slug, displayName: result.displayName || name.trim() }
+}
+
+/** A hatched pet as Hermes packs it (a zip of its spritesheet and manifest), saved where this computer's person picks. */
+export async function exportPet(profile: string, slug: string, host?: string): Promise<boolean> {
+  const result = await pickerRpc(host)<{ ok?: boolean; filename?: string; zipBase64?: string } | null>('pet.export', { profile, slug })
+  if (!result?.ok || !result.zipBase64) throw new Error(t('Hermes didn’t pack it.'))
+  const bytes = Uint8Array.from(atob(result.zipBase64), c => c.charCodeAt(0))
+  return window.conduit.saveBytes(result.filename || `${slug}.zip`, bytes.buffer as ArrayBuffer)
+}
+
+/** What a gallery entry lets you do beyond picking it: Hermes renames and exports only the pets it hatched. */
+export function petActions(entry: PetGalleryEntry): { rename: boolean; exports: boolean; remove: 'uninstall' | 'delete' | null } {
+  const hatched = entry.generated === true
+  return { rename: hatched, exports: hatched, remove: entry.installed ? (hatched ? 'delete' : 'uninstall') : null }
+}
+
+/** The gallery after a pet is taken off: a hatched one is gone, a petdex one only uninstalled. */
+export function galleryWithout(gallery: PetGallery, slug: string): PetGallery {
+  const gone = gallery.active === slug
+  return {
+    enabled: gone ? false : gallery.enabled,
+    active: gone ? '' : gallery.active,
+    pets: gallery.pets.flatMap(p => (p.slug !== slug ? [p] : p.generated ? [] : [{ ...p, installed: false }]))
+  }
+}
+
 /** Whether this dashboard's Hermes has pets at all. */
 export async function petsServed(profile = 'default', host?: string): Promise<boolean> {
   try {

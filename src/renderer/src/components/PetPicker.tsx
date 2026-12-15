@@ -7,6 +7,11 @@ import {
   PET_SIZE_MAX,
   PET_SIZE_MIN,
   choosePet,
+  exportPet,
+  galleryWithout,
+  petActions,
+  removePet,
+  renamePet,
   setPetSize,
   showPets,
   showPetsAsPictures,
@@ -23,6 +28,7 @@ import {
   type PetGalleryEntry
 } from '../state/pets'
 import { PetSprite } from './PetSprite'
+import { PetHatch } from './PetHatch'
 import { $petsRoam, letPetsRoam } from '../state/petRoam'
 
 /**
@@ -30,7 +36,9 @@ import { $petsRoam, letPetsRoam } from '../state/petRoam'
  * profile's `display.pet`, so Hermes' terminal and Hermes Desktop show the
  * same one. None puts it away; it stays installed to pick again. The gallery
  * opens on the bot's installed pets and Hermes' picks, and a search finds the
- * rest.
+ * rest. An installed pet can be uninstalled, and one Hermes hatched renamed,
+ * exported or deleted; a new one is hatched from Hermes' image model
+ * (PetHatch).
  */
 export function PetPicker({ profile, botTitle, host }: { profile: string; botTitle: string; host?: string }) {
   // The sheet's dashboard is the one on screen (Edit Bot closes on a switch), and a pet read goes to it
@@ -43,6 +51,7 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
   const [query, setQuery] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [reads, setReads] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -65,7 +74,7 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
     return () => {
       live = false
     }
-  }, [open, profile, host])
+  }, [open, profile, host, reads])
 
   const shown = useMemo(() => (gallery ? rankedPets(gallery, query) : []), [gallery, query])
 
@@ -82,6 +91,55 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
       setGallery(g => (g ? { ...g, active: slug ?? '', enabled: !!slug, pets: g.pets.map(p => (p.slug === slug ? { ...p, installed: true } : p)) } : g))
     } catch (e) {
       setError(slug ? t('Hermes couldn’t give {bot} that pet: {error}', { bot: botTitle, error: e instanceof Error ? e.message : String(e) }) : t('Hermes couldn’t put the pet away: {error}', { error: e instanceof Error ? e.message : String(e) }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const failed = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+  const remove = async (entry: PetGalleryEntry) => {
+    setBusy(entry.slug)
+    setError(null)
+    try {
+      await removePet(profile, entry.slug, host)
+      setGallery(g => (g ? galleryWithout(g, entry.slug) : g))
+    } catch (e) {
+      setError(t('Hermes couldn’t remove {pet}: {error}', { pet: entry.displayName, error: failed(e) }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const rename = async (entry: PetGalleryEntry, name: string) => {
+    if (!name.trim() || name.trim() === entry.displayName) return
+    setBusy(entry.slug)
+    setError(null)
+    try {
+      const renamed = await renamePet(profile, entry.slug, name, host)
+      setGallery(g =>
+        g
+          ? {
+              ...g,
+              active: g.active === entry.slug ? renamed.slug : g.active,
+              pets: g.pets.map(p => (p.slug === entry.slug ? { ...p, slug: renamed.slug, displayName: renamed.displayName } : p))
+            }
+          : g
+      )
+    } catch (e) {
+      setError(t('Hermes couldn’t rename {pet}: {error}', { pet: entry.displayName, error: failed(e) }))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const save = async (entry: PetGalleryEntry) => {
+    setBusy(entry.slug)
+    setError(null)
+    try {
+      await exportPet(profile, entry.slug, host)
+    } catch (e) {
+      setError(t('Hermes couldn’t export {pet}: {error}', { pet: entry.displayName, error: failed(e) }))
     } finally {
       setBusy(null)
     }
@@ -125,10 +183,14 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
                 busy={busy === entry.slug}
                 disabled={busy !== null}
                 onPick={() => void pick(entry.slug)}
+                onRemove={() => void remove(entry)}
+                onRename={name => void rename(entry, name)}
+                onExport={() => void save(entry)}
               />
             ))}
           </div>
           {gallery && !query && gallery.pets.length > shown.length ? <p className="meta">{t('Search to see all {count} pets.', { count: gallery.pets.length })}</p> : null}
+          <PetHatch profile={profile} botTitle={botTitle} onKept={() => setReads(n => n + 1)} />
         </div>
       ) : null}
     </div>
@@ -138,9 +200,34 @@ export function PetPicker({ profile, botTitle, host }: { profile: string; botTit
 /** Thumbnails asked for once each, by dashboard, bot and pet; a failed one is asked again on the next look. */
 const thumbs = new Map<string, Promise<string | null>>()
 
-function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { entry: PetGalleryEntry; profile: string; host?: string; chosen: boolean; busy: boolean; disabled: boolean; onPick: () => void }) {
+function PetChoice({
+  entry,
+  profile,
+  host,
+  chosen,
+  busy,
+  disabled,
+  onPick,
+  onRemove,
+  onRename,
+  onExport
+}: {
+  entry: PetGalleryEntry
+  profile: string
+  host?: string
+  chosen: boolean
+  busy: boolean
+  disabled: boolean
+  onPick: () => void
+  onRemove: () => void
+  onRename: (name: string) => void
+  onExport: () => void
+}) {
   const [thumb, setThumb] = useState<string | null>(null)
+  const [naming, setNaming] = useState<string | null>(null)
+  const [sure, setSure] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
+  const can = petActions(entry)
   useEffect(() => {
     const element = button.current
     if (!element) return
@@ -175,11 +262,61 @@ function PetChoice({ entry, profile, host, chosen, busy, disabled, onPick }: { e
       io?.disconnect()
     }
   }, [entry.slug, entry.spritesheetUrl, profile, host])
+  const finishNaming = () => {
+    if (naming !== null) onRename(naming)
+    setNaming(null)
+  }
   return (
-    <button ref={button} className={`pet-choice${chosen ? ' on' : ''}`} aria-pressed={chosen} disabled={disabled} onClick={onPick} title={entry.displayName}>
-      <span className="pet-choice-art">{thumb ? <img src={thumb} alt="" draggable={false} /> : null}</span>
-      <span className="pet-choice-name">{busy ? t('Adopting…') : entry.displayName}</span>
-    </button>
+    <div className={`pet-choice-wrap${chosen ? ' on' : ''}`}>
+      <button ref={button} className={`pet-choice${chosen ? ' on' : ''}`} aria-pressed={chosen} disabled={disabled} onClick={onPick} title={entry.displayName}>
+        <span className="pet-choice-art">{thumb ? <img src={thumb} alt="" draggable={false} /> : null}</span>
+        {naming === null ? <span className="pet-choice-name">{busy ? t('Working…') : entry.displayName}</span> : null}
+      </button>
+      {naming !== null ? (
+        <input
+          className="pet-choice-rename"
+          value={naming}
+          maxLength={40}
+          autoFocus
+          aria-label={t('Rename {pet}', { pet: entry.displayName })}
+          onChange={e => setNaming(e.target.value)}
+          onBlur={finishNaming}
+          onKeyDown={e => {
+            if (e.key === 'Enter') finishNaming()
+            if (e.key === 'Escape') setNaming(null)
+          }}
+        />
+      ) : null}
+      {can.remove && naming === null ? (
+        <span className="pet-choice-actions">
+          {can.rename ? (
+            <button className="pet-choice-action" disabled={disabled} onClick={() => setNaming(entry.displayName)} title={t('Rename {pet}', { pet: entry.displayName })} aria-label={t('Rename {pet}', { pet: entry.displayName })}>
+              <i className="codicon codicon-edit" aria-hidden="true" />
+            </button>
+          ) : null}
+          {can.exports ? (
+            <button className="pet-choice-action" disabled={disabled} onClick={onExport} title={t('Export {pet}…', { pet: entry.displayName })} aria-label={t('Export {pet}…', { pet: entry.displayName })}>
+              <i className="codicon codicon-desktop-download" aria-hidden="true" />
+            </button>
+          ) : null}
+          <button
+            className={`pet-choice-action${sure ? ' warns' : ''}`}
+            disabled={disabled}
+            onBlur={() => setSure(false)}
+            onClick={() => {
+              // A hatched pet is gone for good once deleted: the second press does it.
+              if (can.remove === 'delete' && !sure) return setSure(true)
+              setSure(false)
+              onRemove()
+            }}
+            title={can.remove === 'delete' ? (sure ? t('Delete {pet} for good', { pet: entry.displayName }) : t('Delete {pet}', { pet: entry.displayName })) : t('Uninstall {pet}', { pet: entry.displayName })}
+            aria-label={can.remove === 'delete' ? (sure ? t('Delete {pet} for good', { pet: entry.displayName }) : t('Delete {pet}', { pet: entry.displayName })) : t('Uninstall {pet}', { pet: entry.displayName })}
+          >
+            <i className={`codicon codicon-${sure ? 'warning' : 'trash'}`} aria-hidden="true" />
+          </button>
+        </span>
+      ) : null}
+    </div>
   )
 }
 

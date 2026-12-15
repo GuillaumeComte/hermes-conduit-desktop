@@ -1561,14 +1561,23 @@ export function httpErrorText(detail: unknown, status: number): string {
 }
 
 const PLUGIN_INSTALL_TIMEOUT_MS = 180_000
+/**
+ * Hatching a pet is many image calls: four first looks take minutes, and drawing its rows up to half an hour with
+ * Hermes' own retries. The waits are Hermes Desktop's (7 minutes, an hour), so Conduit never gives up before Hermes does.
+ */
+const PET_DRAFTS_TIMEOUT_MS = 420_000
+const PET_HATCH_TIMEOUT_MS = 3_600_000
 
 /**
  * A compression's summary is an LLM call over the whole chat: it gets the wait Hermes' own clients give it (660 s).
- * A plugin install or update clones and scans a repository: three minutes, as its dashboard route had.
+ * A plugin install or update clones and scans a repository: three minutes, as its dashboard route had. A pet's
+ * hatching takes Hermes Desktop's waits.
  */
 export function rpcTimeoutMs(method: string, params: Record<string, unknown>): number {
   if (method === 'session.compress' || (method === 'session.mutate' && params.operation === 'compress')) return COMPRESS_TIMEOUT_MS
   if (method === 'plugins.manage' && (params.action === 'install' || params.action === 'update')) return Math.max(PLUGIN_INSTALL_TIMEOUT_MS, uploadTimeoutMs(params))
+  if (method === 'pet.generate') return PET_DRAFTS_TIMEOUT_MS
+  if (method === 'pet.hatch') return PET_HATCH_TIMEOUT_MS
   return uploadTimeoutMs(params)
 }
 
