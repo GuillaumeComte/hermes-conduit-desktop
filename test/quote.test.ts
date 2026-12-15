@@ -204,5 +204,10 @@ describe('several quotes: copy, merge, jump (issue 1672)', () => {
     expect(holdsPassage('First.', 'not here')).toBe(false)
     expect(holdsPassage('First.', '  ')).toBe(false)
     expect(holdsPassage('It is ok.', 'ok')).toBe(false)
+    // A short one is found where it's a whole line, as drawn (hermes-conduit#4660).
+    expect(holdsPassage('Pick one:\nYes\nNo', 'Yes')).toBe(true)
+    expect(holdsPassage('# Yes\nThat works.', 'Yes')).toBe(true)
+    expect(holdsPassage('- **No**', 'No')).toBe(true)
+    expect(holdsPassage('Yesterday it rained.', 'Yes')).toBe(false)
   })
 })
