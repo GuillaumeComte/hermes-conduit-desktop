@@ -126,7 +126,7 @@ export function TailRows({ entries, older }: { entries: TailEntry[]; older: bool
           <details key={entry.key} className="agent-tool">
             <summary>
               <span className="agent-tool-title">{title}</span>
-              <span className="agent-tool-about">{entry.preview.split('\n')[0]}</span>
+              <span className="agent-tool-about">{entry.preview.trim().split('\n')[0]}</span>
             </summary>
             <div className="agent-tool-name">{entry.name}</div>
             <pre className="agent-tool-result">{entry.preview}</pre>

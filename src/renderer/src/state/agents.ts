@@ -204,11 +204,17 @@ export function storedTranscriptTail(raw: unknown): AgentTail | null {
         entries.push({ kind: 'said', key, text })
       }
     } else if (row.role === 'tool') {
-      const name = str(row.name)
+      // An older gateway or a resume names the tool in tool_name, as the chat's own stored steps read it.
+      const name = str(row.name) || str(row.tool_name)
       if (!name) return
       lines.push(`› ${name}`)
-      const context = str(row.context).trim()
-      entries.push(context ? { kind: 'tool', key, name, preview: context.slice(0, TOOL_PREVIEW_CHARS) } : { kind: 'tool', key, name })
+      // Kept as sent, so an indented first line opens indented; cut by code points, never inside one.
+      const context = typeof row.context === 'string' ? row.context : ''
+      entries.push(
+        context.trim()
+          ? { kind: 'tool', key, name, preview: Array.from(context).slice(0, TOOL_PREVIEW_CHARS).join('') }
+          : { kind: 'tool', key, name }
+      )
     }
   })
   return lines.length ? { text: lines.join('\n\n'), truncated: older, entries } : null
