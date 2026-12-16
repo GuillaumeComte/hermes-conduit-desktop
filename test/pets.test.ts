@@ -236,6 +236,12 @@ describe('speech bubble look', () => {
     expect($petBubble.get()).toBe('comic')
   })
 
+  it('goes back to the default look when another window clears storage', () => {
+    followPetBubble({ key: 'conduit.pets.bubble', newValue: 'cloud' })
+    followPetBubble({ key: null, newValue: null })
+    expect($petBubble.get()).toBe('comic')
+  })
+
   it('keeps a picked look', () => {
     setPetBubble('cloud')
     expect($petBubble.get()).toBe('cloud')
