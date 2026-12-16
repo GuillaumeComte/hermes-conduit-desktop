@@ -113,6 +113,25 @@ describe('reading a bot’s pet', () => {
     expect(calls).toEqual(['pet.info.meta furina', 'pet.info furina', 'pet.info.meta furina'])
   })
 
+  it('reads another dashboard’s bot’s pet through that dashboard’s kept connection', async () => {
+    const calls: string[] = []
+    vi.stubGlobal('window', {
+      conduit: {
+        rpcOutcome: async () => {
+          throw new Error('asked the dashboard on screen')
+        },
+        keptRpc: async (host: string, method: string, params: Record<string, unknown>) => {
+          calls.push(`${host} ${method} ${params.profile}`)
+          return { ok: true, result: { enabled: true, slug: 'moss', spritesheetRevision: 'r2', spritesheetBase64: 'AAAA' } }
+        }
+      }
+    })
+    const key = petKey('https://far.example', 'Furina')
+    await readPet(key)
+    expect(calls[0]).toBe('https://far.example pet.info.meta furina')
+    expect(heldPet(key)).toMatchObject({ slug: 'moss' })
+  })
+
   it('drops an answer from before a dashboard switch, and the next look asks the new one', async () => {
     let answer: (value: unknown) => void = () => {}
     const calls: string[] = []
