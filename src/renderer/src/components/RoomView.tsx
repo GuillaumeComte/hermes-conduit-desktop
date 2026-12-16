@@ -278,7 +278,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   // A copy reads its log from this Hermes' plugin; a room this Hermes hosts, from the gateway.
   const hosted = useRoom(copy ? null : givenRoom, connected, storesFiles);
   const copied = useRoomCopy(copy ?? null, connected, onRefreshCopies ?? noRefresh);
-  const { pending, send, stop, saveContext, continueDiscussion, approvals, answers, approve } = hosted;
+  const { pending, send, stop, saveContext, changeMembers, continueDiscussion, approvals, answers, approve } = hosted;
   const { events, status, loading, error } = copy ? copied : hosted;
   const host = copy ? copy.from.trim() || t("The host") : "";
   const copyYou = copied.you;
@@ -598,6 +598,20 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
           modes={routingChoices(status)}
           mainBot={bots.find((bot) => bot.isDefault)?.title ?? "Hermes"}
           onSave={saveContext}
+          bots={bots}
+          onChangeMembers={
+            copy
+              ? undefined
+              : async (members) => {
+                  // The room's members come from the list: read it again after the change, with the room's new
+                  // revision, and after a refusal too, as one is a room changed elsewhere meanwhile.
+                  try {
+                    await changeMembers(members, givenRoom.revision);
+                  } finally {
+                    people?.onChanged();
+                  }
+                }
+          }
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}

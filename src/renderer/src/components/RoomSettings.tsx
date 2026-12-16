@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { MAX_NOTES_BYTES, MAX_PURPOSE_CHARACTERS, contextSave, type Room, type RoomContext, type Routing } from '../state/groups'
+import { MAX_NOTES_BYTES, MAX_PURPOSE_CHARACTERS, botsToAdd, contextSave, rosterAfter, type Room, type RoomContext, type RoomMember, type Routing } from '../state/groups'
+import type { Bot } from '../state/bots'
 import { gateway } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
 import { groupRouterSlot, hasOwnModel, type HelperSlot } from '../state/helperModels'
@@ -48,6 +49,102 @@ function RouterModelRow({ mainBot, onOpen }: { mainBot: string; onOpen: () => vo
   )
 }
 
+/**
+ * Members (hermes-conduit#4704): the room's members, each of this Hermes' with Remove (asked first), and Add Bot with
+ * the bots the host can seat. Each change goes as it's picked, apart from Save, through `groups.members.update`, which
+ * Hermes offers from 1.0; the host changes an idle room only, and a bot added reads the room's purpose, notes and
+ * recent messages on its first turn.
+ */
+function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[]; onChange: (members: Record<string, unknown>[]) => Promise<void> }) {
+  const [served, setServed] = useState<{ edits: boolean; seatable: string[] | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    gateway
+      .rpc<{ methods?: unknown; seatable_profiles?: unknown }>('groups.capabilities')
+      .then(raw => {
+        if (!live) return
+        const methods = Array.isArray(raw?.methods) ? raw.methods : []
+        const seatable = Array.isArray(raw?.seatable_profiles) ? raw.seatable_profiles.filter((p): p is string => typeof p === 'string') : null
+        setServed({ edits: methods.includes('groups.members.update'), seatable })
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [])
+  if (!served?.edits) return null
+  const toAdd = botsToAdd(room, bots, served.seatable)
+  const name = (m: RoomMember) => m.displayName ?? m.profile ?? m.memberId
+  async function change(next: { add?: Bot; remove?: string }) {
+    const rows = rosterAfter(room, next)
+    if (typeof rows === 'string') return setError(rows)
+    setBusy(true)
+    setError(null)
+    try {
+      await onChange(rows)
+      setAsking(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <h3>{t('Members')}</h3>
+      <ul className="room-members">
+        {room.members.map(member => (
+          <li key={member.memberId} className="room-member">
+            <span className="room-member-name">{name(member)}</span>
+            {member.handle ? <span className="meta">@{member.handle}</span> : null}
+            {!member.peer && room.members.length > 2 ? (
+              asking === member.memberId ? (
+                <span className="room-member-ask">
+                  <button type="button" className="link danger" disabled={busy} onClick={() => void change({ remove: member.memberId })}>
+                    {t('Remove {name}', { name: name(member) })}
+                  </button>
+                  <button type="button" className="link" disabled={busy} onClick={() => setAsking(null)}>
+                    {t('Cancel')}
+                  </button>
+                </span>
+              ) : (
+                <button type="button" className="link" disabled={busy} onClick={() => setAsking(member.memberId)}>
+                  {t('Remove')}
+                </button>
+              )
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {toAdd.length ? (
+        <select
+          className="input-ask-field"
+          aria-label={t('Add Bot')}
+          value=""
+          disabled={busy}
+          onChange={e => {
+            const bot = toAdd.find(b => b.name === e.target.value)
+            if (bot) void change({ add: bot })
+          }}
+        >
+          <option value="">{t('Add Bot')}</option>
+          {toAdd.map(bot => (
+            <option key={bot.name} value={bot.name}>
+              {bot.title}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      {busy ? <p className="meta" role="status">{t('Saving…')}</p> : null}
+      {error ? <p className="ask-error">{error}</p> : null}
+      <p className="meta">{t('A bot that joins reads the purpose, notes and recent messages on its first turn. The room shows who joined or left.')}</p>
+    </>
+  )
+}
+
 const modeTitle = (mode: Routing) =>
   mode === 'everyone' ? t('Everyone answers') : mode === 'lead' ? t('A lead picks who answers') : t('Pick who answers automatically')
 
@@ -73,11 +170,17 @@ export function RoomSettings({
   context,
   modes,
   mainBot,
+  bots = [],
   onSave,
+  onChangeMembers,
   onClose
 }: {
   room: Room
   context: RoomContext
+  /** This Hermes' bots, for Add Bot. */
+  bots?: readonly Bot[]
+  /** Changes the room's members; Members shows only with it, on a host that edits rosters. */
+  onChangeMembers?: (members: Record<string, unknown>[]) => Promise<void>
   /** The Who answers choices the host offers; none on a host before routing. */
   modes: Routing[]
   /** The default profile's bot, whose Group router helper picks in an automatic room. */
@@ -152,6 +255,8 @@ export function RoomSettings({
           </button>
         </header>
         {error ? <p className="ask-error">{error}</p> : null}
+
+        {onChangeMembers && !room.disbanded ? <RoomMembers room={room} bots={bots} onChange={onChangeMembers} /> : null}
 
         <h3>{t('Purpose')}</h3>
         <input

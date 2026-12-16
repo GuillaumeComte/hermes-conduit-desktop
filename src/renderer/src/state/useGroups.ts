@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { gateway } from '../gateway'
+import { GatewayError, gateway } from '../gateway'
 import { uploadRoomAttachments, type StagedAttachment } from './attachments'
 import { roomFilesText } from './roomFiles'
 import {
@@ -153,6 +153,14 @@ export type RoomApprovalAnswer = { state: 'sending' } | { state: 'sent' } | { st
  * files go through the plugin (`pluginFiles`) as `@file:` lines above the
  * words: Hermes' peer route carries no attachments.
  */
+/** What a refused change to a room's members says, in the words Hermes' reasons mean. */
+export function membersRefusal(e: unknown): string {
+  const reason = e instanceof GatewayError ? e.reason : undefined
+  if (reason === 'room_membership_busy') return t('The room is busy. Members can change once nobody in it is answering.')
+  if (reason === 'runtime_coordination_required') return t('Hermes’ group chat worker isn’t running. Restart the Hermes gateway and try again.')
+  return t('Could not change the members: {reason}', { reason: message(e) })
+}
+
 export function useRoom(room: Room | null, connected: boolean, pluginFiles = false) {
   const roomId = room?.roomId ?? null
   const viaPlugin = pluginFiles && room?.linked === true
@@ -263,6 +271,28 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
     [roomId, readState, readLog]
   )
 
+  /**
+   * Adds a bot to the room or takes one out (`groups.members.update`, hermes-conduit#4704): the whole roster after the
+   * change, with the room's revision, so a change made elsewhere meanwhile is refused. The event id stays while the
+   * change is the same one, so a retry isn't applied twice. Throws what to show.
+   */
+  const memberKey = useRef<{ body: string; eventId: string } | null>(null)
+  const changeMembers = useCallback(
+    async (members: Record<string, unknown>[], revision: number | undefined) => {
+      if (!roomId) return
+      const body = JSON.stringify(members)
+      if (memberKey.current?.body !== body) memberKey.current = { body, eventId: uuid() }
+      try {
+        await gateway.rpc('groups.members.update', { room_id: roomId, event_id: memberKey.current.eventId, expected_revision: revision ?? 0, members })
+      } catch (e) {
+        throw new Error(membersRefusal(e))
+      }
+      memberKey.current = null
+      await Promise.all([readState(roomId, ticket.current), readLog(roomId, ticket.current)])
+    },
+    [roomId, readState, readLog]
+  )
+
   /** Grants a discussion paused at its turn limit one more budget. */
   const continueDiscussion = useCallback(
     async (discussionEventId: string) => {
@@ -300,5 +330,5 @@ export function useRoom(room: Room | null, connected: boolean, pluginFiles = fal
     [roomId, readState]
   )
 
-  return { events, status, loading, error, pending, send, stop, saveContext, continueDiscussion, approvals: status.pendingApprovals ?? [], answers, approve }
+  return { events, status, loading, error, pending, send, stop, saveContext, changeMembers, continueDiscussion, approvals: status.pendingApprovals ?? [], answers, approve }
 }
