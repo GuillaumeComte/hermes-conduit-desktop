@@ -51509,6 +51509,51 @@
     "zh-Hans": "{bot}正在此处操作",
     "zh-Hant": "{bot}正在此處操作"
   },
+  "{bot} is using this tab": {
+    "de": "{bot} nutzt diesen Tab",
+    "es": "{bot} está usando esta pestaña",
+    "fr": "{bot} utilise cet onglet",
+    "id": "{bot} sedang memakai tab ini",
+    "it": "{bot} sta usando questa scheda",
+    "ja": "{bot}がこのタブを使用中",
+    "ko": "{bot}이(가) 이 탭을 사용 중",
+    "pl": "{bot} używa tej karty",
+    "pt-BR": "{bot} está usando esta aba",
+    "ru": "{bot} использует эту вкладку",
+    "tr": "{bot} bu sekmeyi kullanıyor",
+    "zh-Hans": "{bot}正在使用此标签页",
+    "zh-Hant": "{bot}正在使用此分頁"
+  },
+  "{bot} is working in another tab": {
+    "de": "{bot} arbeitet in einem anderen Tab",
+    "es": "{bot} está trabajando en otra pestaña",
+    "fr": "{bot} travaille dans un autre onglet",
+    "id": "{bot} sedang bekerja di tab lain",
+    "it": "{bot} sta lavorando in un’altra scheda",
+    "ja": "{bot}が別のタブで作業中",
+    "ko": "{bot}이(가) 다른 탭에서 작업 중",
+    "pl": "{bot} pracuje w innej karcie",
+    "pt-BR": "{bot} está trabalhando em outra aba",
+    "ru": "{bot} работает в другой вкладке",
+    "tr": "{bot} başka bir sekmede çalışıyor",
+    "zh-Hans": "{bot}正在另一个标签页中操作",
+    "zh-Hant": "{bot}正在另一個分頁中操作"
+  },
+  "Show Tab": {
+    "de": "Tab zeigen",
+    "es": "Mostrar pestaña",
+    "fr": "Afficher l’onglet",
+    "id": "Tampilkan Tab",
+    "it": "Mostra scheda",
+    "ja": "タブを表示",
+    "ko": "탭 보기",
+    "pl": "Pokaż kartę",
+    "pt-BR": "Mostrar aba",
+    "ru": "Показать вкладку",
+    "tr": "Sekmeyi Göster",
+    "zh-Hans": "显示标签页",
+    "zh-Hant": "顯示分頁"
+  },
   "This browser is in its own window.": {
     "de": "Dieser Browser ist in einem eigenen Fenster.",
     "es": "Este navegador está en su propia ventana.",
@@ -71773,6 +71818,21 @@
     "tr": "{bot} için bir evcil hayvan başka bir Hermes'te çıkarılıyor. Devam etmek için o Hermes'e dönün.",
     "zh-Hans": "正在另一台 Hermes 上为 {bot} 孵化宠物。请切回那台 Hermes 以继续。",
     "zh-Hant": "正在另一台 Hermes 上為 {bot} 孵化寵物。請切回那台 Hermes 以繼續。"
+  },
+  "{bot} is paused in another tab": {
+    "de": "{bot} ist in einem anderen Tab pausiert",
+    "es": "{bot} está en pausa en otra pestaña",
+    "fr": "{bot} est en pause dans un autre onglet",
+    "id": "{bot} dijeda di tab lain",
+    "it": "{bot} è in pausa in un’altra scheda",
+    "ja": "{bot}は別のタブで一時停止中",
+    "ko": "{bot}이(가) 다른 탭에서 일시 정지됨",
+    "pl": "{bot} jest wstrzymany w innej karcie",
+    "pt-BR": "{bot} está pausado em outra aba",
+    "ru": "{bot} на паузе в другой вкладке",
+    "tr": "{bot} başka bir sekmede duraklatıldı",
+    "zh-Hans": "{bot}已在另一个标签页中暂停",
+    "zh-Hant": "{bot}已在另一個分頁中暫停"
   },
   "Create presentation": {
     "de": "Präsentation erstellen",
