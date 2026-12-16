@@ -194,6 +194,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const chat = chats.get(id) ?? lastChats.get(id)
     chats.delete(id)
     lastChats.delete(id)
+    letGo(chat)
+  }
+  /** A chat no page shows any more (its page went, or moved to another chat): its turn lets go of the bot's tab. */
+  const letGo = (chat: BrowserChat | undefined): void => {
     if (!chat?.sessionId || !chat.key) return
     if ([...chats.values()].some(other => other.sessionId === chat.sessionId && other.key === chat.key)) return
     const bot = parseBrowserKey(chat.key)
@@ -466,9 +470,13 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const sessionId = chat && typeof chat.sessionId === 'string' && chat.sessionId ? chat.sessionId : null
     const key = chat && typeof chat.key === 'string' && parseBrowserKey(chat.key) ? chat.key : null
     const id = event.sender.id
+    // The page moving to another chat (or to none) leaves the one it showed, as its going would.
+    const before = chats.get(id) ?? lastChats.get(id)
+    const moved = before && (before.sessionId !== sessionId || before.key !== key) ? before : undefined
     if (!sessionId && !key) {
       lastChats.delete(id)
-      return void chats.delete(id)
+      chats.delete(id)
+      return void letGo(moved)
     }
     // A docked chat's frame goes without its window closing: its chat goes with it. One listener per page,
     // however often the reloaded chat says again where it is (desktop#1091).
@@ -481,6 +489,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     }
     chats.set(id, { sessionId, key })
     lastChats.set(id, { sessionId, key })
+    letGo(moved)
     // What the bot opened for this chat while it was off screen opens now, in front of the user.
     const host = key ? parseBrowserKey(key)?.host : undefined
     if (sessionId && key && host) {

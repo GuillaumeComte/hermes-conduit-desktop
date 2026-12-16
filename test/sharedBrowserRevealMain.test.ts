@@ -39,6 +39,7 @@ vi.mock('../src/main/sharedBrowserWindows', () => ({ createBrowserWindow: vi.fn(
 
 vi.mock('../src/main/sharedBrowser', () => ({
   SharedBrowser: class {
+    release = vi.fn()
     state = vi.fn()
     hasPanel = vi.fn()
     presents = vi.fn()

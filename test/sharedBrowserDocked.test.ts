@@ -123,6 +123,27 @@ describe("a docked chat's browser beside it", () => {
     expect(app.chatBrowser(20)).toBeNull()
   })
 
+  // desktop#1928: a chat no page shows any more lets go of the bot's tab, whether its page moved to another
+  // chat or went after a navigation had already dropped its entry.
+  it("lets go of the bot's tab when its chat leaves the page, by a switch or after a navigation", () => {
+    const frameAt = handlers.get(IPC.browserFrameAt) as (...args: unknown[]) => void
+    frameAt({ sender: mainPage }, 20, at)
+    const chat = handlers.get(IPC.browserChat) as (...args: unknown[]) => void
+    chat({ sender: docked }, { sessionId: 's-1', key })
+    fake.browser!.release.mockClear()
+    chat({ sender: docked }, { sessionId: 's-1', key })
+    expect(fake.browser!.release).not.toHaveBeenCalled()
+    chat({ sender: docked }, { sessionId: 's-2', key })
+    expect(fake.browser!.release).toHaveBeenCalledWith(key)
+    fake.browser!.release.mockClear()
+    const navigated = docked.on.mock.calls.find(([event]) => event === 'did-start-navigation')?.[1] as (navigation: unknown) => void
+    navigated({ isMainFrame: true, isSameDocument: false })
+    expect(app.chatBrowser(20)).toBeNull()
+    const gone = docked.once.mock.calls.filter(([event]) => event === 'destroyed').at(-1)![1] as () => void
+    gone()
+    expect(fake.browser!.release).toHaveBeenCalledWith(key)
+  })
+
   it("pops the page size menu over the window holding a docked chat (desktop issue 1154)", () => {
     const zoomMenu = handlers.get(IPC.browserZoomMenu) as (...args: unknown[]) => void
     fake.popup.mockClear()
