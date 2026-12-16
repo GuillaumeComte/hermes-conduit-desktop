@@ -3122,7 +3122,8 @@ function Shell({
   // A docked far chat's bot's line, read from its own dashboard for the pet over it.
   const dockedPetBot = dockedChat?.profile ?? 'default'
   const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
-  const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && !!dockedHost && section === 'chats', true)
+  const dockedLive = !!dockedHost && keptHosts.some(h => h.url === dockedHost && h.state === 'live')
+  const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && dockedLive && section === 'chats', true)
   const petsOutNow = useMemo(
     () =>
       petsOutList({

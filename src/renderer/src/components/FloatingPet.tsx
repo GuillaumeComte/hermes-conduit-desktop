@@ -76,7 +76,8 @@ interface Props {
 export function FloatingPet({ profile, host, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, onFiles, said }: Props) {
   const shown = useStore($petsShown)
   // Only the main window's pets pop out: a dashboard window's bots are another Hermes'.
-  // A popped-out pet's window reads the dashboard on screen, so another dashboard's bot's pet stays in the window.
+  // A popped-out pet's window reads the dashboard on screen, so another dashboard's bot's pet stays in the window,
+  // even while a pet of the same name is popped out ($petsOut names the screen's bots).
   const popsHere = !host && canPopOut()
   const out = isOut(useStore($petsOut), profile) && popsHere
   const pet = usePet(profile, host, shown)
