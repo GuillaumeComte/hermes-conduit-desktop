@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { t } from '@shared/i18n'
-import { isActive, type DelegateAgent } from '../state/agents'
+import { isActive, type AgentTail, type DelegateAgent } from '../state/agents'
 import { isRunningProcess, type BackgroundProcess } from '../state/processes'
 import type { Bot } from '../state/bots'
 import { isBlockedTask, isOpenTask, type ChatTask } from '../state/chatTasks'
@@ -18,7 +18,7 @@ interface Props {
   chatKey: string
   steer: (id: string, text: string) => Promise<boolean>
   stop: (id: string) => Promise<void>
-  tail: (id: string) => Promise<{ text: string; truncated: boolean } | null>
+  tail: (id: string) => Promise<AgentTail | null>
   processes: BackgroundProcess[]
   kill: (id: string) => Promise<string | null>
   tasks: ChatTask[]

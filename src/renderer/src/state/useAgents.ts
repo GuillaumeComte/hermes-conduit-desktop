@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { gateway } from '../gateway'
-import { agentFromEvent, isActive, isBareHandlerError, merged, parseRoster, storedTranscriptTail, withRoster, type DelegateAgent } from './agents'
+import { agentFromEvent, isActive, isBareHandlerError, merged, parseRoster, storedTranscriptTail, withRoster, type AgentTail, type DelegateAgent } from './agents'
 import { isRunningProcess, killFailure, parseProcesses, seenRunningProcesses, type BackgroundProcess } from './processes'
 
 /**
@@ -120,7 +120,7 @@ export function useAgents(liveId: string | null, connected: boolean, running: bo
    * (issue 4360). Throws when neither read got an answer (a dropped
    * connection), so the card says that rather than that Hermes had none.
    */
-  const tail = useCallback(async (id: string): Promise<{ text: string; truncated: boolean } | null> => {
+  const tail = useCallback(async (id: string): Promise<AgentTail | null> => {
     const sid = current.current
     if (!sid) return null
     let answered = false

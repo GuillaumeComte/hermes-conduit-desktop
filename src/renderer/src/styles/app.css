@@ -10186,6 +10186,50 @@ button.cap-row-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Live output's rows: each tool call one line, opening to its result (issue 4544). */
+.agent-output-rows {
+  max-height: 260px;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.agent-said {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.agent-tool > summary {
+  cursor: pointer;
+}
+.agent-tool > summary,
+div.agent-tool {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+}
+.agent-tool-title {
+  font-weight: 600;
+  flex: none;
+}
+.agent-tool-about {
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.agent-tool-name {
+  margin-top: 4px;
+  font-family: var(--mono);
+  color: var(--text-3);
+}
+.agent-tool-result {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
 .agent-steer {
   display: flex;
   gap: 6px;
@@ -10722,7 +10766,7 @@ button.cap-row-text {
 }
 .mem-text-input {
   width: 100%;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 13px;
 }
 .mem-zone {
@@ -10854,7 +10898,7 @@ button.cap-row-text {
 }
 .plugin-commands code {
   user-select: all;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   background: var(--surface-2, rgba(127, 127, 127, 0.12));
   padding: 4px 8px;
@@ -10888,7 +10932,7 @@ button.cap-row-text {
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
 }
 /* The Tasks board's .card comes later in this file; a chat's tool card keeps its row. */
@@ -12417,7 +12461,7 @@ button.cap-row-text {
   background: var(--field);
 }
 .host-folders-path {
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   color: var(--text-3);
   overflow: hidden;
@@ -16830,7 +16874,7 @@ main.docked-pulse.pulse-page {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--mono, ui-monospace, monospace);
+  font-family: var(--mono);
   font-size: 12px;
   user-select: text;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentFromEvent, elapsed, isBareHandlerError, merged, parseRoster, storedTranscriptTail, withRoster } from '../src/renderer/src/state/agents'
+import { agentFromEvent, elapsed, isBareHandlerError, merged, parseRoster, storedTranscriptTail, tailRows, TOOL_PREVIEW_CHARS, withRoster } from '../src/renderer/src/state/agents'
 
 describe('delegate agents', () => {
   it('reads a subagent event as its card, named by its id', () => {
@@ -57,7 +57,7 @@ describe('stored transcript fallback (issue 4360)', () => {
           { row_kind: 'message', role: 'assistant', text: 'Found it.' }
         ]
       })
-    ).toEqual({ text: 'Reading the files.\n\n› read_file\n\nFound it.', truncated: false })
+    ).toMatchObject({ text: 'Reading the files.\n\n› read_file\n\nFound it.', truncated: false })
   })
 
   it('keeps a user row when the page starts after the goal', () => {
@@ -70,7 +70,35 @@ describe('stored transcript fallback (issue 4360)', () => {
           { role: 'assistant', text: 'On it.' }
         ]
       })
-    ).toEqual({ text: 'Check the tests too\n\nOn it.', truncated: true })
+    ).toMatchObject({ text: 'Check the tests too\n\nOn it.', truncated: true })
+  })
+
+  it('keeps each tool call with its result for a row (issue 4544)', () => {
+    const tail = storedTranscriptTail({
+      available: true,
+      next_cursor: null,
+      rows: [
+        { role: 'user', text: 'Goal' },
+        { role: 'assistant', text: 'Running the tests.', row_id: 7 },
+        { role: 'tool', name: 'terminal', tool_call_id: 'c1', context: '3 passed\n1 failed' },
+        { role: 'tool', name: 'read_file', row_id: '9', context: 'x'.repeat(TOOL_PREVIEW_CHARS + 50) },
+        { role: 'tool', name: 'memory' }
+      ]
+    })
+    expect(tail?.entries).toEqual([
+      { kind: 'said', key: 'row-7', text: 'Running the tests.' },
+      { kind: 'tool', key: 'call-c1', name: 'terminal', preview: '3 passed\n1 failed' },
+      { kind: 'tool', key: 'row-9', name: 'read_file', preview: 'x'.repeat(TOOL_PREVIEW_CHARS) },
+      { kind: 'tool', key: 'index-4', name: 'memory' }
+    ])
+    expect(tailRows(tail)).toBe(tail?.entries)
+  })
+
+  it('stays text when no tool brought back a result', () => {
+    const tail = storedTranscriptTail({ available: true, rows: [{ role: 'user', text: 'Goal' }, { role: 'tool', name: 'terminal' }, { role: 'assistant', text: 'Done.' }] })
+    expect(tailRows(tail)).toBeNull()
+    expect(tailRows({ text: 'plain tail', truncated: false })).toBeNull()
+    expect(tailRows(null)).toBeNull()
   })
 
   it('is null when Hermes has nothing', () => {
