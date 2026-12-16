@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   FEET_DROP_PX,
   REST,
@@ -10,7 +10,9 @@ import {
   hopPoint,
   overlapsX,
   resolveLedge,
+  standingOn,
   standsOn,
+  stillThere,
   restMs,
   stepToward,
   strollTarget,
@@ -18,7 +20,7 @@ import {
   withinHop,
   type Ledge
 } from '../src/renderer/src/state/petRoam'
-import { carve, ledgesFrom } from '../src/renderer/src/state/petLedges'
+import { carve, ledgesFrom, roomFor, snapshotLedges } from '../src/renderer/src/state/petLedges'
 import { DEFAULT_STATE_ROWS, TOP_BAND, petWalk, type PetInfo } from '../src/renderer/src/state/pets'
 
 const floor: Ledge = { y: 800, left: 8, right: 900 }
@@ -76,12 +78,26 @@ describe('the floating pet’s wandering', () => {
     expect(withinHop({ y: 1, left: 0, right: 100 }, { y: 2, left: 200, right: 300 }, 60)).toBe(false)
   })
 
+  it('checks a landing and a picked surface against the page as it is now', () => {
+    const h = 60
+    const ledges = [floor, composer, bubble]
+    expect(standingOn(ledges, 400, groundTop(composer, h), h)).toBe(composer)
+    // A bubble that scrolled away mid-hop leaves it in the air.
+    expect(standingOn([floor, composer], 550, groundTop(bubble, h), h)).toBeNull()
+    // Behind something: at the floor's height but off its pieces.
+    expect(standingOn([{ ...floor, right: 200 }, composer], 400, groundTop(floor, h), h)).toBeNull()
+    // The bubble it walked toward moved: found by its height and span, else gone.
+    expect(stillThere([floor, { ...bubble, left: 510 }], bubble)).toEqual({ ...bubble, left: 510 })
+    expect(stillThere([floor, { ...bubble, y: 300 }], bubble)).toBeNull()
+  })
+
   it('knows when it stands behind something, and what to climb onto', () => {
     const h = 60
     const left: Ledge = { y: 800, left: 8, right: 240 }
     const ledges = [left, { y: 800, left: 801, right: 900 }, composer, bubble]
     expect(standsOn(left, 100)).toBe(true)
     expect(standsOn(left, 400)).toBe(false)
+    expect(standsOn({ ...left, covered: true }, 100)).toBe(false)
     // On the floor behind the composer: the composer, not the bubble higher up.
     expect(coverOver(ledges, 400, groundTop(left, h), 60, h)).toBe(composer)
     // In the corner past the composer's last standing place, still under it.
@@ -171,8 +187,58 @@ describe('what the pet stands on', () => {
       [808, 901, 932],
       [700, 300, 840]
     ])
+    // In a room (the chat column), the floor and surfaces stay inside it: not behind the side panel or the sidebar.
+    const room = ledgesFrom([{ rect: { ...composerBox, left: 400, right: 1100, width: 700 } }], { left: 280, width: 720, height: 820 }, pet)
+    expect(room.map(l => [l.y, l.left, l.right])).toEqual([
+      [808, 288, 339],
+      [700, 400, 932]
+    ])
     // A floor covered end to end is kept whole, to fall to.
-    expect(ledgesFrom([{ rect: { ...composerBox, left: 0, right: 1000, width: 1000 } }], view, pet)[0]).toEqual(floorLedge)
+    expect(ledgesFrom([{ rect: { ...composerBox, left: 0, right: 1000, width: 1000 } }], view, pet)[0]).toEqual({ ...floorLedge, covered: true })
+  })
+})
+
+describe('reading the page', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const el = (r: { top: number; left: number; right: number; bottom: number }, opts: { inert?: boolean; hidden?: boolean; kids?: object[] } = {}) => ({
+    getBoundingClientRect: () => ({ ...r, width: r.right - r.left, height: r.bottom - r.top }),
+    closest: (sel: string) => (sel === '[inert]' && opts.inert ? {} : null),
+    checkVisibility: () => !opts.hidden,
+    querySelectorAll: () => opts.kids ?? []
+  })
+
+  it('leaves out a chat kept mounted behind another section', () => {
+    const shown = el({ top: 50, left: 400, right: 1200, bottom: 700 }, { kids: [el({ top: 300, left: 500, right: 900, bottom: 340 })] })
+    const away = el({ top: 50, left: 400, right: 1200, bottom: 700 }, { inert: true, kids: [el({ top: 200, left: 500, right: 900, bottom: 240 })] })
+    const page: Record<string, object[]> = {
+      '.composer': [el({ top: 720, left: 450, right: 1150, bottom: 810 }, { hidden: true })],
+      '.transcript': [shown, away],
+      'main.chat': [el({ top: 10, left: 400, right: 1200, bottom: 810 }, { inert: true })]
+    }
+    vi.stubGlobal('document', { querySelectorAll: (sel: string) => page[sel] ?? [] })
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 820 })
+    const ledges = snapshotLedges({ width: 60, height: 60 }, 600)
+    // The hidden composer and the away chat give nothing; the away column isn't the room (the whole window is).
+    expect(ledges.map(l => [l.y, l.left, l.right])).toEqual([
+      [808, 8, 1212],
+      [300, 500, 840]
+    ])
+  })
+})
+
+describe('the pet’s room', () => {
+  const box = (left: number, right: number) => ({ top: 10, bottom: 810, left, right, width: right - left, height: 800 })
+  const win = { width: 1600, height: 820 }
+  it('is the chat column under the pet, or the nearest one, else the whole window', () => {
+    const chat = box(400, 1200)
+    const docked = box(1210, 1590)
+    expect(roomFor([chat, docked], 600, { width: 60 }, win)).toEqual({ left: 400, width: 800, height: 810 })
+    expect(roomFor([chat, docked], 1300, { width: 60 }, win)).toEqual({ left: 1210, width: 380, height: 810 })
+    // Over the sidebar: the nearest column.
+    expect(roomFor([chat, docked], 100, { width: 60 }, win)).toEqual({ left: 400, width: 800, height: 810 })
+    // A column too narrow for it, or none at all: the window.
+    expect(roomFor([box(0, 50)], 10, { width: 60 }, win)).toEqual({ left: 0, width: 1600, height: 820 })
+    expect(roomFor([], 10, { width: 60 }, win)).toEqual({ left: 0, width: 1600, height: 820 })
   })
 })
 

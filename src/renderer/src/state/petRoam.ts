@@ -56,6 +56,8 @@ export interface Ledge {
   y: number
   left: number
   right: number
+  /** Wholly covered (the floor under a composer as wide as the room): kept to fall to, never stood on. */
+  covered?: boolean
 }
 
 export function restMs(rng: Rng = Math.random): number {
@@ -79,7 +81,18 @@ export const overlapsX = (a: Ledge, b: Ledge) => Math.min(a.right, b.right) > Ma
 export const withinHop = (a: Ledge, b: Ledge, reach: number) => Math.min(a.right, b.right) + reach > Math.max(a.left, b.left) + 2
 
 /** Whether the pet at `x` stands on `ledge` (not off its end, in a stretch something solid covers). */
-export const standsOn = (ledge: Ledge, x: number) => x >= ledge.left - 2 && x <= ledge.right + 2
+export const standsOn = (ledge: Ledge, x: number) => !ledge.covered && x >= ledge.left - 2 && x <= ledge.right + 2
+
+/** The surface a pet at `x`, `y` stands on right now, or null (in the air, behind something, off its end). */
+export function standingOn(ledges: readonly Ledge[], x: number, y: number, petHeight: number): Ledge | null {
+  const under = resolveLedge(ledges, x, y, petHeight)
+  return Math.abs(y - groundTop(under, petHeight)) <= GROUND_EPS && standsOn(under, x) ? under : null
+}
+
+/** A surface picked earlier, as it is now (the chat scrolled or the composer grew): one at about its height sharing its span. */
+export function stillThere(ledges: readonly Ledge[], picked: Ledge): Ledge | null {
+  return ledges.find(l => !l.covered && Math.abs(l.y - picked.y) <= 2 && overlapsX(l, picked)) ?? null
+}
 
 /**
  * What covers a pet `petWidth` wide at `x` standing at `y` (the composer over the floor behind it): the nearest surface

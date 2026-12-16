@@ -8,7 +8,9 @@ import {
   hopMs,
   hopPoint,
   resolveLedge,
+  standingOn,
   standsOn,
+  stillThere,
   restMs,
   stepToward,
   strollTarget,
@@ -77,16 +79,20 @@ export function usePetRoam({
     let frame = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
-    const ledges = () => snapshotLedges({ width, height })
+    // Walking back into its room from over a side panel: off every surface until it's in, so the support check lets it walk.
+    let rescuing = false
+    const ledges = () => snapshotLedges({ width, height }, cur.x)
     const show = (pose: Roam['pose']) => setRoam({ x: Math.round(cur.x), y: Math.round(cur.y), dir, pose })
 
     const rest = (now: number) => {
+      rescuing = false
       phase = { kind: 'pause', until: now + restMs() }
       dir = 0
       show('stand')
       keep.current({ x: Math.round(cur.x), y: Math.round(cur.y) })
     }
     const goTo = (onto: Ledge) => {
+      rescuing = false
       const to = groundTop(onto, height)
       if (to < cur.y - 1 || phase.kind === 'walk') {
         // Up onto a higher surface, or a hop it walked up to: a jump in an arc, landing a little along it.
@@ -100,8 +106,14 @@ export function usePetRoam({
     const supported = (now: number): boolean => {
       if (now - checked < SUPPORT_MS) return true
       checked = now
-      const under = resolveLedge(ledges(), cur.x, cur.y, height)
-      if (Math.abs(cur.y - groundTop(under, height)) <= GROUND_EPS) return true
+      const all = ledges()
+      const under = resolveLedge(all, cur.x, cur.y, height)
+      if (Math.abs(cur.y - groundTop(under, height)) <= GROUND_EPS) {
+        if (rescuing || standingOn(all, cur.x, cur.y, height)) return true
+        // At the right height but behind something or out of its room (the window narrowed): sort it out now.
+        plan(now)
+        return false
+      }
       dir = 0
       phase = { kind: 'fall', onto: under, velocity: 0 }
       show('air')
@@ -120,8 +132,17 @@ export function usePetRoam({
         // Behind something (kept there before the composer grew, or put down on the floor under it): climb out on top.
         const cover = coverOver(all, cur.x, cur.y, width, height)
         if (cover) return goTo(cover)
+        // Outside its room (over the side panel or the sidebar): walk back in now, not after a rest.
+        const to = Math.min(on.right, Math.max(on.left, cur.x))
+        dir = to > cur.x ? 1 : to < cur.x ? -1 : 0
+        if (dir) {
+          rescuing = true
+          phase = { kind: 'walk', to, hop: null }
+          show('walk')
+          return
+        }
       }
-      const reach = all.filter(l => l !== on && withinHop(on, l, width * 1.5) && Math.abs(l.y - on.y) > 8 && Math.abs(l.y - on.y) < 420)
+      const reach = all.filter(l => l !== on && !l.covered && withinHop(on, l, width * 1.5) && Math.abs(l.y - on.y) > 8 && Math.abs(l.y - on.y) < 420)
       const move = chooseMove(reach.length > 0)
       if (move === 'rest') return rest(now)
       let to = strollTarget(on, cur.x)
@@ -159,8 +180,13 @@ export function usePetRoam({
           if (!supported(now)) break
           cur.x = stepToward(cur.x, phase.to, dt, speed)
           if (cur.x === phase.to) {
-            if (phase.hop) goTo(phase.hop)
-            else rest(now)
+            if (!phase.hop) rest(now)
+            else {
+              // Where that surface is now: the chat may have scrolled or the composer grown on the way.
+              const there = stillThere(ledges(), phase.hop)
+              if (there) goTo(there)
+              else plan(now)
+            }
           } else show('walk')
           break
         }
@@ -185,7 +211,9 @@ export function usePetRoam({
           if (t >= 1) {
             cur.x = phase.to.x
             cur.y = phase.to.y
-            rest(now)
+            // Landed where a surface is? It may have moved mid-hop: else look again (and fall).
+            if (standingOn(ledges(), cur.x, cur.y, height)) rest(now)
+            else plan(now)
           } else show('air')
           break
         }
@@ -198,8 +226,10 @@ export function usePetRoam({
       stopped = true
       cancelAnimationFrame(frame)
       clearTimeout(timer)
-      // Where it was when the wander stopped (a drag, the bot starting to work) is kept, as a drop is.
-      keep.current({ x: Math.round(cur.x), y: Math.round(cur.y) })
+      // Where it was when the wander stopped (a drag, the bot starting to work) is kept, as a drop is: where it was
+      // landing if it was in the air, so it doesn't hang there while the bot works.
+      const at = phase.kind === 'hop' ? phase.to : phase.kind === 'fall' ? { x: cur.x, y: groundTop(phase.onto, height) } : cur
+      keep.current({ x: Math.round(at.x), y: Math.round(at.y) })
       setRoam(null)
     }
   }, [enabled, width, height, loopMs])
