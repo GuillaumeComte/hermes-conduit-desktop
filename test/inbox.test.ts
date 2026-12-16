@@ -3,6 +3,7 @@ import { act, createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  inboxProfilesFor,
   applyInboxError,
   applyInboxList,
   applyInboxUnsupported,
@@ -11,6 +12,8 @@ import {
   decodeInboxList,
   enterInboxScope,
   inboxScopeKey,
+  mergeInboxLists,
+  inboxRpcProfile,
   initialInboxState,
   isMissingInboxRpc,
   isRunningInboxSession,
@@ -251,7 +254,7 @@ describe('useInbox hook', () => {
     function Harness() {
       const [, setSection] = useState('inbox')
       const [, setSelected] = useState<string | null>(null)
-      handle = useInbox(true, 'https://hermes.local', 'default')
+      handle = useInbox(true, 'https://hermes.local', ['default'])
       triggerOpen = () => {
         // Mirrors App.tsx onOpenItem: queues sibling state updates on the same fiber before markRead.
         setSelected('s1')
@@ -285,5 +288,92 @@ describe('useInbox hook', () => {
     expect(handle.items[0]?.unread).toBe(false)
 
     act(() => root.unmount())
+  })
+})
+
+// hermes-conduit issue 4615: with All profiles, the scheduled jobs read every profile All lists.
+describe('All profiles', () => {
+  it('reads one scope whatever the order, and merges the lists newest first with their profiles', () => {
+    expect(inboxScopeKey('h', ['default', 'rei'])).toBe(inboxScopeKey('h', ['Rei', 'default']))
+    expect(inboxScopeKey('h', ['default', 'rei'])).not.toBe(inboxScopeKey('h', ['default']))
+    const item = (sessionId: string, deliveredAt: number) => ({ sessionId, jobId: 'j', jobName: 'J', deliveredAt, preview: '', unread: true, running: false })
+    const merged = mergeInboxLists([
+      { profile: 'default', response: { items: [item('s1', 100)], unreadCount: 1 } },
+      { profile: 'rei', response: { items: [item('s2', 300), item('s3', 200)], unreadCount: 4 } }
+    ])
+    expect(merged.items.map(i => [i.sessionId, i.profile])).toEqual([['s2', 'rei'], ['s3', 'rei'], ['s1', 'default']])
+    expect(merged.unreadCount).toBe(5)
+    expect(inboxRpcProfile('default')).toBeNull()
+    expect(inboxRpcProfile('rei')).toBe('rei')
+  })
+
+  it('lists each profile and reads a run in the profile that listed it', async () => {
+    const calls: Array<[string, Record<string, unknown>]> = []
+    const rpcOutcome = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      calls.push([method, params])
+      if (method === 'inbox.list') {
+        const rei = params.profile === 'rei'
+        return {
+          ok: true,
+          result: {
+            items: [{ session_id: rei ? 'r1' : 'd1', job_id: 'j', job_name: rei ? 'Rei brief' : 'Brief', delivered_at: rei ? 200 : 100, preview: '', unread: true, running: false }],
+            unread_count: 1
+          }
+        }
+      }
+      return { ok: true, result: { unread: false } }
+    })
+    ;(window as unknown as { conduit: unknown }).conduit = { rpcOutcome, onEvent: () => () => {} }
+    let handle!: InboxHandle
+    const profiles = ['default', 'rei']
+    function Harness() {
+      handle = useInbox(true, 'https://hermes.local', profiles)
+      return null
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    await act(async () => {
+      root.render(createElement(Harness))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(handle.items.map(i => [i.sessionId, i.profile])).toEqual([['r1', 'rei'], ['d1', 'default']])
+    expect(handle.unreadCount).toBe(2)
+    await act(async () => {
+      await handle.markRead('r1', true)
+    })
+    expect(calls.find(([m]) => m === 'inbox.read')?.[1]).toEqual({ session_id: 'r1', read: true, profile: 'rei' })
+    root.unmount()
+    host.remove()
+  })
+})
+
+describe("the Inbox's profiles under All (issue 4615)", () => {
+  it('reads the main profile once, by either name, and each other profile All lists once', () => {
+    const bots = [
+      { name: 'default', isDefault: true },
+      { name: 'rei', isDefault: false },
+      { name: 'Rei', isDefault: false },
+      { name: 'asuka', isDefault: false }
+    ]
+    expect(inboxProfilesFor(null, bots, [])).toEqual(['default', 'rei', 'asuka'])
+    expect(inboxProfilesFor(null, [{ name: 'hermes', isDefault: true }, { name: 'rei' }], [])).toEqual(['default', 'rei'])
+    expect(inboxProfilesFor(null, bots, ['asuka'])).toEqual(['default', 'rei'])
+    expect(inboxProfilesFor(null, [{ name: 'default', isDefault: true }], [])).toEqual(['default'])
+    expect(inboxProfilesFor('rei', bots, [])).toEqual(['rei'])
+  })
+
+  it('Show in All changing says so in this window', async () => {
+    const { writeLeftOut, LEFT_OUT_EVENT } = await import('../src/renderer/src/state/profileGroups')
+    const heard = vi.fn()
+    window.addEventListener(LEFT_OUT_EVENT, heard)
+    writeLeftOut(['rei'])
+    writeLeftOut([])
+    window.removeEventListener(LEFT_OUT_EVENT, heard)
+    expect(heard).toHaveBeenCalledTimes(2)
   })
 })

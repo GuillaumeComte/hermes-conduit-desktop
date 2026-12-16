@@ -20033,6 +20033,17 @@ button.rail-brand-button:hover {
   color: var(--text, var(--fg));
 }
 
+/* A run's profile while the list reads All's (hermes-conduit issue 4615). */
+.inbox-row-profile {
+  flex-shrink: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .inbox-running-badge {
   flex-shrink: 0;
   font-size: 11px;

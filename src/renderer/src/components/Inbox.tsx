@@ -23,6 +23,8 @@ interface InboxProps {
   loaded: boolean
   loadError: string | null
   items: InboxItem[]
+  /** A run's profile, named on its row while the list reads several (All profiles, hermes-conduit issue 4615). */
+  profileLabel?: (profile: string) => string
   refreshing: boolean
   onRefresh: () => void
   onOpenItem: (item: InboxItem) => void
@@ -55,6 +57,7 @@ export function Inbox({
   loaded,
   loadError,
   items,
+  profileLabel,
   refreshing,
   onRefresh,
   onOpenItem,
@@ -132,6 +135,7 @@ export function Inbox({
                   <span className="inbox-row-body">
                     <span className="inbox-row-top">
                       <span className="inbox-row-title">{item.jobName}</span>
+                      {profileLabel && item.profile ? <span className="inbox-row-profile">{profileLabel(item.profile)}</span> : null}
                       {item.running ? <span className="inbox-running-badge">{t('Running')}</span> : null}
                       <span className="inbox-row-time">{formatRelativeTime(item.deliveredAt, now)}</span>
                     </span>
