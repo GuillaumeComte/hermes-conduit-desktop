@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { isOlder, jobState, outcomeAfterStall, parseChangelog, selfUpdatePath, pluginStatus, stashedEditsNote, releaseNotes, runningVersion, serves, stallLimitMs, untilQuiet, updateAvailable } from '../src/renderer/src/state/plugin'
+import { isOlder, jobState, stashedEditsOf, withStashedEdits, outcomeAfterStall, parseChangelog, selfUpdatePath, pluginStatus, stashedEditsNote, releaseNotes, runningVersion, serves, stallLimitMs, untilQuiet, updateAvailable } from '../src/renderer/src/state/plugin'
 import { versionFromManifest } from '../src/main/pluginRelease'
 
 const CHANGELOG = `# Conduit plugin changelog
@@ -105,8 +105,14 @@ describe('host update job', () => {
     const note = stashedEditsNote()
     expect(note).toContain('git stash')
     expect(jobState({ step: 'done', version: '0.3', local_edits_stashed: true })).toEqual({ phase: 'updated', version: '0.3', stashedEdits: true })
-    expect(jobState({ step: 'failed', detail: 'no', local_edits_stashed: true })).toEqual({ phase: 'failed', detail: `no ${note}` })
-    expect(jobState({ step: 'failed', code: 'restart_needed', local_edits_stashed: true })).toEqual({ phase: 'needsDashboardRestart', detail: note })
+    expect(jobState({ step: 'failed', detail: 'no', local_edits_stashed: true })).toEqual({ phase: 'failed', detail: `no ${note}`, stashedEdits: true })
+    expect(jobState({ step: 'failed', code: 'restart_needed', local_edits_stashed: true })).toEqual({ phase: 'needsDashboardRestart', detail: note, stashedEdits: true })
+    // A later outcome for the same update keeps saying so (DeepSeek on desktop#1979).
+    expect(stashedEditsOf({ phase: 'failed', detail: `no ${note}`, stashedEdits: true })).toBe(true)
+    expect(stashedEditsOf({ phase: 'failed', detail: 'no' })).toBe(false)
+    expect(withStashedEdits({ phase: 'updated', version: '0.3' }, true)).toEqual({ phase: 'updated', version: '0.3', stashedEdits: true })
+    expect(withStashedEdits({ phase: 'needsDashboardRestart', detail: null }, true)).toEqual({ phase: 'needsDashboardRestart', detail: note, stashedEdits: true })
+    expect(withStashedEdits({ phase: 'updated', version: '0.3' }, false)).toEqual({ phase: 'updated', version: '0.3' })
   })
 
   it('reads each step and how it ended', () => {
