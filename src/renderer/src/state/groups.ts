@@ -27,6 +27,8 @@ export interface RoomMember {
   owner?: string
   /** In a room over Links: it left (`left`) or was taken out (`removed`). */
   out?: string
+  /** Its row as the host's roster holds it, sent back as it is when the room's members change (hermes-conduit#4704). */
+  row?: Record<string, unknown>
 }
 
 export interface Room {
@@ -35,6 +37,8 @@ export interface Room {
   members: RoomMember[]
   updatedAt?: number
   latestSeq?: number
+  /** The room's revision, which a change to its members names (`groups.members.update`). */
+  revision?: number
   disbanded: boolean
   /** Another person's agent is in it: Hermes' peer route carries no files. */
   linked: boolean
@@ -103,6 +107,61 @@ export function disbandWarning(members: readonly RoomMember[], chatsKept: boolea
     : t("The room, its history, and every member's session end permanently. This cannot be undone.")
 }
 
+/** A member's row with exactly the fields the host's roster takes back, or nothing for one without its id, profile and handle. */
+function rosterRow(m: Record<string, unknown>): { row?: Record<string, unknown> } {
+  if (typeof m.member_id !== 'string' || typeof m.profile !== 'string' || typeof m.handle !== 'string' || !m.member_id || !m.profile || !m.handle) return {}
+  const row: Record<string, unknown> = { member_id: m.member_id, profile: m.profile, handle: m.handle }
+  if (typeof m.display_name === 'string' && m.display_name.trim()) row.display_name = m.display_name.trim()
+  if (obj(m.target)) row.target = m.target
+  return { row }
+}
+
+/** Who a `room.members_changed` event brought in and took out (hermes-conduit#4704), or null without both lists. */
+export function membersChange(event: Pick<RoomEvent, 'kind' | 'payload'>): { joined: RoomMember[]; left: RoomMember[] } | null {
+  if (event.kind !== 'room.members_changed') return null
+  const { members, previous_members: previous } = event.payload
+  if (!Array.isArray(members) || !Array.isArray(previous)) return null
+  const read = (rows: unknown[]) => roomFromWire({ room_id: 'x', members: rows })?.members ?? []
+  const now = read(members)
+  const was = read(previous)
+  const key = (m: RoomMember) => m.memberId.toLowerCase()
+  const nowKeys = new Set(now.map(key))
+  const wasKeys = new Set(was.map(key))
+  return { joined: now.filter(m => !wasKeys.has(key(m))), left: was.filter(m => !nowKeys.has(key(m))) }
+}
+
+/**
+ * The roster `groups.members.update` takes after adding `add` or taking out `remove` (hermes-conduit#4704): the kept
+ * members' rows as the host gave them, then the bot added. A string says why not: a member whose row can't go back
+ * as it was would be dropped, another person's agent leaves over Links, and a room keeps 2 to 6.
+ */
+export function rosterAfter(room: Room, change: { add?: Pick<Bot, 'name' | 'title'>; remove?: string }): Record<string, unknown>[] | string {
+  const kept = room.members.filter(m => m.memberId !== change.remove)
+  if (change.remove) {
+    const leaving = room.members.find(m => m.memberId === change.remove)
+    if (!leaving || leaving.peer) return t('This member leaves over Links, not here.')
+    if (kept.length < 2) return t('A group chat keeps at least 2 members.')
+  }
+  const rows = kept.map(m => m.row)
+  if (rows.some(row => !row)) return t("This group chat's members can't be changed from this app.")
+  if (change.add) {
+    if (kept.length >= ROOM_MAX_MEMBERS) return t('A group chat has 6 members at most.')
+    const handle = roomHandle(change.add)
+    if (kept.some(m => m.handle?.toLowerCase() === handle.toLowerCase()) || ['all', 'everyone', 'user'].includes(handle.toLowerCase()))
+      return t('This bot would take an @handle a member has. Rename one bot, then try again.')
+    rows.push({ member_id: change.add.name, profile: change.add.name, handle, display_name: change.add.title })
+  }
+  return rows as Record<string, unknown>[]
+}
+
+/** The bots that could join `room`: not in it, one the host can seat (`seatable_profiles`, when it says), with a free @handle. */
+export function botsToAdd<B extends Pick<Bot, 'name' | 'title'>>(room: Room, bots: readonly B[], seatable: readonly string[] | null): B[] {
+  if (room.members.length >= ROOM_MAX_MEMBERS) return []
+  const seated = new Set(room.members.filter(m => !m.peer).map(m => (m.profile ?? m.memberId).toLowerCase()))
+  const seats = seatable ? new Set(seatable.map(p => p.toLowerCase())) : null
+  return bots.filter(bot => !seated.has(bot.name.toLowerCase()) && (!seats || seats.has(bot.name.toLowerCase())) && typeof rosterAfter(room, { add: bot }) !== 'string')
+}
+
 export function roomFromWire(value: unknown): Room | null {
   const row = obj(value)
   const roomId = str(row?.room_id)
@@ -115,7 +174,7 @@ export function roomFromWire(value: unknown): Room | null {
     if (!m || !memberId) continue
     const peer = obj(m.target)?.kind === 'peer'
     if (peer) linked = true
-    members.push({ memberId, profile: str(m.profile), handle: str(m.handle), displayName: str(m.display_name), ...(peer ? { peer } : {}) })
+    members.push({ memberId, profile: str(m.profile), handle: str(m.handle), displayName: str(m.display_name), ...(peer ? { peer } : {}), ...rosterRow(m) })
   }
   return {
     roomId,
@@ -123,6 +182,7 @@ export function roomFromWire(value: unknown): Room | null {
     members,
     updatedAt: seconds(row.updated_at) ?? seconds(row.created_at),
     latestSeq: int(row.latest_seq),
+    revision: int(row.revision),
     disbanded: typeof row.disbanded_at === 'number',
     linked
   }
@@ -263,8 +323,11 @@ export function unnamedPost(value: string, name?: string): string {
   return lines.every(line => line.startsWith(prefix)) ? lines.map(line => line.slice(prefix.length)).join('\n') : value
 }
 
-export function roomItems(room: Room | null, events: readonly RoomEvent[], copy?: CopyAttribution): RoomItem[] {
+export function roomItems(given: Room | null, events: readonly RoomEvent[], copy?: CopyAttribution): RoomItem[] {
   const items: RoomItem[] = []
+  // A member taken out keeps its name on what it said before (hermes-conduit#4704).
+  const former = events.flatMap(event => membersChange(event)?.left ?? []).filter(m => !given?.members.some(kept => kept.memberId === m.memberId))
+  const room = given && former.length ? { ...given, members: [...given.members, ...former] } : given
   for (const event of events) {
     const text = typeof event.payload.text === 'string' ? event.payload.text : ''
     if (event.kind === 'message.user') {
@@ -295,6 +358,17 @@ export function roomItems(room: Room | null, events: readonly RoomEvent[], copy?
       if (name) items.push({ kind: 'note', key: event.eventId, text: t('Renamed to {name}', { name }) })
     } else if (event.kind === 'room.context_set') {
       items.push({ kind: 'note', key: event.eventId, text: t("The room's settings changed.") })
+    } else if (event.kind === 'room.members_changed') {
+      // Who joined and who left, as the phone and Hermes Desktop say it (hermes-conduit#4704).
+      const change = membersChange(event)
+      const name = (m: RoomMember) => m.displayName ?? m.handle ?? m.profile ?? m.memberId
+      const lines = change
+        ? [
+            ...(change.joined.length ? [t('{names} joined.', { names: namesList(change.joined.map(name)) })] : []),
+            ...(change.left.length ? [t('{names} left.', { names: namesList(change.left.map(name)) })] : [])
+          ]
+        : []
+      items.push({ kind: 'note', key: event.eventId, text: lines.length ? lines.join(' ') : t("The room's members changed.") })
     } else if (event.kind === 'room.continued') {
       items.push({ kind: 'note', key: event.eventId, text: t('The conversation continued.') })
     } else if (event.kind === 'room.assignment' || event.kind === 'room.routed') {

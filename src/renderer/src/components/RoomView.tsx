@@ -56,7 +56,7 @@ interface Props {
   /** The plugin reads back a stored room file of any type (`room-file-reads`), so a sent file's chip opens it. */
   opensStoredFiles?: boolean;
   /** Group Info's people in a room with other people's agents: your agents' choices (room-rules), Use my data's free/busy, and Take Out (room-leave). */
-  people?: { canSetChoices: boolean; freeBusy: boolean; canLeave: boolean; onChanged: () => void };
+  people?: { canSetChoices: boolean; freeBusy: boolean; canLeave: boolean; onChanged: () => void | Promise<void> };
   bots: Bot[];
   connected: boolean;
   canStop: boolean;
@@ -278,7 +278,7 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
   // A copy reads its log from this Hermes' plugin; a room this Hermes hosts, from the gateway.
   const hosted = useRoom(copy ? null : givenRoom, connected, storesFiles);
   const copied = useRoomCopy(copy ?? null, connected, onRefreshCopies ?? noRefresh);
-  const { pending, send, stop, saveContext, continueDiscussion, approvals, answers, approve } = hosted;
+  const { pending, send, stop, saveContext, changeMembers, continueDiscussion, approvals, answers, approve } = hosted;
   const { events, status, loading, error } = copy ? copied : hosted;
   const host = copy ? copy.from.trim() || t("The host") : "";
   const copyYou = copied.you;
@@ -598,6 +598,21 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
           modes={routingChoices(status)}
           mainBot={bots.find((bot) => bot.isDefault)?.title ?? "Hermes"}
           onSave={saveContext}
+          bots={bots}
+          onChangeMembers={
+            copy
+              ? undefined
+              : async (members) => {
+                  // The room's members come from the list: read it again after the change, with the room's new
+                  // revision, and after a refusal too, as one is a room changed elsewhere meanwhile.
+                  try {
+                    await changeMembers(members, givenRoom.revision);
+                  } finally {
+                    // Awaited, so Members turns back on with the new roster and revision in hand.
+                    await people?.onChanged();
+                  }
+                }
+          }
           onClose={() => setSettingsOpen(false)}
         />
       ) : null}
