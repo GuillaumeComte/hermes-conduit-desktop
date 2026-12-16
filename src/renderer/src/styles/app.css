@@ -18426,6 +18426,21 @@ button.rail-brand-button:hover {
   background: var(--accent);
 }
 
+/* The tab the bot works in, while it works (desktop#1928): it pulses, so the user sees which page is the bot's even from another tab. */
+.sb-tab-bot.using {
+  width: 8px;
+  height: 8px;
+  animation: sb-tab-using 1.4s ease-in-out infinite;
+}
+
+@keyframes sb-tab-using {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-tab-bot.using { animation: none; }
+}
+
 .sb-tab-close {
   flex: none;
   width: 18px;

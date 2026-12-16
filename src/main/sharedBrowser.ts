@@ -40,7 +40,7 @@ import {
   type KeptBrowser
 } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
-import { botCloses, closedAddresses, openTabs, sameAddress, tabForBotOpen } from './sharedBrowserBot'
+import { botCloses, closedAddresses, drivenTabId, openTabs, sameAddress, tabBeneath, tabForBotOpen } from './sharedBrowserBot'
 import { hasOwnMenu, pageMenuTemplate } from './editMenu'
 import { firefoxHeaders, GoogleSignInPages, googleSignInUserAgent, nameAfterLoad, plainUserAgent } from './browserSignInRules'
 import { browserGoes, errorPage, namesThisComputer } from './hostPageRules'
@@ -110,6 +110,15 @@ interface Workspace {
   windowContents: number | null
   /** The window the tab on screen is laid over now, and that tab. */
   attached: { window: BrowserWindow; tabId: string } | null
+  /**
+   * The tab the bot is using this turn (desktop issue 1928): its actions stay there while the user looks at
+   * another tab, until the turn ends.
+   */
+  botTabId?: string | null
+  /** The bot's tab drawn under the one on screen in that window, while the user looks at another; shown says it's drawn (nothing of the app's over the page). */
+  beneath?: { window: BrowserWindow; tabId: string; shown: boolean } | null
+  /** A blank popup the bot's tab opened while the user looks away: the bot's tab once it has a page (desktop issue 1928). */
+  botTabNext?: string | null
   working: boolean
   /** Its bot is held at a press, waiting for the user's OK. */
   asking?: boolean
@@ -216,6 +225,7 @@ export class SharedBrowser {
       activeId: space.activeId,
       inWindow: space.windowContents !== null,
       working: space.working,
+      ...(space.working && space.botTabId && this.drivenId(space) === space.botTabId ? { botTabId: space.botTabId } : {}),
       paused: space.paused,
       ...(space.asking ? { asking: true } : {}),
       ...(space.canMark ? { canMark: true } : {}),
@@ -483,19 +493,78 @@ export class SharedBrowser {
     return { tabId: tab.id, url: tab.url, title: tab.title, contents: view.webContents }
   }
 
+  /** The id of the tab the bot's actions go to: its tab this turn, else the one on screen (`drivenTabId`). */
+  private drivenId(space: Workspace): string | null {
+    return drivenTabId(space.tabs, space.activeId, space.botTabId)
+  }
+
+  /** The tab the bot is using and its page, for the bot's side: its tab this turn while the user looks at another, else the one on screen. */
+  botPage(key: string): { tabId: string; url: string; title: string; contents: WebContents } | null {
+    const space = this.spaces.get(key)
+    const tab = space && this.tab(space, this.drivenId(space))
+    if (!space || !tab) return null
+    const view = this.ensureView(space, tab)
+    return { tabId: tab.id, url: tab.url, title: tab.title, contents: view.webContents }
+  }
+
+  /** Whether the user is looking at another tab than the one the bot is using this turn. */
+  lookingAway(key: string): boolean {
+    const space = this.spaces.get(key)
+    return !!space && this.drivenId(space) !== space.activeId
+  }
+
   /**
-   * The page on screen, for the bot's hands: null unless a window shows it
-   * now with nothing of the app's over it. A page that isn't drawn doesn't
-   * run its frames, and the bot acts where the user can watch.
+   * A step of the bot's: the tab it works in is its tab for the rest of the turn, so the user switching tabs after
+   * it doesn't move the bot to theirs (desktop issue 1928). The turn's first step (the line isn't on yet) takes the
+   * tab on screen; a later one keeps the tab the turn already has.
+   */
+  claims(key: string): void {
+    const space = this.spaces.get(key)
+    if (!space) return
+    // The turn's tab, kept through a pause between its steps; a new turn has none (`release`).
+    const kept = this.tab(space, space.botTabId ?? null)
+    if (kept?.url) return
+    const shown = this.tab(space, space.activeId)
+    if (shown?.url) this.drives(key, shown.id)
+  }
+
+  /** The bot's turns in this browser are over: its next one starts from the tab on screen, and its tab drawn under it goes. */
+  release(key: string): void {
+    const space = this.spaces.get(key)
+    if (!space || (!space.botTabId && !space.botTabNext)) return
+    space.botTabId = null
+    space.botTabNext = null
+    this.place(space)
+    this.changed(space)
+  }
+
+  /** The tab the bot's action is going into is its tab for the rest of the turn (desktop issue 1928). */
+  drives(key: string, tabId: string): void {
+    const space = this.spaces.get(key)
+    if (!space || !this.tab(space, tabId) || space.botTabId === tabId) return
+    space.botTabId = tabId
+    this.place(space)
+    this.changed(space)
+  }
+
+  /**
+   * The bot's tab, for its hands: null unless a window draws it now with
+   * nothing of the app's over it, on screen or under the tab the user is
+   * looking at (desktop issue 1928). A page that isn't drawn doesn't run its
+   * frames; the bot's tab under another one is drawn, and its tab in the
+   * strip says the bot is using it.
    */
   hands(key: string): { tabId: string; contents: WebContents; page: HandsPage } | null {
     const space = this.spaces.get(key)
-    const tab = space && this.tab(space, space.activeId)
+    const tab = space && this.tab(space, this.drivenId(space))
     const view = tab?.view
-    if (!space || !tab || !view || !tab.url || space.attached?.tabId !== tab.id || space.still === tab.id) return null
+    if (!space || !tab || !view || !tab.url) return null
+    const onTop = space.attached?.tabId === tab.id && space.still !== tab.id
+    const under = space.beneath?.tabId === tab.id && space.beneath.shown
+    if (!onTop && !under) return null
     const contents = view.webContents
     if (contents.isDestroyed()) return null
-    const window = space.attached.window
+    const window = (onTop ? space.attached : space.beneath)!.window
     const page: HandsPage = {
       run: code => contents.executeJavaScript(code, false),
       send: event => {
@@ -517,6 +586,8 @@ export class SharedBrowser {
         }
       },
       focus: () => {
+        // The bot's tab under the user's keeps the keys where the user is: its page takes the bot's keys unfocused.
+        if (space.beneath?.tabId === tab.id) return
         if (window.isDestroyed() || contents.isFocused()) return
         // Someone typing in the chat keeps the keys: what the bot types still goes in, without them. A docked
         // chat's own page (its frame, desktop#1088) is where its typing happens, so it counts with the window's.
@@ -621,10 +692,15 @@ export class SharedBrowser {
     const url = botAddress(raw)
     if (!url) return null
     const space = this.space(key)
-    const found = tabForBotOpen(space.tabs, space.activeId, url)
+    // The user looking at another tab than the bot's (desktop issue 1928): their tab keeps its page, and what the
+    // bot opens loads in its own tab, under theirs, which stays on screen.
+    const away = this.drivenId(space) !== space.activeId
+    const userTab = away ? space.activeId : null
+    const found = tabForBotOpen(space.tabs.filter(tab => tab.id !== userTab), away ? (space.botTabId ?? null) : space.activeId, url)
     const had = found ? this.tab(space, found.id) : null
     if (found && had) {
-      this.activate(key, had.id)
+      if (!away) this.activate(key, had.id)
+      this.drives(key, had.id)
       // Another page of the site loads in its tab, which is the bot's from then on (its close takes it, as it takes
       // the tabs the bot opened); one whose page didn't open is tried again: the bot asked for the page, not for what's left of it.
       // That retry leaves the tab whose it was: it's still the page the user had open there, not a page the bot brought.
@@ -632,7 +708,8 @@ export class SharedBrowser {
       if (!found.same || had.error) this.load(space, had, url)
       return { tabId: had.id, url: had.url }
     }
-    const tabId = this.open(key, url, { byBot: true, label })
+    const tabId = this.open(key, url, { byBot: true, label, background: away })
+    if (tabId) this.drives(key, tabId)
     return tabId ? { tabId, url } : null
   }
 
@@ -803,9 +880,10 @@ export class SharedBrowser {
     const view = tab.view
     tab.view = null
     if (!view) return
-    if (space.attached?.tabId === tab.id) {
-      this.detach(space)
-    }
+    if (space.attached?.tabId === tab.id) this.detachTop(space)
+    if (space.beneath?.tabId === tab.id) this.detachBeneath(space)
+    if (space.botTabId === tab.id) space.botTabId = null
+    if (space.botTabNext === tab.id) space.botTabNext = null
     const contents = view.webContents
     if (!contents.isDestroyed()) contents.close()
   }
@@ -892,7 +970,16 @@ export class SharedBrowser {
           this.makeRoom(space, tab)
           const at = space.tabs.indexOf(tab)
           space.tabs.splice(at < 0 ? space.tabs.length : at + 1, 0, opened)
-          if (disposition !== 'background-tab') space.activeId = opened.id
+          // A page the bot's tab opens while the user looks at another (desktop issue 1928) is the bot's, under theirs.
+          const fromBot = (space.working || !!space.botTabId) && this.drivenId(space) === tab.id
+          if (fromBot && this.drivenId(space) !== space.activeId) {
+            // A blank one (a script's popup) stays under the opener until it has a page: the bot keeps its tab meanwhile.
+            if (opened.url) space.botTabId = opened.id
+            else space.botTabNext = opened.id
+          } else if (disposition !== 'background-tab') {
+            space.activeId = opened.id
+            if (fromBot) space.botTabId = opened.id
+          }
           this.place(space)
           this.changed(space)
           return view.webContents
@@ -904,6 +991,12 @@ export class SharedBrowser {
       const blank = !tab.url
       tab.url = url === 'about:blank' ? '' : url
       tab.error = undefined
+      // The bot's blank popup has a page now: it's the bot's tab from here (desktop issue 1928).
+      if (space.botTabNext === tab.id && tab.url) {
+        space.botTabNext = null
+        space.botTabId = tab.id
+        this.place(space)
+      }
       this.changed(space)
       if (space.activeId !== tab.id) return
       // A popup that opened blank and then went somewhere has a page to lay over the panel now.
@@ -1189,6 +1282,28 @@ export class SharedBrowser {
   }
 
   private detach(space: Workspace): void {
+    this.detachBeneath(space)
+    this.detachTop(space)
+  }
+
+  /** The bot's tab drawn under the user's comes off its window. */
+  private detachBeneath(space: Workspace): void {
+    const beneath = space.beneath
+    space.beneath = null
+    if (!beneath) return
+    const view = this.tab(space, beneath.tabId)?.view
+    // Back to a browser's own rule once it's no longer the bot's page under another.
+    if (view && !view.webContents.isDestroyed()) view.webContents.setBackgroundThrottling(true)
+    if (view && !beneath.window.isDestroyed()) {
+      try {
+        beneath.window.contentView.removeChildView(view)
+      } catch {
+        // Already gone with its window.
+      }
+    }
+  }
+
+  private detachTop(space: Workspace): void {
     const attached = space.attached
     space.attached = null
     if (!attached) return
@@ -1220,12 +1335,35 @@ export class SharedBrowser {
       return
     }
     const view = this.ensureView(space, tab)
-    if (space.attached && (space.attached.window !== window || space.attached.tabId !== tab.id)) this.detach(space)
+    // The bot's tab while the user looks at another (desktop issue 1928): drawn under the one on screen, at its
+    // place, so its page runs and takes the bot's input while the user sees their own.
+    const underId = tabBeneath(space.tabs, space.activeId, space.botTabId)
+    const under = this.tab(space, underId)
+    if (space.beneath && (!under || space.beneath.window !== window || space.beneath.tabId !== under.id)) this.detachBeneath(space)
+    if (space.attached && (space.attached.window !== window || space.attached.tabId !== tab.id)) this.detachTop(space)
+    if (under && !space.beneath) {
+      // Under the page on screen: it comes off and goes back on above the bot's.
+      this.detachTop(space)
+      window.contentView.addChildView(this.ensureView(space, under))
+      space.beneath = { window, tabId: under.id, shown: false }
+    }
     if (!space.attached) {
       window.contentView.addChildView(view)
       space.attached = { window, tabId: tab.id }
     }
     view.setBounds(bounds)
+    const covered = presenter.place.covered || screen!.frame?.covered === true
+    if (space.beneath && under?.view) {
+      under.view.setBounds(bounds)
+      under.view.setBorderRadius(Math.round(PAGE_CORNER * screen!.pageZoom))
+      this.applyZoom(space, under)
+      // Something of the app's over the page area: the bot's page hides with the user's, and waits for it to go.
+      under.view.setVisible(!covered)
+      // Windows counts a page wholly under another as hidden and stops its frames, and the bot's steps wait for one
+      // (seen on the Windows check of desktop#1969): the bot's page keeps drawing while it's under the user's.
+      under.view.webContents.setBackgroundThrottling(false)
+      space.beneath.shown = !covered
+    }
     // Fit Width: the size that fits this page area, which the panel's chip says while it's on (desktop issue 1154).
     const fit = fitZoom(bounds.width)
     if (fit !== space.fit) {
