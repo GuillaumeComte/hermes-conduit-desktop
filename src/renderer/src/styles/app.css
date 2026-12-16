@@ -12944,8 +12944,8 @@ a.ask-btn[aria-disabled='true'] {
   cursor: pointer;
 }
 
-/* Group Settings' Members (hermes-conduit#4704): a row per member, Remove at its end. */
-.room-members {
+/* Group Settings' Members (hermes-conduit#4704): a row per member, Remove at its end. Its own class names: the transcript's rows are .room-member. */
+.room-roster {
   list-style: none;
   margin: 2px 0 6px;
   padding: 0;
@@ -12954,19 +12954,19 @@ a.ask-btn[aria-disabled='true'] {
   gap: 4px;
 }
 
-.room-member {
+.room-roster-row {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 28px;
 }
 
-.room-member-name {
+.room-roster-name {
   font-weight: 500;
 }
 
-.room-member > .link,
-.room-member-ask {
+.room-roster-row > .link,
+.room-roster-ask {
   margin-left: auto;
   display: inline-flex;
   gap: 10px;

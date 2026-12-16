@@ -56,7 +56,7 @@ interface Props {
   /** The plugin reads back a stored room file of any type (`room-file-reads`), so a sent file's chip opens it. */
   opensStoredFiles?: boolean;
   /** Group Info's people in a room with other people's agents: your agents' choices (room-rules), Use my data's free/busy, and Take Out (room-leave). */
-  people?: { canSetChoices: boolean; freeBusy: boolean; canLeave: boolean; onChanged: () => void };
+  people?: { canSetChoices: boolean; freeBusy: boolean; canLeave: boolean; onChanged: () => void | Promise<void> };
   bots: Bot[];
   connected: boolean;
   canStop: boolean;
@@ -608,7 +608,8 @@ export function RoomView({ room: givenRoom, storesFiles = false, readsStoredFile
                   try {
                     await changeMembers(members, givenRoom.revision);
                   } finally {
-                    people?.onChanged();
+                    // Awaited, so Members turns back on with the new roster and revision in hand.
+                    await people?.onChanged();
                   }
                 }
           }

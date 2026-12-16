@@ -95,14 +95,14 @@ function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[
   return (
     <>
       <h3>{t('Members')}</h3>
-      <ul className="room-members">
+      <ul className="room-roster">
         {room.members.map(member => (
-          <li key={member.memberId} className="room-member">
-            <span className="room-member-name">{name(member)}</span>
+          <li key={member.memberId} className="room-roster-row">
+            <span className="room-roster-name">{name(member)}</span>
             {member.handle ? <span className="meta">@{member.handle}</span> : null}
             {!member.peer && room.members.length > 2 ? (
               asking === member.memberId ? (
-                <span className="room-member-ask">
+                <span className="room-roster-ask">
                   <button type="button" className="link danger" disabled={busy} onClick={() => void change({ remove: member.memberId })}>
                     {t('Remove {name}', { name: name(member) })}
                   </button>
