@@ -418,7 +418,8 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   if (!text.trim()) return { ok: false, code: 'empty', message: 'Say what to do.' }
   if (!pcControlSettings().on) return { ok: false, code: 'off', message: 'Turn on Control from Hermes in Settings first.' }
   if (!driverPath()) return { ok: false, code: 'unavailable', message: 'The driver isn’t downloaded on this computer yet.' }
-  if (talkInFlight || asking.size) return { ok: false, code: 'busy', message: 'Another voice command is in progress.' }
+  if (talkInFlight) return { ok: false, code: 'busy', message: 'Another voice command is in progress.' }
+  if (asking.size) return { ok: false, code: 'busy', message: 'A bot is waiting for your answer first.' }
   const command = new AbortController()
   talkInFlight = command
   const stopsAtStart = stops
@@ -428,12 +429,18 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
   running++
   try {
     if (!current()) return { ok: false, code: 'stopped', message: 'Stopped.' }
-    if (mode === 'live') showBar(t('Talk, it clicks'), '', '')
+    if (mode === 'live') {
+      try {
+        showBar(t('Talk, it clicks'), '', '')
+      } catch {
+        // The bar couldn't be drawn (the app is quitting): not a driver failure, so the driver stays, as runPcRequest's.
+        return { ok: false, code: 'failed', message: 'Conduit couldn’t show its control bar.' }
+      }
+    }
     executor ??= new Executor(await driver())
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
     return await runTalk(text, {
       executor,
-      driver: await driver(),
       session: TALK_SESSION,
       app,
       mode,

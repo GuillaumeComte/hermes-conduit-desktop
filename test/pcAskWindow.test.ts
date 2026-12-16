@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 type Handler = (...args: unknown[]) => void
 
 const windows = vi.hoisted(() => [] as FakeWindow[])
+/** `bar`: the next window made throws, as one does while the app quits. */
+const failing = vi.hoisted(() => ({ bar: false }))
 interface FakeWindow {
   options: Record<string, unknown>
   url: string
@@ -31,6 +33,7 @@ const electron = vi.hoisted(() => {
       on: (name: string, handler: Handler) => (name === 'before-input-event' ? this.inputHandlers : this.navHandlers).push(handler)
     }
     constructor(options: Record<string, unknown>) {
+      if (failing.bar) throw new Error('quitting')
       this.options = options
       const { x = 0, y = 0, width = 0, height = 0 } = options as Record<string, number>
       this.bounds = { x, y, width, height }
@@ -41,6 +44,9 @@ const electron = vi.hoisted(() => {
     }
     once(name: string, handler: Handler) {
       this.on(name, handler)
+    }
+    removeListener(name: string, handler: Handler) {
+      this.handlers[name] = (this.handlers[name] ?? []).filter(other => other !== handler)
     }
     emit(name: string) {
       for (const handler of this.handlers[name] ?? []) handler()
@@ -131,8 +137,8 @@ vi.mock('../src/main/settings', () => ({
   pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
 }))
 
-import { driver } from '../src/main/pcDriver'
-import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
+import { driver, stopDriver } from '../src/main/pcDriver'
+import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, runTalkClick, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
 import type { PcRequest } from '../src/shared/ipc'
 
 const request = (session: string, extra: Partial<PcRequest> = {}): PcRequest => ({
@@ -155,6 +161,7 @@ beforeEach(() => {
   windows.length = 0
   drive.path = null
   drive.runs.length = 0
+  failing.bar = false
 })
 
 describe('askPc', () => {
@@ -671,5 +678,52 @@ describe('the bar for Run on this computer', () => {
     } finally {
       initPcControl({ notify: () => undefined, stopped: () => undefined })
     }
+  })
+})
+
+describe('Talk, it clicks (runTalkClick)', () => {
+  const settingsWindow = () => new electron.BrowserWindow({}) as never
+
+  it('runs one voice command at a time', async () => {
+    drive.path = '/driver'
+    const first = runTalkClick({ text: 'scroll down', mode: 'dry-run', app: 'Safari' }, settingsWindow())
+    await tick()
+    expect(drive.runs.map(run => run.action)).toEqual(['capture'])
+    await expect(runTalkClick({ text: 'scroll down', mode: 'dry-run', app: 'Safari' }, settingsWindow())).resolves.toEqual({
+      ok: false,
+      code: 'busy',
+      message: 'Another voice command is in progress.'
+    })
+    drive.runs[0].done({ ok: true, width: 800, height: 600, app: 'Safari' })
+    await expect(first).resolves.toMatchObject({ route: 'instant', mode: 'dry-run' })
+  })
+
+  it('waits for a bot’s open ask, and says so', async () => {
+    drive.path = '/driver'
+    const ask = askPc(request('t1'))
+    await tick()
+    await expect(runTalkClick({ text: 'scroll down', mode: 'live', app: 'Safari' }, settingsWindow())).resolves.toEqual({
+      ok: false,
+      code: 'busy',
+      message: 'A bot is waiting for your answer first.'
+    })
+    windows.find(w => w.options.width === 440)!.navigate('conduit-ask://deny')
+    await ask
+  })
+
+  it('a control bar that can’t be drawn isn’t a driver failure: the driver stays', async () => {
+    drive.path = '/driver'
+    stopControl(false)
+    vi.mocked(stopDriver).mockClear()
+    const from = settingsWindow()
+    failing.bar = true
+    await expect(runTalkClick({ text: 'scroll down', mode: 'live', app: 'Safari' }, from)).resolves.toEqual({
+      ok: false,
+      code: 'failed',
+      message: 'Conduit couldn’t show its control bar.'
+    })
+    failing.bar = false
+    expect(stopDriver).not.toHaveBeenCalled()
+    expect(drive.runs).toHaveLength(0)
   })
 })

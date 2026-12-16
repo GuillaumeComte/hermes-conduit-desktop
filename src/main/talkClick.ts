@@ -10,7 +10,7 @@
  * confirm, never runs a deny, and stops at the first action that fails or when
  * `stillCurrent` says a Stop came in.
  */
-import type { DriverClient, PcAction, PcResult } from './pcExecutor'
+import type { PcAction, PcResult } from './pcExecutor'
 import { describeAction, gate, InstantError, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
 
 export type TalkMode = 'dry-run' | 'live'
@@ -43,7 +43,6 @@ export interface TalkMemory {
 
 export interface TalkDeps {
   executor: { run(session: string, request: PcAction): Promise<PcResult> }
-  driver: DriverClient
   session: string
   /** The app to act in ('' for the front window). */
   app: string
