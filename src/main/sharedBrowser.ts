@@ -117,8 +117,8 @@ interface Workspace {
   botTabId?: string | null
   /** The bot's tab drawn under the one on screen in that window, while the user looks at another; shown says it's drawn (nothing of the app's over the page). */
   beneath?: { window: BrowserWindow; tabId: string; shown: boolean } | null
-  /** A blank popup the bot's tab opened while the user looks away: the bot's tab once it has a page (desktop issue 1928). */
-  botTabNext?: string | null
+  /** Blank popups the bot's tab opened while the user looks away: each becomes the bot's tab as it gets a page, the latest kept (desktop issue 1928). */
+  botTabsNext?: string[]
   working: boolean
   /** Its bot is held at a press, waiting for the user's OK. */
   asking?: boolean
@@ -225,7 +225,8 @@ export class SharedBrowser {
       activeId: space.activeId,
       inWindow: space.windowContents !== null,
       working: space.working,
-      ...(space.working && space.botTabId && this.drivenId(space) === space.botTabId ? { botTabId: space.botTabId } : {}),
+      // While the pin holds, through a pause between steps too: the tab keeps its dot until the turn lets go.
+      ...(space.botTabId && this.drivenId(space) === space.botTabId ? { botTabId: space.botTabId } : {}),
       paused: space.paused,
       ...(space.asking ? { asking: true } : {}),
       ...(space.canMark ? { canMark: true } : {}),
@@ -531,9 +532,9 @@ export class SharedBrowser {
   /** The bot's turns in this browser are over: its next one starts from the tab on screen, and its tab drawn under it goes. */
   release(key: string): void {
     const space = this.spaces.get(key)
-    if (!space || (!space.botTabId && !space.botTabNext)) return
+    if (!space || (!space.botTabId && !space.botTabsNext?.length)) return
     space.botTabId = null
-    space.botTabNext = null
+    space.botTabsNext = []
     this.place(space)
     this.changed(space)
   }
@@ -883,7 +884,7 @@ export class SharedBrowser {
     if (space.attached?.tabId === tab.id) this.detachTop(space)
     if (space.beneath?.tabId === tab.id) this.detachBeneath(space)
     if (space.botTabId === tab.id) space.botTabId = null
-    if (space.botTabNext === tab.id) space.botTabNext = null
+    if (space.botTabsNext?.includes(tab.id)) space.botTabsNext = space.botTabsNext.filter(id => id !== tab.id)
     const contents = view.webContents
     if (!contents.isDestroyed()) contents.close()
   }
@@ -975,7 +976,7 @@ export class SharedBrowser {
           if (fromBot && this.drivenId(space) !== space.activeId) {
             // A blank one (a script's popup) stays under the opener until it has a page: the bot keeps its tab meanwhile.
             if (opened.url) space.botTabId = opened.id
-            else space.botTabNext = opened.id
+            else space.botTabsNext = [...(space.botTabsNext ?? []), opened.id]
           } else if (disposition !== 'background-tab') {
             space.activeId = opened.id
             if (fromBot) space.botTabId = opened.id
@@ -992,8 +993,8 @@ export class SharedBrowser {
       tab.url = url === 'about:blank' ? '' : url
       tab.error = undefined
       // The bot's blank popup has a page now: it's the bot's tab from here (desktop issue 1928).
-      if (space.botTabNext === tab.id && tab.url) {
-        space.botTabNext = null
+      if (tab.url && space.botTabsNext?.includes(tab.id)) {
+        space.botTabsNext = space.botTabsNext.filter(id => id !== tab.id)
         space.botTabId = tab.id
         this.place(space)
       }

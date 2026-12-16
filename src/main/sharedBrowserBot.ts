@@ -112,6 +112,12 @@ export class WorkingLine {
     }
   }
 
+  /** No window shows that chat any more: a turn whose end never came (Hermes lost mid-turn) no longer holds the
+   *  bot's tab, as its end would have. */
+  chatGone(host: string, sessionId: string): void {
+    this.event(host, { type: 'session.interrupted', session_id: sessionId })
+  }
+
   /** The line goes off for a pause between steps; the turn's chats stay. */
   private dim(key: string): void {
     this.settle(key)

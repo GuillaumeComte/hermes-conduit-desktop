@@ -185,6 +185,17 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   /** Pages a bot opened for a chat no window showed, until one shows it. */
   const later = new LaterOpens()
 
+  /** A chat page went for good (its window closed, its frame destroyed): when no other page shows that chat, its
+   *  turn lets go of the bot's tab, so a turn whose end never came doesn't hold it for the rest of the run. */
+  const chatGone = (id: number): void => {
+    const chat = chats.get(id)
+    chats.delete(id)
+    if (!chat?.sessionId || !chat.key) return
+    if ([...chats.values()].some(other => other.sessionId === chat.sessionId && other.key === chat.key)) return
+    const bot = parseBrowserKey(chat.key)
+    if (bot) line.chatGone(bot.host, chat.sessionId)
+  }
+
   /** The browsers whose page may have the bot's pointer on it. */
   const pointing = new Set<string>()
 
@@ -347,7 +358,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     })
     window.on('closed', () => {
       browser.forget(id)
-      chats.delete(id)
+      chatGone(id)
     })
   })
   app.on('before-quit', () => browser.closeAll())
@@ -458,7 +469,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       chatsWatched.add(id)
       event.sender.once('destroyed', () => {
         chatsWatched.delete(id)
-        chats.delete(id)
+        chatGone(id)
       })
     }
     chats.set(id, { sessionId, key })

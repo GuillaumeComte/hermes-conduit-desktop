@@ -56,6 +56,18 @@ describe("the bot's tab lasts its turn (#1928)", () => {
     expect(released).toEqual(['k'])
   })
 
+  it('goes when its chat closes before the turn ends', () => {
+    vi.useFakeTimers()
+    const released: string[] = []
+    const line = new WorkingLine(() => undefined, key => released.push(key))
+    line.began('k', turn)
+    line.ended('k')
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS + 10)
+    expect(released).toEqual([])
+    line.chatGone('h', 's1')
+    expect(released).toEqual(['k'])
+  })
+
   it('goes once a step with no turn behind it lingers out', () => {
     vi.useFakeTimers()
     const released: string[] = []
