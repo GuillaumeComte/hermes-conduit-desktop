@@ -184,11 +184,11 @@ function drawnSettings(): IndexedSetting[] {
       terms: [t('Use the Workbench'), t('Turn off'), t('Code'), t('Terminal')]
     },
     {
-      id: 'browser.talkClick',
+      id: 'browser.pcTalk',
       label: t('Talk, it clicks'),
       page: 'browser',
       section: t('Control from Hermes'),
-      terms: [t('Hold to record. Audio goes to Hermes dictation. Review the words and preview before running.')]
+      terms: [t('Hold to talk'), t('Target app')]
     },
     { id: 'browser.pcName', label: t('This computer’s name'), page: 'browser', section: t('Control from Hermes') },
     { id: 'browser.pcBots', label: t('Bots allowed'), page: 'browser', section: t('Control from Hermes') },

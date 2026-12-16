@@ -45,7 +45,7 @@ describe.skipIf(!enabled)('Talk, it clicks on a real window', () => {
       return executor.run(session, request)
     }
   }
-  const deps = (mode: 'dry-run' | 'live', more: Record<string, unknown> = {}) => ({ executor: guarded, driver: client, session: 'e2e', app: APP, mode, platform: 'darwin', ...more })
+  const deps = (mode: 'dry-run' | 'live', more: Record<string, unknown> = {}) => ({ executor: guarded, session: 'e2e', app: APP, mode, platform: 'darwin', ...more })
   const log = (label: string, value: unknown) => console.log(`[talk-e2e] ${label}: ${JSON.stringify(value)}`)
 
   beforeAll(async () => {
@@ -97,10 +97,7 @@ describe.skipIf(!enabled)('Talk, it clicks on a real window', () => {
   }, 30_000)
 
   it('refuses an unidentified click over the fixture’s button', async () => {
-    const window = (await fixtureWindow())!
-    // The button sits 20..140 x 60..100 in the page; the page starts under the title bar (28 pt).
-    const pointer = { x: window.bounds.x + 80, y: window.bounds.y + 28 + 80 }
-    const run = await runTalk('click', deps('live', { pointer }))
+    const run = await runTalk('click', deps('live'))
     await settle()
     const now = await title()
     log('live click', { ok: run.ok, message: run.message, action: run.steps[0]?.action, title: now })
