@@ -355,6 +355,50 @@ describe('All profiles', () => {
   })
 })
 
+describe("another profile's Inbox failing under All", () => {
+  async function inboxWith(missingIn: string) {
+    const rpcOutcome = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'inbox.list' && (params.profile ?? 'default') === missingIn) {
+        return { ok: false, error: 'Method not found', code: -32601 }
+      }
+      return { ok: true, result: { items: [], unread_count: 0 } }
+    })
+    ;(window as unknown as { conduit: unknown }).conduit = { rpcOutcome, onEvent: () => () => {} }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let handle!: InboxHandle
+    const profiles = ['default', 'rei']
+    function Harness() {
+      handle = useInbox(true, 'https://hermes.local', profiles)
+      return null
+    }
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = createRoot(host)
+    await act(async () => {
+      root.render(createElement(Harness))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const seen = { unsupported: handle.unsupported, loadError: handle.loadError, warned: warn.mock.calls.length }
+    warn.mockRestore()
+    root.unmount()
+    host.remove()
+    return seen
+  }
+
+  it("fails the refresh, never marks the Inbox unsupported; the first profile's still does", async () => {
+    const other = await inboxWith('rei')
+    expect(other.unsupported).toBe(false)
+    expect(other.loadError).toBeTruthy()
+    expect(other.warned).toBe(1)
+    const first = await inboxWith('default')
+    expect(first.unsupported).toBe(true)
+  })
+})
+
 describe("the Inbox's profiles under All (issue 4615)", () => {
   it('reads the main profile once, by either name, and each other profile All lists once', () => {
     const bots = [
