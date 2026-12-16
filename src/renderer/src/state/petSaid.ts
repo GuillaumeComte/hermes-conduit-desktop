@@ -3,7 +3,7 @@
  * shows in its pet's bubble, the floating pet's and a popped-out one's, while the host still has it and for no longer
  * than the bot asked.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
 import { gateway, GatewayError, keptGateway } from '../gateway'
@@ -64,7 +64,13 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
   const key = petSaidAsks(profiles)
     .map(([k, name]) => `${k}\t${name}`)
     .join('\n')
+  const readOn = useRef(host)
   useEffect(() => {
+    // Another dashboard's: its lines aren't this one's, even for a bot of the same name.
+    if (readOn.current !== host) {
+      readOn.current = host
+      setLines(current => (current.size ? new Map() : current))
+    }
     if (!active || !key || unsupported.has(host)) {
       setLines(current => (current.size ? new Map() : current))
       return
