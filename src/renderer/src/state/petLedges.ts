@@ -39,7 +39,8 @@ const CHAT_PERCHES = [
   '.review-card',
   '.quoted-card',
   '.shown-card',
-  '.page-preview'
+  '.page-preview',
+  '.thinking'
 ].join(',')
 /** The most surfaces read at once, nearest the floor first. */
 const MOST = 40

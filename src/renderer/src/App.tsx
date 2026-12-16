@@ -3119,6 +3119,10 @@ function Shell({
   // are kept per computer, so only those whose bots are on the dashboard on screen are asked it.
   const petSaidBots = useMemo(() => [shownPetBot, ...petsOutOn(petsOut, roster.bots)], [shownPetBot, petsOut, roster.bots])
   const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected)
+  // A docked far chat's bot's line, read from its own dashboard for the pet over it.
+  const dockedPetBot = dockedChat?.profile ?? 'default'
+  const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
+  const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && !!dockedHost && section === 'chats', true)
   const petsOutNow = useMemo(
     () =>
       petsOutList({
@@ -5053,7 +5057,22 @@ function Shell({
       ) : null}
       {/* The on-screen bot's pet, floating over the window (Hermes' pets, petdex). It steps aside while this chat's
           call card shows (Chats on screen): the card's own pet stands by its bars (CallPet). */}
-      {callHere && section === 'chats' ? null : (
+      {callHere && section === 'chats' ? null : dockedChat && section === 'chats' ? (
+        // Another combined dashboard's chat docked in the pane: its bot's pet and line, read from that dashboard. Its
+        // turn, asks and files are the docked page's, so otherwise it only stands by.
+        <FloatingPet
+          profile={dockedChat.profile ?? 'default'}
+          host={dockedChat.host}
+          botTitle={dockedChat.author ?? dockedChat.profile ?? 'Hermes'}
+          activity={{}}
+          requests={[]}
+          needsCount={needsCount}
+          onOpenNeeds={() => setSection('needs')}
+          chatTitle={dockedChat.title}
+          chatId={`docked\n${dockedChat.id}`}
+          said={dockedSaid.get(petOutKey(dockedPetBot))}
+        />
+      ) : (
         <FloatingPet
           profile={selected.profile ?? chatProfile ?? 'default'}
           botTitle={chatBot?.title ?? selected.profile ?? 'Hermes'}

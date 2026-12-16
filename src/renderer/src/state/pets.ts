@@ -451,14 +451,14 @@ export function showPetsAsPictures(on: boolean) {
   write(PICTURES_KEY, on ? 'on' : null)
 }
 
-/** Whether a face shows its bot's pet as its picture: pets as pictures and pets both on, for the dashboard on screen's bot. */
-export function usePetPicture(host?: string): boolean {
-  return petPictureOn(useStore($petsAsPictures), useStore($petsShown), host)
+/** Whether faces show their bots' pets as their pictures: pets as pictures and pets both on. */
+export function usePetPicture(): boolean {
+  return petPictureOn(useStore($petsAsPictures), useStore($petsShown))
 }
 
-/** Pets stand in for pictures only with both switches on, and only for the dashboard on screen's bots (no `host`). */
-export function petPictureOn(pictures: boolean, shown: boolean, host?: string): boolean {
-  return pictures && shown && !host
+/** Pets stand in for pictures only with both switches on, on every dashboard's bots: each pet is read from its own. */
+export function petPictureOn(pictures: boolean, shown: boolean): boolean {
+  return pictures && shown
 }
 
 /** The floating pet's size on this computer, on top of the size its bot's Hermes keeps (`display.pet.scale`). */
