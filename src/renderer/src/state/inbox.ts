@@ -14,6 +14,8 @@ export interface InboxItem {
   preview: string
   unread: boolean
   running: boolean
+  /** The profile whose store listed it, when All profiles reads several (hermes-conduit issue 4615). */
+  profile?: string
 }
 
 export interface InboxListResponse {
@@ -66,9 +68,27 @@ export function initialInboxState(): InboxState {
   }
 }
 
-export function inboxScopeKey(host: string | null | undefined, profile: string | null | undefined): string {
-  const normalizedProfile = (profile ?? '').trim() || 'default'
+export function inboxScopeKey(host: string | null | undefined, profile: string | null | undefined | readonly string[]): string {
+  // Several profiles read together (All profiles, hermes-conduit issue 4615): one scope whatever their order.
+  if (Array.isArray(profile)) {
+    const names = [...new Set(profile.map(name => (name.trim() || 'default').toLowerCase()))].sort()
+    return `${host ?? ''}\u0000${names.length ? names.join('\u0001') : 'default'}`
+  }
+  const normalizedProfile = ((profile as string | null | undefined) ?? '').trim() || 'default'
   return `${host ?? ''}\u0000${normalizedProfile}`
+}
+
+/** Several profiles' lists as one: newest first, each run tagged with its profile, the unread counts added. */
+export function mergeInboxLists(lists: readonly { profile: string; response: InboxListResponse }[]): InboxListResponse {
+  const items = lists.flatMap(({ profile, response }) => response.items.map(item => ({ ...item, profile })))
+  items.sort((a, b) => b.deliveredAt - a.deliveredAt)
+  return { items, unreadCount: lists.reduce((sum, list) => sum + list.response.unreadCount, 0) }
+}
+
+/** The `profile` an Inbox RPC names: none for the default profile's store. */
+export function inboxRpcProfile(profile: string | null | undefined): string | null {
+  const name = (profile ?? '').trim()
+  return name && name !== 'default' ? name : null
 }
 
 export function isMissingInboxRpc(error: unknown): boolean {

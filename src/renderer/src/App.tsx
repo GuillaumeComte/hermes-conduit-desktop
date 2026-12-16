@@ -1118,7 +1118,12 @@ function Shell({
     if (section !== 'chats') setQuote(null)
   }, [section])
   const pulse = usePulse(connected, section === 'pulse')
-  const inbox = useInbox(connected, status.url, chatProfile)
+  // The Inbox's scheduled jobs read the Chats list's profile, or every profile All lists, as its feeds do (hermes-conduit issue 4615).
+  const inboxProfiles = useMemo(
+    () => (chatProfile ? [chatProfile] : ['default', ...includedInAll((roster.bots ?? []).map(bot => bot.name), readLeftOut())]),
+    [chatProfile, roster.bots]
+  )
+  const inbox = useInbox(connected, status.url, inboxProfiles)
   // Combined dashboards: the other hosts kept connected beside this one.
   const keptHosts = useKeptHosts(status.url ?? '')
   // Live Pages (hermes-conduit: Pages): in the rail once this dashboard's plugin, or a combined one's, keeps pages.
@@ -4764,10 +4769,15 @@ function Shell({
             loaded={inbox.loaded}
             loadError={inbox.loadError}
             items={inbox.items}
+            profileLabel={
+              inboxProfiles.length > 1
+                ? profile => (roster.bots ?? []).find(bot => sameProfileAs(bot.name, profile))?.title || profile
+                : undefined
+            }
             refreshing={inbox.refreshing}
             onRefresh={() => void inbox.refresh()}
             onOpenItem={item => {
-              setSelected({ id: item.sessionId, profile: chatProfile ?? undefined, title: item.jobName })
+              setSelected({ id: item.sessionId, profile: item.profile ?? chatProfile ?? undefined, title: item.jobName })
               setSection('chats')
               if (item.unread) void inbox.markRead(item.sessionId, true)
             }}
