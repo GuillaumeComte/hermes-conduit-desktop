@@ -159,6 +159,22 @@ export function tabForBotOpen(tabs: readonly { id: string; url: string; byBot: b
   return pick ? { id: pick.id, same: false } : null
 }
 
+/**
+ * The tab the bot's actions go to (desktop issue 1928): while its turn goes on, the one it was using, wherever
+ * the user has looked since; else the one on screen. The user picking another tab changes what they see, not
+ * which tab the bot is using.
+ */
+export function drivenTabId(tabs: readonly { id: string; url: string }[], activeId: string | null, botTabId: string | null | undefined, working: boolean): string | null {
+  if (working && botTabId && tabs.some(tab => tab.id === botTabId && !!tab.url)) return botTabId
+  return activeId
+}
+
+/** The bot's tab while the user looks at another: it stays drawn under the one on screen, so the bot goes on. */
+export function tabBeneath(tabs: readonly { id: string; url: string }[], activeId: string | null, botTabId: string | null | undefined, working: boolean): string | null {
+  const driven = drivenTabId(tabs, activeId, botTabId, working)
+  return driven && driven !== activeId ? driven : null
+}
+
 /** The fewest letters of an address that name a tab by a part of it. */
 export const CLOSE_PART_MIN = 3
 

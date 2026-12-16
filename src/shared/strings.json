@@ -51509,6 +51509,51 @@
     "zh-Hans": "{bot}正在此处操作",
     "zh-Hant": "{bot}正在此處操作"
   },
+  "{bot} is using this tab": {
+    "de": "{bot} nutzt diesen Tab",
+    "es": "{bot} está usando esta pestaña",
+    "fr": "{bot} utilise cet onglet",
+    "id": "{bot} sedang memakai tab ini",
+    "it": "{bot} sta usando questa scheda",
+    "ja": "{bot}がこのタブを使用中",
+    "ko": "{bot}이(가) 이 탭을 사용 중",
+    "pl": "{bot} używa tej karty",
+    "pt-BR": "{bot} está usando esta aba",
+    "ru": "{bot} использует эту вкладку",
+    "tr": "{bot} bu sekmeyi kullanıyor",
+    "zh-Hans": "{bot}正在使用此标签页",
+    "zh-Hant": "{bot}正在使用此分頁"
+  },
+  "{bot} is working in another tab": {
+    "de": "{bot} arbeitet in einem anderen Tab",
+    "es": "{bot} está trabajando en otra pestaña",
+    "fr": "{bot} travaille dans un autre onglet",
+    "id": "{bot} sedang bekerja di tab lain",
+    "it": "{bot} sta lavorando in un’altra scheda",
+    "ja": "{bot}が別のタブで作業中",
+    "ko": "{bot}이(가) 다른 탭에서 작업 중",
+    "pl": "{bot} pracuje w innej karcie",
+    "pt-BR": "{bot} está trabalhando em outra aba",
+    "ru": "{bot} работает в другой вкладке",
+    "tr": "{bot} başka bir sekmede çalışıyor",
+    "zh-Hans": "{bot}正在另一个标签页中操作",
+    "zh-Hant": "{bot}正在另一個分頁中操作"
+  },
+  "Show Tab": {
+    "de": "Tab zeigen",
+    "es": "Mostrar pestaña",
+    "fr": "Afficher l’onglet",
+    "id": "Tampilkan Tab",
+    "it": "Mostra scheda",
+    "ja": "タブを表示",
+    "ko": "탭 보기",
+    "pl": "Pokaż kartę",
+    "pt-BR": "Mostrar aba",
+    "ru": "Показать вкладку",
+    "tr": "Sekmeyi Göster",
+    "zh-Hans": "显示标签页",
+    "zh-Hant": "顯示分頁"
+  },
   "This browser is in its own window.": {
     "de": "Dieser Browser ist in einem eigenen Fenster.",
     "es": "Este navegador está en su propia ventana.",
@@ -71758,8 +71803,7 @@
     "tr": "Bailian (百炼) Token Plan ile Qwen, planın kendi sesleriyle konuşur (Hermes sunucun başka bir ses belirlemedikçe longanqian) ve görüntü görmez. Plan kısa ömürlü bir kimlik bilgisi veremezse bu bilgisayar arama için plan anahtarını kullanır.",
     "zh-Hans": "使用百炼 Token Plan 时，Qwen 用套餐自带的音色说话（默认 longanqian，除非你的 Hermes 服务器另行设置），且看不到图片。如果套餐无法签发短期凭证，这台电脑会在通话中使用套餐密钥。",
     "zh-Hant": "使用百煉 Token Plan 時，Qwen 以方案內建的音色說話（預設 longanqian，除非你的 Hermes 伺服器另行設定），且看不到圖片。如果方案無法簽發短期憑證，這台電腦會在通話中使用方案金鑰。"
-  }
-,
+  },
   "Hatching a pet for {bot} on another Hermes. Switch back to that Hermes to continue.": {
     "de": "Ein Mascottchen für {bot} wird auf einem anderen Hermes ausgebrütet. Wechsle zu diesem Hermes zurück, um fortzufahren.",
     "es": "Incubando una mascota para {bot} en otro Hermes. Vuelve a ese Hermes para continuar.",

@@ -300,6 +300,12 @@ export function barLine(state: Pick<BrowserState, 'working' | 'paused'> | null |
   return state?.working || state?.paused ? 'working' : null
 }
 
+/** The tab the bot is working in while the user looks at another one, or null when it works in the tab on screen (desktop#1928). */
+export function botElsewhere(state: Pick<BrowserState, 'working' | 'botTabId' | 'activeId'> | null | undefined): string | null {
+  if (!state?.working || !state.botTabId) return null
+  return state.botTabId === state.activeId ? null : state.botTabId
+}
+
 /** What the page size chip says, or null while pages are drawn at their own size: "Fit 61%", or a size the user picked. */
 export function zoomChip(state: Pick<BrowserState, 'zoom'> | null): string | null {
   const zoom = state?.zoom
