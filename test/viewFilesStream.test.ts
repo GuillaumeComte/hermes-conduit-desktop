@@ -113,7 +113,8 @@ describe('a streamed stretch the host answers oddly', () => {
         probed = true
         return new Response(FILM.subarray(0, 2), { status: 206, headers: { 'content-range': `bytes 0-1/${FILM.length}` } })
       }
-      return new Response(FILM.subarray(10, 13), { status: 206, headers: { 'content-range': `bytes 10-12/${FILM.length}`, 'content-length': '3' } })
+      // no length of its own: the one its Content-Range says
+      return new Response(FILM.subarray(10, 13), { status: 206, headers: { 'content-range': `bytes 10-12/${FILM.length}` } })
     }
     const url = await viewHostFile('/srv/out/clip.mp4', download, async () => null)
     const answer = await handler!(new Request(url!, { headers: { range: 'bytes=10-14' } }))
