@@ -3,6 +3,9 @@ import { act, createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  inboxProfileLabel,
+  InboxOtherProfileError,
+  settleInboxLists,
   inboxProfilesFor,
   applyInboxError,
   applyInboxList,
@@ -375,5 +378,50 @@ describe("the Inbox's profiles under All (issue 4615)", () => {
     writeLeftOut([])
     window.removeEventListener(LEFT_OUT_EVENT, heard)
     expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it('Show in All changing in another window is heard by its storage key alone', async () => {
+    const { onLeftOutChange, LEFT_OUT_KEY } = await import('../src/renderer/src/state/profileGroups')
+    const heard = vi.fn()
+    const off = onLeftOutChange(heard)
+    window.dispatchEvent(new StorageEvent('storage', { key: 'conduit-something-else' }))
+    expect(heard).not.toHaveBeenCalled()
+    window.dispatchEvent(new StorageEvent('storage', { key: LEFT_OUT_KEY }))
+    window.dispatchEvent(new StorageEvent('storage', { key: null }))
+    expect(heard).toHaveBeenCalledTimes(2)
+    off()
+    window.dispatchEvent(new StorageEvent('storage', { key: LEFT_OUT_KEY }))
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it("names the default profile's runs after the main bot whatever it is called", () => {
+    const bots = [
+      { name: 'furina', title: 'Furina', isDefault: true },
+      { name: 'rei', title: 'Rei Ayanami' }
+    ]
+    expect(inboxProfileLabel('default', bots)).toBe('Furina')
+    expect(inboxProfileLabel('rei', bots)).toBe('Rei Ayanami')
+    expect(inboxProfileLabel('asuka', bots)).toBe('asuka')
+    expect(inboxProfileLabel('default', [{ name: 'default', title: 'Hermes' }, { name: 'x', isDefault: true }])).toBe('Hermes')
+  })
+
+  it("asks every profile, and another profile's failure is a failed refresh, not an Inbox Hermes lacks", async () => {
+    const asked: string[] = []
+    const ok = { items: [], unreadCount: 0 }
+    const missing = Object.assign(new Error('method not found'), { code: -32601 })
+    const failing = (bad: string) => async (profile: string) => {
+      asked.push(profile)
+      if (profile === bad) throw missing
+      return ok
+    }
+    const other = await settleInboxLists(['default', 'rei', 'asuka'], failing('rei')).catch(e => e)
+    expect(asked).toEqual(['default', 'rei', 'asuka'])
+    expect(other).toBeInstanceOf(InboxOtherProfileError)
+    expect(other.profile).toBe('rei')
+    expect(isMissingInboxRpc(other)).toBe(false)
+    const first = await settleInboxLists(['default', 'rei'], failing('default')).catch(e => e)
+    expect(first).toBe(missing)
+    expect(isMissingInboxRpc(first)).toBe(true)
+    expect(await settleInboxLists(['default', 'rei'], async () => ok)).toHaveLength(2)
   })
 })
