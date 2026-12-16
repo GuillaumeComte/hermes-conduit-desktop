@@ -17,10 +17,13 @@ export const PetSprite = memo(function PetSprite({
   still = false,
   mirror = false,
   className,
-  label
+  label,
+  walk
 }: {
   info: PetInfo
   state: PetState
+  /** A walk's own row (pets.ts petWalk), drawn in place of the pose's. */
+  walk?: { row: number; frames: number }
   height: number
   still?: boolean
   mirror?: boolean
@@ -33,7 +36,7 @@ export const PetSprite = memo(function PetSprite({
   const frameH = info.frameH ?? DEFAULT_FRAME_H
   const width = Math.max(1, Math.round((height * frameW) / frameH))
   const image = useMemo(() => sheetImage(info), [info.spritesheetBase64, info.mime])
-  const { row, frames } = petRow(info, state)
+  const { row, frames } = walk ?? petRow(info, state)
   const loopMs = Math.max(200, info.loopMs ?? 1100)
 
   useEffect(() => {

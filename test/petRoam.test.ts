@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { REST, STROLL_EDGE, restMs, stepToward, strollTarget, strolls } from '../src/renderer/src/state/petRoam'
+import {
+  FEET_DROP_PX,
+  REST,
+  STROLL_EDGE,
+  chooseMove,
+  coverOver,
+  groundTop,
+  hopMs,
+  hopPoint,
+  overlapsX,
+  resolveLedge,
+  standsOn,
+  restMs,
+  stepToward,
+  strollTarget,
+  walkSpeed,
+  withinHop,
+  type Ledge
+} from '../src/renderer/src/state/petRoam'
+import { carve, ledgesFrom } from '../src/renderer/src/state/petLedges'
+import { DEFAULT_STATE_ROWS, TOP_BAND, petWalk, type PetInfo } from '../src/renderer/src/state/pets'
+
+const floor: Ledge = { y: 800, left: 8, right: 900 }
+const composer: Ledge = { y: 700, left: 300, right: 800 }
+const bubble: Ledge = { y: 400, left: 500, right: 600 }
 
 describe('the floating pet’s wandering', () => {
   it('rests between beats, short mostly, never shorter or longer than its bounds', () => {
@@ -10,31 +34,164 @@ describe('the floating pet’s wandering', () => {
     expect(middle).toBeLessThan(REST.maxMs)
   })
 
-  it('keeps resting on most beats', () => {
-    expect(strolls(() => 0.1)).toBe(false)
-    expect(strolls(() => 0.9)).toBe(true)
+  it('keeps resting on most beats, and hops only when a surface is in reach', () => {
+    expect(chooseMove(true, () => 0.1)).toBe('rest')
+    expect(chooseMove(true, () => 0.9)).toBe('walk')
+    const draws = [0.9, 0.1]
+    expect(chooseMove(true, () => draws.shift()!)).toBe('hop')
+    const again = [0.9, 0.1]
+    expect(chooseMove(false, () => again.shift()!)).toBe('walk')
   })
 
-  it('strolls toward the roomier side, far enough to cross some of the window, and stays inside it', () => {
-    // At the left edge of a 1000 px window, a 100 px pet goes right, at least 110 px.
-    const right = strollTarget(0, 100, 1000, () => 0)
-    expect(right).toBeGreaterThanOrEqual(110)
-    expect(right).toBeLessThanOrEqual(900)
-    // At the right edge it goes left.
-    expect(strollTarget(900, 100, 1000, () => 0)).toBeLessThan(900)
-    // Never past the window, nor nearer its edges than a drag keeps it, whatever the draw.
+  it('walks toward the roomier side of its surface, far enough to cross some of it, and stays on it', () => {
+    const right = strollTarget(floor, 8, () => 0)
+    expect(right).toBeGreaterThanOrEqual(118)
+    expect(strollTarget(floor, 900, () => 0)).toBeLessThan(900)
     for (const r of [0, 0.3, 0.84, 0.86, 0.999]) {
-      const x = strollTarget(450, 100, 1000, () => r)
-      expect(x).toBeGreaterThanOrEqual(STROLL_EDGE)
-      expect(x).toBeLessThanOrEqual(900 - STROLL_EDGE)
+      const x = strollTarget(composer, 550, () => r)
+      expect(x).toBeGreaterThanOrEqual(composer.left)
+      expect(x).toBeLessThanOrEqual(composer.right)
     }
-    // No room, no stroll.
-    expect(strollTarget(0, 300, 200, () => 0.5)).toBe(0)
+    expect(strollTarget({ y: 10, left: 40, right: 42 }, 41, () => 0.5)).toBe(40)
   })
 
-  it('steps toward its target at its speed, never past it', () => {
+  it('stands on the highest surface at or under its feet, else the floor', () => {
+    const ledges = [floor, composer, bubble]
+    const h = 60
+    expect(resolveLedge(ledges, 400, groundTop(composer, h), h)).toBe(composer)
+    // In the air over the bubble: it lands on the bubble.
+    expect(resolveLedge(ledges, 550, 100, h)).toBe(bubble)
+    // In the air over nothing: the floor.
+    expect(resolveLedge(ledges, 100, 100, h)).toBe(floor)
+    // Already under the composer: not back up onto it.
+    expect(resolveLedge(ledges, 400, 750, h)).toBe(floor)
+    expect(groundTop(composer, h)).toBe(700 - h + FEET_DROP_PX)
+  })
+
+  it('hops only between surfaces that share some width', () => {
+    expect(overlapsX(composer, bubble)).toBe(true)
+    expect(overlapsX({ y: 1, left: 0, right: 100 }, { y: 2, left: 200, right: 300 })).toBe(false)
+    // Or across a gap narrower than a hop.
+    expect(withinHop({ y: 1, left: 0, right: 100 }, { y: 2, left: 150, right: 300 }, 60)).toBe(true)
+    expect(withinHop({ y: 1, left: 0, right: 100 }, { y: 2, left: 200, right: 300 }, 60)).toBe(false)
+  })
+
+  it('knows when it stands behind something, and what to climb onto', () => {
+    const h = 60
+    const left: Ledge = { y: 800, left: 8, right: 240 }
+    const ledges = [left, { y: 800, left: 801, right: 900 }, composer, bubble]
+    expect(standsOn(left, 100)).toBe(true)
+    expect(standsOn(left, 400)).toBe(false)
+    // On the floor behind the composer: the composer, not the bubble higher up.
+    expect(coverOver(ledges, 400, groundTop(left, h), 60, h)).toBe(composer)
+    // In the corner past the composer's last standing place, still under it.
+    expect(coverOver(ledges, 840, groundTop(left, h), 60, h)).toBe(composer)
+    expect(coverOver(ledges, 100, groundTop(left, h), 60, h)).toBeNull()
+  })
+
+  it('walks a stride a loop of its frames, kept between a dawdle and a dash, never past its target', () => {
+    expect(walkSpeed(64, 1100)).toBeCloseTo((64 * 0.8) / 1.1)
+    expect(walkSpeed(4, 1100)).toBe(30)
+    expect(walkSpeed(400, 200)).toBe(180)
     expect(stepToward(0, 100, 0.5, 70)).toBe(35)
     expect(stepToward(100, 0, 0.5, 70)).toBe(65)
     expect(stepToward(90, 100, 1, 70)).toBe(100)
+  })
+
+  it('jumps in an arc over both ends, from where it took off to where it lands', () => {
+    const from = { x: 0, y: 500 }
+    const to = { x: 40, y: 300 }
+    expect(hopPoint(from, to, 0)).toEqual(from)
+    expect(hopPoint(from, to, 1)).toEqual(to)
+    const ys = Array.from({ length: 21 }, (_, i) => hopPoint(from, to, i / 20).y)
+    // It rises above where it lands, and a drop still hops up a little first.
+    expect(Math.min(...ys)).toBeLessThan(300)
+    const down = Array.from({ length: 21 }, (_, i) => hopPoint(to, from, i / 20).y)
+    expect(Math.min(...down)).toBeLessThan(300)
+    expect(hopMs(500, 500)).toBe(380)
+    expect(hopMs(0, 1000)).toBe(720)
+  })
+})
+
+describe('what the pet stands on', () => {
+  const view = { width: 1000, height: 820 }
+  const pet = { width: 60, height: 60 }
+  const rect = (top: number, left: number, right: number) => ({ top, left, right, bottom: top + 30, width: right - left, height: 30 })
+
+  it('always has the floor first, then the surfaces it fits on, nearest the floor first', () => {
+    const ledges = ledgesFrom([{ rect: rect(300, 400, 700) }, { rect: rect(600, 300, 900) }], view, pet)
+    expect(ledges[0]).toEqual({ y: 820 - STROLL_EDGE - FEET_DROP_PX, left: STROLL_EDGE, right: 1000 - 60 - STROLL_EDGE })
+    expect(ledges.slice(1).map(l => l.y)).toEqual([600, 300])
+    expect(ledges[2]).toEqual({ y: 300, left: 400, right: 640 })
+  })
+
+  it('leaves out surfaces narrower than the pet, with no headroom under the title bar, on the floor, or hidden', () => {
+    const ledges = ledgesFrom(
+      [
+        { rect: rect(300, 400, 440) },
+        { rect: rect(TOP_BAND + 10, 0, 800) },
+        { rect: rect(805, 0, 800) },
+        { rect: { ...rect(300, 0, 800), width: 0, height: 0 } }
+      ],
+      view,
+      pet
+    )
+    expect(ledges).toHaveLength(1)
+  })
+
+  it('keeps a chat surface only where the chat shows it', () => {
+    const clip = { ...rect(200, 300, 900), bottom: 650, height: 450 }
+    const ledges = ledgesFrom(
+      [
+        { rect: rect(150, 400, 700), clip },
+        { rect: rect(400, 100, 700), clip },
+        { rect: rect(660, 400, 700), clip }
+      ],
+      view,
+      pet
+    )
+    expect(ledges.slice(1)).toEqual([{ y: 400, left: 300, right: 640 }])
+  })
+
+  it('cuts a surface where something solid stands in the pet’s way, so it stands on top, not behind', () => {
+    const floorLedge = { y: 808, left: 8, right: 932 }
+    // The composer over the floor: the floor keeps only its ends.
+    const composerBox = { top: 700, left: 300, right: 900, bottom: 810, width: 600, height: 110 }
+    expect(carve(floorLedge, [composerBox], pet)).toEqual([
+      { y: 808, left: 8, right: 239 },
+      { y: 808, left: 901, right: 932 }
+    ])
+    // Something well above the pet's head, or under its feet, is no bar.
+    expect(carve(floorLedge, [{ ...composerBox, top: 100, bottom: 200 }], pet)).toEqual([floorLedge])
+    expect(carve(floorLedge, [{ ...composerBox, top: 808, bottom: 900 }], pet)).toEqual([floorLedge])
+    // From the page: the floor's pieces first, then the composer's top.
+    const ledges = ledgesFrom([{ rect: composerBox }], view, pet)
+    expect(ledges.map(l => [l.y, l.left, l.right])).toEqual([
+      [808, 8, 239],
+      [808, 901, 932],
+      [700, 300, 840]
+    ])
+    // A floor covered end to end is kept whole, to fall to.
+    expect(ledgesFrom([{ rect: { ...composerBox, left: 0, right: 1000, width: 1000 } }], view, pet)[0]).toEqual(floorLedge)
+  })
+})
+
+describe('the walking row', () => {
+  const sheet = (rows: string[]): PetInfo => ({ enabled: true, stateRows: rows, framesPerState: 6, framesByState: { run: 8 } })
+
+  it('uses the sheet’s own row for each way, unmirrored', () => {
+    const info = sheet(DEFAULT_STATE_ROWS)
+    expect(petWalk(info, 1)).toEqual({ row: 1, frames: 8, mirror: false })
+    expect(petWalk(info, -1)).toEqual({ row: 2, frames: 8, mirror: false })
+  })
+
+  it('mirrors the one it has for the other way', () => {
+    expect(petWalk(sheet(['idle', 'running-left']), 1)).toEqual({ row: 1, frames: 8, mirror: true })
+  })
+
+  it('runs in place on the running row without them, turned the way it goes', () => {
+    const info = sheet(['idle', 'running'])
+    expect(petWalk(info, 1)).toEqual({ row: 1, frames: 8, mirror: true })
+    expect(petWalk(info, -1)).toEqual({ row: 1, frames: 8, mirror: false })
   })
 })
