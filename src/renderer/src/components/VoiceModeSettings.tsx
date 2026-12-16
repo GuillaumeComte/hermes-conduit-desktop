@@ -48,6 +48,7 @@ import { ProviderConsentRow } from './ProviderConsent'
 import { LocalLiveSettings } from './LocalLiveSettings'
 import {
   DEFAULT_VOICE as QWEN_DEFAULT_VOICE,
+  TOKEN_PLAN_VOICE as QWEN_TOKEN_PLAN_VOICE,
   STATUS_PATH as QWEN_STATUS_PATH,
   availability as qwenAvailability,
   qwenSendsMemory,
@@ -341,7 +342,7 @@ export function VoiceModeSettings({
             <input
               type="text"
               value={qwenPick}
-              placeholder={QWEN_DEFAULT_VOICE}
+              placeholder={qwenStatus && qwenStatus !== 'checking' && qwenStatus !== 'missing' && qwenStatus.ok && qwenStatus.tokenPlan ? QWEN_TOKEN_PLAN_VOICE : QWEN_DEFAULT_VOICE}
               spellCheck={false}
               aria-invalid={!!qwenPick.trim() && !validVoice(qwenPick.trim())}
               onChange={e => {
