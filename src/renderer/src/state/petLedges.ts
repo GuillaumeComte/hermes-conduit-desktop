@@ -16,9 +16,9 @@ const WALLS = '.docked-chat, .docked-pulse'
 
 /**
  * The chat's: only where the chat shows them (inside its scrolled box, not under its top bar or past its foot). Every
- * box the chat draws counts: bubbles, step rows, asks, notices, teammate notes and its cards (work, delegation, call,
- * screen, brief, file, invite, review, quoted and shown cards); only the outermost box of a nest stands for it, so the
- * pet never stands inside a card.
+ * box the chat draws counts: bubbles, step rows, asks, cron reports, notices, teammate notes, boards, page previews and
+ * its cards (work, delegation, call, brief, file, review and quoted cards); only the outermost box of a nest stands for
+ * it, so the pet never stands inside a card. (Call screens, room invites and room approval asks are drawn outside it.)
  */
 const CHAT_PERCHES = [
   '.bubble',
