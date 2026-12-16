@@ -1623,7 +1623,11 @@ describe('the shelf', () => {
     for (const [f, b] of [['one.mp4', 'one'], ['two.mp4', 'two'], ['song.mp3', 'la'], ['ref.png', 'look']]) writeFileSync(join(src, f), b)
     const a = p.join({ kind: 'codex', sessionId: 'codex-steps01-aaaaaa', name: 'Codex' })
     const v1 = p.publish('Codex', join(src, 'one.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    expect(p.outOfStep()).toEqual([])
     p.approveAsset(v1.id)
+    // approved work and no Cut at all says so, whatever the work is
+    p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
+    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset and the shot list has 2 shots. Make the Cut from them.'])
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
     // a newer take the person approves doesn't reach the Cut by itself
@@ -2005,7 +2009,9 @@ describe('the MCP server', () => {
     writeFileSync(join(cwd, 'song.wav'), 'song')
     const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
     p.approveAsset(pub.json.id)
-    expect((await call('studio_plan')).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
+    expect((await call('studio_plan')).json.out_of_step).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset. Make the Cut from them.'])
+    writeFileSync(join(cwd, 'a.mp4'), 'clip')
+    expect((await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
     expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
   })
 
