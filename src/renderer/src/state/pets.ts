@@ -469,12 +469,11 @@ export function setPetBubble(bubble: PetBubble) {
   $petBubble.set(bubble)
   write(BUBBLE_KEY, bubble === DEFAULT_PET_BUBBLE ? null : bubble)
 }
-// A popped-out pet's window (another page) takes a new look as soon as it's picked.
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', event => {
-    if (event.key === BUBBLE_KEY) $petBubble.set(petBubbleFrom(event.newValue))
-  })
+/** Another window picked a look (`storage` event): a popped-out pet's page takes it as soon as it's picked. */
+export function followPetBubble(event: { key: string | null; newValue: string | null }) {
+  if (event.key === BUBBLE_KEY) $petBubble.set(petBubbleFrom(event.newValue))
 }
+if (typeof window !== 'undefined') window.addEventListener('storage', followPetBubble)
 
 export function useStore<T>(store: ReadableAtom<T>): T {
   return useSyncExternalStore(listen(store), () => store.get(), () => store.get())

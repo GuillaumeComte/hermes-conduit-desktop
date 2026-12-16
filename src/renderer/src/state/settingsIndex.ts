@@ -405,7 +405,7 @@ function drawnSettings(): IndexedSetting[] {
       id: 'appearance.petBubble',
       label: t('Speech bubble'),
       page: 'appearance',
-      terms: [t('Comic@@pet bubble'), t('Cloud@@pet bubble'), t('Pixel@@pet bubble'), t('Candy@@pet bubble')],
+      terms: [t('Plain@@pet bubble'), t('Comic@@pet bubble'), t('Cloud@@pet bubble'), t('Pixel@@pet bubble'), t('Candy@@pet bubble')],
       fallback: 'appearance.showPets'
     },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }
