@@ -159,34 +159,67 @@ export function isBareHandlerError(e: unknown): boolean {
   return !reason && (code === -32000 || code === -32603)
 }
 
+/** One piece of an agent's stored output: what it said, or a tool it ran with what the tool returned. */
+export type TailEntry =
+  | { kind: 'said'; key: string; text: string }
+  | { kind: 'tool'; key: string; name: string; preview?: string }
+
+/** Live output: the text, and from a stored transcript its pieces, so tool calls draw as rows (issue 4544). */
+export interface AgentTail {
+  text: string
+  truncated: boolean
+  entries?: TailEntry[]
+}
+
+/** The most of a tool's result a row opens to, as the phone keeps. */
+export const TOOL_PREVIEW_CHARS = 2000
+
 /**
  * `session.transcript` with `subagent_id` (newest rows first-page, oldest first within it) as the live tail
- * reads: what the agent said, and each tool it ran on a `›` line. When the page reaches the transcript's start
- * (no `next_cursor`), its first user row is the goal the card already shows; system and compaction rows are
- * bookkeeping. Both are left out. Null when Hermes has none (issue 4360).
+ * reads: what the agent said, and each tool it ran on a `›` line, with `entries` keeping each tool's
+ * display-safe `context` for its row. When the page reaches the transcript's start (no `next_cursor`), its
+ * first user row is the goal the card already shows; system and compaction rows are bookkeeping. Both are
+ * left out. Null when Hermes has none (issue 4360).
  */
-export function storedTranscriptTail(raw: unknown): { text: string; truncated: boolean } | null {
+export function storedTranscriptTail(raw: unknown): AgentTail | null {
   const answer = (raw ?? {}) as Row
   if (answer.available !== true || !Array.isArray(answer.rows)) return null
   const older = typeof answer.next_cursor === 'string' && answer.next_cursor !== ''
   let skippedGoal = older
   const lines: string[] = []
-  for (const r of answer.rows) {
+  const entries: TailEntry[] = []
+  answer.rows.forEach((r, index) => {
     const row = r && typeof r === 'object' ? (r as Row) : null
-    if (!row || (str(row.row_kind) || 'message') !== 'message') continue
+    if (!row || (str(row.row_kind) || 'message') !== 'message') return
     const text = str(row.text)
-    if (row.role === 'user') {
-      if (!skippedGoal) {
+    const id = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : str(v))
+    const key = id(row.tool_call_id) ? `call-${id(row.tool_call_id)}` : id(row.row_id) ? `row-${id(row.row_id)}` : `index-${index}`
+    if (row.role === 'user' || row.role === 'assistant') {
+      if (row.role === 'user' && !skippedGoal) {
         skippedGoal = true
-        continue
+        return
       }
-      if (text) lines.push(text)
-    } else if (row.role === 'assistant') {
-      if (text) lines.push(text)
+      if (text) {
+        lines.push(text)
+        entries.push({ kind: 'said', key, text })
+      }
     } else if (row.role === 'tool') {
       const name = str(row.name)
-      if (name) lines.push(`› ${name}`)
+      if (!name) return
+      lines.push(`› ${name}`)
+      const context = str(row.context).trim()
+      entries.push(context ? { kind: 'tool', key, name, preview: context.slice(0, TOOL_PREVIEW_CHARS) } : { kind: 'tool', key, name })
     }
-  }
-  return lines.length ? { text: lines.join('\n\n'), truncated: older } : null
+  })
+  return lines.length ? { text: lines.join('\n\n'), truncated: older, entries } : null
+}
+
+/**
+ * The entries to draw as rows, or null for plain text: when no tool brought back a result there is nothing to
+ * open, and the text says the same (issue 4544).
+ */
+export function tailRows(tail: AgentTail | null): TailEntry[] | null {
+  const entries = tail?.entries
+  if (!entries?.length) return null
+  return entries.some(e => e.kind === 'tool' && e.preview) ? entries : null
 }

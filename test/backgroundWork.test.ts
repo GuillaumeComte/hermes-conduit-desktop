@@ -133,3 +133,52 @@ describe('a process the chat saw running', () => {
     expect(seenRunningProcesses(other, [exited])).toEqual([])
   })
 })
+
+describe("an agent's Live output (issue 4544)", () => {
+  it('draws tool calls as compact rows that open to their result', async () => {
+    const path = '../src/renderer/src/components/BackgroundWorkCards.tsx'
+    const { AgentCard } = (await import(/* @vite-ignore */ path)) as { AgentCard: unknown }
+    const box = document.createElement('div')
+    document.body.append(box)
+    const root = createRoot(box)
+    const tail = async () => ({
+      text: 'Running the tests.\n\n› terminal\n\n› memory',
+      truncated: true,
+      entries: [
+        { kind: 'said', key: 'a', text: 'Running the tests.' },
+        { kind: 'tool', key: 'b', name: 'terminal', preview: '3 passed\n1 failed' },
+        { kind: 'tool', key: 'c', name: 'memory' }
+      ]
+    })
+    const agent = { id: 'sa1', goal: 'Check', status: 'running', depth: 0 }
+    act(() => root.render(createElement('ul', null, createElement(AgentCard as never, { agent, now: 0, steer: async () => true, stop: async () => undefined, tail }))))
+    const button = [...box.querySelectorAll('button')].find(b => b.textContent === 'Live output') as HTMLElement
+    await act(async () => button.click())
+    expect(box.querySelector('pre.agent-output')).toBeNull()
+    expect(box.querySelector('.agent-said')?.textContent).toBe('Running the tests.')
+    const rows = [...box.querySelectorAll('.agent-tool')]
+    expect(rows.map(r => r.querySelector('.agent-tool-title')?.textContent)).toEqual(['Ran a command', 'Updated memory'])
+    expect(rows[0].tagName).toBe('DETAILS')
+    expect(rows[0].querySelector('.agent-tool-about')?.textContent).toBe('3 passed')
+    expect(rows[0].querySelector('.agent-tool-result')?.textContent).toBe('3 passed\n1 failed')
+    expect(rows[1].tagName).toBe('DIV')
+    expect(box.querySelector('.agent-output-rows > .meta')?.textContent).toBe('…')
+    act(() => root.unmount())
+  })
+
+  it('keeps the plain text when no tool brought back a result', async () => {
+    const path = '../src/renderer/src/components/BackgroundWorkCards.tsx'
+    const { AgentCard } = (await import(/* @vite-ignore */ path)) as { AgentCard: unknown }
+    const box = document.createElement('div')
+    document.body.append(box)
+    const root = createRoot(box)
+    const tail = async () => ({ text: 'Live text from the tail', truncated: false })
+    const agent = { id: 'sa1', goal: 'Check', status: 'running', depth: 0 }
+    act(() => root.render(createElement('ul', null, createElement(AgentCard as never, { agent, now: 0, steer: async () => true, stop: async () => undefined, tail }))))
+    const button = [...box.querySelectorAll('button')].find(b => b.textContent === 'Live output') as HTMLElement
+    await act(async () => button.click())
+    expect(box.querySelector('pre.agent-output')?.textContent).toBe('Live text from the tail')
+    expect(box.querySelector('.agent-tool')).toBeNull()
+    act(() => root.unmount())
+  })
+})

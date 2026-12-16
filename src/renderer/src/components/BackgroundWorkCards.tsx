@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { t } from '@shared/i18n'
-import { elapsed, isActive, statusTitle, type DelegateAgent } from '../state/agents'
+import { elapsed, isActive, statusTitle, tailRows, type AgentTail, type DelegateAgent, type TailEntry } from '../state/agents'
+import { toolTitle } from '../state/liveDoing'
 import { isRunningProcess, type BackgroundProcess } from '../state/processes'
 import { ask } from '../state/dialogs'
 
@@ -11,7 +12,7 @@ export interface Props {
   chatKey: string
   steer: (id: string, text: string) => Promise<boolean>
   stop: (id: string) => Promise<void>
-  tail: (id: string) => Promise<{ text: string; truncated: boolean } | null>
+  tail: (id: string) => Promise<AgentTail | null>
   processes: BackgroundProcess[]
   kill: (id: string) => Promise<string | null>
 }
@@ -21,6 +22,7 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [output, setOutput] = useState<string | null>(null)
+  const [rows, setRows] = useState<{ entries: TailEntry[]; older: boolean } | null>(null)
   const active = isActive(agent)
   const time = active && agent.startedAt ? (now - agent.startedAt) / 1000 : agent.durationS
 
@@ -50,7 +52,7 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
         <div className="meta">{[agent.model, active && agent.tool ? t('Using {tool}', { tool: agent.tool }) : null].filter(Boolean).join(' · ')}</div>
       ) : null}
       {agent.summary || agent.line ? <div className="agent-line">{agent.summary ?? agent.line}</div> : null}
-      {output ? <pre className="agent-output">{output}</pre> : null}
+      {rows ? <TailRows entries={rows.entries} older={rows.older} /> : output ? <pre className="agent-output">{output}</pre> : null}
       {active ? (
         <form
           className="agent-steer"
@@ -86,6 +88,8 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
               void run(async () => {
                 const answer = await tail(agent.id)
                 setOutput(answer ? (answer.truncated ? `…${answer.text}` : answer.text) : '')
+                const entries = tailRows(answer)
+                setRows(entries ? { entries, older: answer?.truncated === true } : null)
                 // Never an empty box beside a card that shows activity (issue 4360).
                 if (!answer) setNote(t("Hermes didn't send this agent's output."))
               })
@@ -97,6 +101,39 @@ export function AgentCard({ agent, now, steer, stop, tail }: { agent: DelegateAg
       ) : null}
       {note ? <div className="meta">{note}</div> : null}
     </li>
+  )
+}
+
+/**
+ * An agent's stored output with each tool call as a compact row, as the chat draws its own steps: the tool's
+ * done title and the first line of its result, opening to the tool's name and the whole result (issue 4544).
+ */
+export function TailRows({ entries, older }: { entries: TailEntry[]; older: boolean }) {
+  return (
+    <div className="agent-output agent-output-rows">
+      {older ? <div className="meta">…</div> : null}
+      {entries.map(entry => {
+        if (entry.kind === 'said') return <p key={entry.key} className="agent-said">{entry.text}</p>
+        const title = toolTitle(entry.name, true)
+        if (!entry.preview) {
+          return (
+            <div key={entry.key} className="agent-tool">
+              <span className="agent-tool-title">{title}</span>
+            </div>
+          )
+        }
+        return (
+          <details key={entry.key} className="agent-tool">
+            <summary>
+              <span className="agent-tool-title">{title}</span>
+              <span className="agent-tool-about">{entry.preview.split('\n')[0]}</span>
+            </summary>
+            <div className="agent-tool-name">{entry.name}</div>
+            <pre className="agent-tool-result">{entry.preview}</pre>
+          </details>
+        )
+      })}
+    </div>
   )
 }
 
