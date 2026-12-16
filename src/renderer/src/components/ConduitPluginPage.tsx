@@ -11,6 +11,7 @@ import {
   restartPending,
   runningVersion,
   serves,
+  stashedEditsNote,
   stepNumber,
   updateAvailable,
   type ChangeKind,
@@ -362,6 +363,7 @@ function UpdateRow({
       break
     case 'updated':
       title = state.version ? t('Conduit plugin {version} is ready', { version: state.version }) : t('The Conduit plugin is up to date')
+      if (state.stashedEdits) detail = stashedEditsNote()
       tone = 'ok'
       break
     case 'needsDashboardRestart':
