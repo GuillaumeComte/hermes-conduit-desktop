@@ -4104,8 +4104,8 @@ export class Production extends EventEmitter {
       // only while nothing came since: later words (or a page the agent wrote) counted on from this one already
       const now = this.s.agents[agentId]
       if (now && this.planTurns.get(agentId) === turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 1) - 1
-      // a note that didn't go out is told with the next words
-      if (now && behind && now.stepTold === (told || undefined)) now.stepTold = before
+      // what didn't go out (a note, or that the lag cleared) is told with the next words
+      if (now && now.stepTold === (told || undefined)) now.stepTold = before
       this.chatLine(agentId, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
     } else {
       this.push()
