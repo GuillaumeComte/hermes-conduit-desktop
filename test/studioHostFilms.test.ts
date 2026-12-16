@@ -240,6 +240,9 @@ describe('a film whose home is the Hermes host', () => {
     const whole = (await films.stream(FILM, 'shelf/take.mp4', '', stop.signal)) as { response: Response }
     expect(await whole.response.text()).toBe('0123456789')
     expect(link.ranges).toEqual(['bytes=2-5', undefined])
+    // every sound the viewer streams streams here too
+    link.files.set('shelf/voice.opus', 'opus')
+    expect(await films.stream(FILM, 'shelf/voice.opus', 'bytes=0-1', stop.signal)).toHaveProperty('response')
     // a picture still comes down once and is kept; a film or a path the engine doesn't serve has no stream
     expect(await films.stream(FILM, 'shelf/e1-v1.png', '', stop.signal)).toBeNull()
     expect(await films.stream(FILM, 'state.json', '', stop.signal)).toBeNull()

@@ -86,7 +86,7 @@ async function streamed(type: string, stream: NonNullable<View['stream']>, reque
   if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
   const { start, end } = range ?? { start: 0, end: size - 1 }
   const stop = new AbortController()
-  request.signal?.addEventListener('abort', () => stop.abort())
+  request.signal?.addEventListener('abort', () => stop.abort(), { once: true })
   const upstream = await stream.fetch(stop.signal, `bytes=${start}-${end}`).catch(() => null)
   if (upstream?.status === 416) {
     void upstream.body?.cancel().catch(() => undefined)
@@ -105,7 +105,9 @@ async function streamed(type: string, stream: NonNullable<View['stream']>, reque
     return new Response(body as unknown as globalThis.ReadableStream, { status: 200, headers })
   }
   // the host's own word on the stretch it sent, so the headers match the body
-  headers['Content-Length'] = length ?? String(end - start + 1)
+  // with no length of its own, the stretch the host says it sent, never the one asked for
+  const sent = /^bytes (\d+)-(\d+)\//.exec(upstream.headers.get('content-range') ?? '')
+  headers['Content-Length'] = length ?? String(sent ? Number(sent[2]) - Number(sent[1]) + 1 : end - start + 1)
   if (!range) return new Response(body as unknown as globalThis.ReadableStream, { status: 200, headers })
   headers['Content-Range'] = upstream.headers.get('content-range') ?? `bytes ${start}-${end}/${size}`
   return new Response(body as unknown as globalThis.ReadableStream, { status: 206, headers })

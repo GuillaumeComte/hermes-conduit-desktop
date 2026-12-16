@@ -865,11 +865,13 @@ export class Connection {
    * A dashboard file's bytes (`/api/fs/download`), as a response to stream to
    * disk: a file too large for a data URL saves this way, as on the phone (#569).
    * Throws Hermes' refusal as `http` does. `range` (`bytes=0-1`) asks for a
-   * stretch of it, so a player streams it (a 206), where Hermes answers ranges.
+   * stretch of it, so a player streams it (a 206), where Hermes answers ranges; a 416 to it is returned, not thrown.
    */
   async download(path: string, signal?: AbortSignal, range?: string): Promise<Response> {
     if (!isDownloadPath(path)) throw new Error('Only dashboard file paths can be downloaded.')
     const response = await this.request('GET', path, undefined, signal, '*/*', range ? { headers: { Range: range } } : undefined)
+    // a stretch past a file that shrank is the player's to hear as a 416, with the file's size
+    if (range && response.status === 416) return response
     if (!response.ok) {
       const text = await response.text().catch(() => '')
       let detail: unknown
