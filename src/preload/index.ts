@@ -144,6 +144,7 @@ const api: ConduitApi = {
     ask: request => ipcRenderer.invoke(IPC.pcControlAsk, request),
     closeAsk: session => ipcRenderer.send(IPC.pcControlCloseAsk, session),
     run: request => ipcRenderer.invoke(IPC.pcControlRun, request),
+    talk: request => ipcRenderer.invoke(IPC.pcControlTalk, request),
     stoppedElsewhere: () => ipcRenderer.send(IPC.pcControlStoppedElsewhere),
     stop: () => ipcRenderer.send(IPC.pcControlStop),
     onState: listener => listen(IPC.pcControlChanged, listener),

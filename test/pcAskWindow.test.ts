@@ -20,6 +20,7 @@ interface FakeWindow {
 }
 
 const electron = vi.hoisted(() => {
+  const faults = { bar: false }
   class BrowserWindow {
     options: Record<string, unknown>
     url = ''
@@ -31,6 +32,7 @@ const electron = vi.hoisted(() => {
       on: (name: string, handler: Handler) => (name === 'before-input-event' ? this.inputHandlers : this.navHandlers).push(handler)
     }
     constructor(options: Record<string, unknown>) {
+      if (faults.bar && options.title === 'Conduit control') throw new Error('bar failed')
       this.options = options
       const { x = 0, y = 0, width = 0, height = 0 } = options as Record<string, number>
       this.bounds = { x, y, width, height }
@@ -41,6 +43,9 @@ const electron = vi.hoisted(() => {
     }
     once(name: string, handler: Handler) {
       this.on(name, handler)
+    }
+    removeListener(name: string, handler: Handler) {
+      this.handlers[name] = (this.handlers[name] ?? []).filter(candidate => candidate !== handler)
     }
     emit(name: string) {
       for (const handler of this.handlers[name] ?? []) handler()
@@ -93,7 +98,7 @@ const electron = vi.hoisted(() => {
     }
   }
   return {
-    BrowserWindow,
+    BrowserWindow, faults, dialog: { showMessageBox: vi.fn() },
     globalShortcut: { register: vi.fn(), isRegistered: vi.fn(() => false), unregister: vi.fn() },
     // The ask's window takes the card's colour on Linux; the test's platform is not Linux,
     // but the option is read either way.
@@ -106,7 +111,7 @@ const electron = vi.hoisted(() => {
   }
 })
 vi.mock('electron', () => electron)
-const drive = vi.hoisted(() => ({ path: null as string | null, runs: [] as { action: string; done: (result?: Record<string, unknown> | Error) => void }[] }))
+const drive = vi.hoisted(() => ({ path: null as string | null, forget: vi.fn(), runs: [] as { action: string; done: (result?: Record<string, unknown> | Error) => void }[] }))
 vi.mock('../src/main/pcDriver', () => ({
   artifactFor: () => null,
   deleteDriver: vi.fn(),
@@ -123,7 +128,7 @@ vi.mock('../src/main/pcExecutor', () => ({
         drive.runs.push({ action: step.action, done: result => (result instanceof Error ? reject(result) : resolve(result ?? { ok: true })) })
       )
     }
-    forget() {}
+    forget(session?: string) { drive.forget(session) }
   }
 }))
 vi.mock('../src/main/settings', () => ({
@@ -131,8 +136,8 @@ vi.mock('../src/main/settings', () => ({
   pcControlSettings: () => ({ on: true, name: '', bots: ['https://a.example\ndefault'], id: 'computer-1' })
 }))
 
-import { driver } from '../src/main/pcDriver'
-import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
+import { driver, stopDriver } from '../src/main/pcDriver'
+import { askPage, askPc, barOutOfCapture, barPage, closePcAsk, endScreenBar, initPcControl, pcControlState, runPcRequest, runTalkClick, setPcControl, showScreenBar, stopControl } from '../src/main/pcControl'
 import type { PcRequest } from '../src/shared/ipc'
 
 const request = (session: string, extra: Partial<PcRequest> = {}): PcRequest => ({
@@ -671,5 +676,75 @@ describe('the bar for Run on this computer', () => {
     } finally {
       initPcControl({ notify: () => undefined, stopped: () => undefined })
     }
+  })
+})
+
+describe('runTalkClick', () => {
+  const target = () => new electron.BrowserWindow({ title: 'Settings' }) as unknown as Parameters<typeof runTalkClick>[1]
+  const captured = { ok: true, app: 'Fixture', width: 800, height: 600 }
+  const held = { text: 'press cmd+return', app: 'Fixture', mode: 'live' }
+
+  beforeEach(() => {
+    stopControl(false)
+    drive.path = '/driver'
+    drive.forget.mockClear()
+    vi.mocked(stopDriver).mockClear()
+    electron.dialog.showMessageBox.mockReset()
+    electron.faults.bar = false
+  })
+
+  it('rejects concurrent requests and releases its captured session when done', async () => {
+    const window = target()
+    const first = runTalkClick({ text: 'scroll down', app: 'Fixture' }, window)
+    await tick()
+    await expect(runTalkClick({ text: 'type a', app: 'Other' }, window)).resolves.toMatchObject({ ok: false, code: 'busy' })
+    expect(drive.runs.map(step => step.action)).toEqual(['capture'])
+    drive.runs[0]!.done(captured)
+    await expect(first).resolves.toMatchObject({ ok: true, mode: 'dry-run' })
+    expect(drive.forget).toHaveBeenCalledWith('talk-click')
+  })
+
+  it('does not act when the native confirmation is declined', async () => {
+    const window = target()
+    electron.dialog.showMessageBox.mockResolvedValue({ response: 0 })
+    const first = runTalkClick(held, window)
+    await tick()
+    drive.runs[0]!.done(captured)
+    await expect(first).resolves.toMatchObject({ ok: false, mode: 'live' })
+    expect(electron.dialog.showMessageBox).toHaveBeenCalledWith(window, expect.objectContaining({ defaultId: 0, cancelId: 0 }))
+    expect(drive.runs.map(step => step.action)).toEqual(['capture'])
+    expect(drive.forget).toHaveBeenCalledWith('talk-click')
+  })
+
+  it('Stop aborts confirmation and a late Run cannot post input', async () => {
+    const window = target()
+    let finish!: (value: { response: number }) => void
+    electron.dialog.showMessageBox.mockImplementation(() => new Promise(resolve => { finish = resolve }))
+    const first = runTalkClick(held, window)
+    await tick()
+    drive.runs[0]!.done(captured)
+    await tick()
+    const options = electron.dialog.showMessageBox.mock.calls[0]?.[1] as { signal: AbortSignal }
+    expect(options.signal.aborted).toBe(false)
+    stopControl(false)
+    expect(options.signal.aborted).toBe(true)
+    finish({ response: 1 })
+    await expect(first).resolves.toMatchObject({ ok: false })
+    expect(drive.runs.map(step => step.action)).toEqual(['capture'])
+    expect(drive.forget).toHaveBeenCalledWith('talk-click')
+  })
+
+  it('reports a failed control bar without stopping the shared driver', async () => {
+    const window = target()
+    electron.faults.bar = true
+    try {
+      await expect(runTalkClick(held, window)).resolves.toMatchObject({ ok: false, code: 'failed', message: 'Conduit couldn’t show its control bar.' })
+    } finally { electron.faults.bar = false }
+    expect(stopDriver).not.toHaveBeenCalled()
+    expect(drive.runs).toEqual([])
+    const next = runTalkClick({ text: 'scroll down', app: 'Fixture' }, window)
+    await tick()
+    drive.runs[0]!.done(captured)
+    await expect(next).resolves.toMatchObject({ ok: true })
   })
 })

@@ -98,7 +98,7 @@ import { launchedAtLogin, loginItemState, openStartupSettings, setLoginItem } fr
 import { answerDeviceRequest, deviceAuthority, initThisComputer, setThisComputer, stopThisComputer, stopThisComputerScreen, thisComputerDeclaration, thisComputerState } from './thisComputer'
 import { driverPath } from './pcDriver'
 import { realDescriptorHost, runDeviceExec } from './thisComputerExec'
-import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
+import { askPc, closePcAsk, deletePcDriver, initPcControl, installPcDriver, pcControlState, resumePcDriverInstall, runPcRequest, runTalkClick, setPcControl, showScreenBar, endScreenBar, stopControl } from './pcControl'
 import {
   appIconChoice,
   askHostAtLaunch,
@@ -1417,6 +1417,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pcControlInstall, event => (fromMain(event) ? installPcDriver() : null))
   ipcMain.handle(IPC.pcControlDelete, event => (fromMain(event) ? deletePcDriver() : null))
   ipcMain.handle(IPC.pcControlRun, (event, request: PcRequest) => (fromMain(event) ? runPcRequest(request) : refused))
+  ipcMain.handle(IPC.pcControlTalk, (event, request: unknown) =>
+    fromMain(event) && mainWindow ? runTalkClick(request && typeof request === 'object' ? (request as Record<string, unknown>) : {}, mainWindow) : refused
+  )
   ipcMain.handle(IPC.pcControlAsk, (event, request: PcRequest) => (fromMain(event) ? askPc(request) : 'denied'))
   ipcMain.on(IPC.pcControlCloseAsk, (event, session: unknown) => {
     if (fromMain(event) && typeof session === 'string') closePcAsk(session)

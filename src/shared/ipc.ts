@@ -372,6 +372,11 @@ export interface ConduitApi {
     closeAsk(session: string): void
     /** Runs one action the plugin handed over, once its chat is allowed. */
     run(request: PcRequest): Promise<Record<string, unknown>>
+    /**
+     * Talk, it clicks (main/talkClick.ts): the user's own short request. An instant command runs
+     * (or, in dry-run, is only planned); anything else comes back with route 'hermes' and a prompt.
+     */
+    talk(request: { text: string; mode?: 'dry-run' | 'live'; app?: string }): Promise<Record<string, unknown>>
     /** Stop was pressed elsewhere (the phone): the bar goes, and no plugin needs telling. */
     stoppedElsewhere(): void
     /** Stop, from Settings or the control bar. */
@@ -1006,6 +1011,7 @@ export const IPC = {
   pcControlInstall: 'conduit:pc-control-install',
   pcControlDelete: 'conduit:pc-control-delete',
   pcControlRun: 'conduit:pc-control-run',
+  pcControlTalk: 'conduit:pc-control-talk',
   pcControlAsk: 'conduit:pc-control-ask',
   pcControlCloseAsk: 'conduit:pc-control-close-ask',
   pcControlStoppedElsewhere: 'conduit:pc-control-stopped-elsewhere',

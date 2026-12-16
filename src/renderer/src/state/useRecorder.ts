@@ -56,6 +56,9 @@ export function useRecorder() {
   useEffect(
     () => () => {
       generation.current++
+      const done = stopping.current
+      stopping.current = null
+      done?.(null)
       release()
     },
     [release]
@@ -133,7 +136,9 @@ export function useRecorder() {
   const cancel = useCallback(() => {
     generation.current++
     const current = parts.current
+    const done = stopping.current
     stopping.current = null
+    done?.(null)
     if (current && current.recorder.state !== 'inactive') {
       current.recorder.onstop = null
       current.recorder.stop()
