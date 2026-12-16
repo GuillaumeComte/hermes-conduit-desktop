@@ -72133,5 +72133,20 @@
     "tr": "Slayt",
     "zh-Hans": "幻灯片",
     "zh-Hant": "投影片"
+  },
+  "Your own edits to the plugin conflicted with the update, so Hermes kept them in a git stash on the host.": {
+    "de": "Deine eigenen Änderungen am Plugin standen im Konflikt mit dem Update, daher hat Hermes sie auf dem Host in einem Git-Stash aufbewahrt.",
+    "es": "Tus propios cambios en el plugin chocaban con la actualización, así que Hermes los guardó en un git stash en el host.",
+    "fr": "Vos propres modifications du plugin entraient en conflit avec la mise à jour : Hermes les a donc conservées dans un git stash sur l’hôte.",
+    "id": "Perubahan Anda sendiri pada plugin bertentangan dengan pembaruan, jadi Hermes menyimpannya di git stash pada host.",
+    "it": "Le tue modifiche al plugin erano in conflitto con l’aggiornamento, quindi Hermes le ha conservate in un git stash sull’host.",
+    "ja": "プラグインへのご自身の変更がアップデートと競合したため、Hermes はホスト上の git stash に保管しました。",
+    "ko": "플러그인에 직접 한 수정이 업데이트와 충돌해서 Hermes가 호스트의 git stash에 보관했습니다.",
+    "pl": "Twoje własne zmiany we wtyczce kolidowały z aktualizacją, więc Hermes zachował je w git stash na hoście.",
+    "pt-BR": "Suas próprias alterações no plugin entraram em conflito com a atualização, então o Hermes as guardou em um git stash no host.",
+    "ru": "Ваши собственные правки плагина конфликтовали с обновлением, поэтому Hermes сохранил их в git stash на хосте.",
+    "tr": "Eklentide yaptığınız kendi değişiklikler güncellemeyle çakıştı, bu yüzden Hermes onları ana makinede bir git stash içinde sakladı.",
+    "zh-Hans": "你对插件的修改与此次更新冲突，因此 Hermes 已将其保存在主机上的 git stash 中。",
+    "zh-Hant": "你對外掛的修改與這次更新衝突，因此 Hermes 已將其保存在主機上的 git stash 中。"
   }
 }

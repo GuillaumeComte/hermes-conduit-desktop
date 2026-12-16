@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { t } from '../../../shared/i18n'
 
 export const STATUS_PATH = '/api/plugins/conduit_push/capabilities'
 export const SELF_UPDATE_PATH = '/api/plugins/conduit_push/self/update'
@@ -174,11 +175,12 @@ export type UpdateStep = 'downloading' | 'restartingGateway' | 'draining' | 'wai
 export type UpdateState =
   | { phase: 'idle' }
   | { phase: 'updating'; step: UpdateStep; chats?: number }
-  | { phase: 'updated'; version: string | null }
+  // stashedEdits: Hermes' pull kept the plugin's own conflicting edits in a git stash on the host (the job's local_edits_stashed, notifier issue 1628).
+  | { phase: 'updated'; version: string | null; stashedEdits?: boolean }
   // restartsSkipped: the host restarted neither the gateway nor the dashboard (a plugin host,
   // Hermes Desktop: the job's restarts_skipped, plugin 0.243.5+), so Hermes needs the restart.
-  | { phase: 'needsDashboardRestart'; detail: string | null; restartsSkipped?: boolean }
-  | { phase: 'failed'; detail: string | null }
+  | { phase: 'needsDashboardRestart'; detail: string | null; restartsSkipped?: boolean; stashedEdits?: boolean }
+  | { phase: 'failed'; detail: string | null; stashedEdits?: boolean }
   /** Hermes' install scan held the update for confirmation (a caution verdict, plugin 0.192.0+): Update Anyway runs it again accepting it. */
   | { phase: 'scanHeld'; id: string | null; findings: string[]; count: number }
   | { phase: 'runningOnHost' }
@@ -202,11 +204,34 @@ function scanFindingLine(finding: unknown): string {
   return description ? (head ? `${head}: ${description}` : description) : head
 }
 
+/** The plugin's own words for a pull that stashed its local edits (its STASHED_EDITS_NOTE), as the phone says them. */
+export const stashedEditsNote = () => t('Your own edits to the plugin conflicted with the update, so Hermes kept them in a git stash on the host.')
+
+/**
+ * Whether the update a row tells of stashed the plugin's own edits, so a later outcome for the same update
+ * (a report that shows it running, a restarted dashboard that lost the job) carries it on (notifier issue 1628).
+ */
+export function stashedEditsOf(state: UpdateState): boolean {
+  return (state.phase === 'updated' || state.phase === 'failed' || state.phase === 'needsDashboardRestart') && state.stashedEdits === true
+}
+
+/** `state` saying it stashed the plugin's edits when `stashed`: the flag, and the note after a failure's or restart's words. */
+export function withStashedEdits(state: UpdateState, stashed: boolean): UpdateState {
+  if (!stashed || stashedEditsOf(state)) return state
+  if (state.phase === 'updated') return { ...state, stashedEdits: true }
+  if (state.phase === 'failed' || state.phase === 'needsDashboardRestart')
+    return { ...state, detail: [state.detail, stashedEditsNote()].filter(Boolean).join(' '), stashedEdits: true }
+  return state
+}
+
 /** Where a host-run update job stands (its `job`), or null when it isn't one. */
 export function jobState(job: unknown): UpdateState | null {
   if (!job || typeof job !== 'object') return null
   const j = job as Record<string, unknown>
-  const detail = typeof j.detail === 'string' && j.detail ? j.detail : null
+  const stashed = j.local_edits_stashed === true
+  const words = typeof j.detail === 'string' && j.detail ? j.detail : null
+  // The pull went through either way: the edits aren't lost, but no longer in use (notifier issue 1628).
+  const detail = stashed ? [words, stashedEditsNote()].filter(Boolean).join(' ') : words
   switch (j.step) {
     case 'downloading':
       return { phase: 'updating', step: 'downloading' }
@@ -217,12 +242,15 @@ export function jobState(job: unknown): UpdateState | null {
     case 'restarting_dashboard':
       return { phase: 'updating', step: 'restartingDashboard' }
     case 'done':
-      return { phase: 'updated', version: (j.loaded_version as string) ?? (j.version as string) ?? null }
+      return stashed
+        ? { phase: 'updated', version: (j.loaded_version as string) ?? (j.version as string) ?? null, stashedEdits: true }
+        : { phase: 'updated', version: (j.loaded_version as string) ?? (j.version as string) ?? null }
     case 'failed':
       if (j.code === 'restart_needed') {
-        return j.restarts_skipped === true
+        const restart: UpdateState = j.restarts_skipped === true
           ? { phase: 'needsDashboardRestart', detail, restartsSkipped: true }
           : { phase: 'needsDashboardRestart', detail }
+        return stashed ? { ...restart, stashedEdits: true } : restart
       }
       // Only a caution verdict can be accepted; Hermes refuses a dangerous one even so.
       if (j.code === 'scan_blocked' && j.scan_verdict === 'caution') {
@@ -230,7 +258,7 @@ export function jobState(job: unknown): UpdateState | null {
         const count = typeof j.scan_finding_count === 'number' ? Math.max(j.scan_finding_count, findings.length) : findings.length
         return { phase: 'scanHeld', id: typeof j.id === 'string' ? j.id : null, findings, count }
       }
-      return { phase: 'failed', detail }
+      return stashed ? { phase: 'failed', detail, stashedEdits: true } : { phase: 'failed', detail }
     default:
       // A step a newer plugin added: still running.
       return typeof j.step === 'string' ? { phase: 'updating', step: 'downloading' } : null

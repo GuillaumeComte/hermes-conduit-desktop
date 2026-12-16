@@ -19,6 +19,8 @@ import {
   stallLimitMs,
   untilQuiet,
   jobState,
+  stashedEditsOf,
+  withStashedEdits,
   pluginStatus,
   type PluginStatus,
   type UpdateState
@@ -156,7 +158,10 @@ export async function follow(
   if (!job || typeof id !== 'string') return set({ phase: 'failed', detail: null })
   onJob(id)
   heard()
+  // Seen on any poll: the restarted dashboard may lose the job before it ends.
+  let stashed = false
   for (;;) {
+    if (job.local_edits_stashed === true) stashed = true
     const state = jobState(job)
     if (state && state.phase !== 'updating') return set(state)
     set(state ?? row.current())
@@ -176,9 +181,12 @@ export async function follow(
       // The restarted dashboard lost the job: its report says where it stands.
       const status = await readStatus(http)
       return set(
-        status.state === 'reported' && !status.restartNeeded
-          ? { phase: 'updated', version: status.loadedVersion ?? status.version }
-          : { phase: 'needsDashboardRestart', detail: null }
+        withStashedEdits(
+          status.state === 'reported' && !status.restartNeeded
+            ? { phase: 'updated', version: status.loadedVersion ?? status.version }
+            : { phase: 'needsDashboardRestart', detail: null },
+          stashed
+        )
       )
     }
     job = latest.job
@@ -242,7 +250,7 @@ export async function settledOutcome(row: UpdateState, status: PluginStatus, lat
   const offered = updateAvailable(status, latest)
   switch (row.phase) {
     case 'needsDashboardRestart':
-      return offered || status.restartNeeded ? null : { phase: 'updated', version: running }
+      return offered || status.restartNeeded ? null : withStashedEdits({ phase: 'updated', version: running }, stashedEditsOf(row))
     case 'runningOnHost':
     case 'failed':
     case 'scanHeld': {
@@ -252,7 +260,7 @@ export async function settledOutcome(row: UpdateState, status: PluginStatus, lat
       // Running the offered version, past a restart: no update is on offer any more.
       if (row.phase === 'runningOnHost') return { phase: 'updated', version: running }
       if (!(await gatewayServes(http))) return null
-      return { phase: 'updated', version: running }
+      return withStashedEdits({ phase: 'updated', version: running }, stashedEditsOf(row))
     }
     default:
       return null
