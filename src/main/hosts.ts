@@ -21,6 +21,18 @@ export function createHostList(persist: (hosts: SavedConnection[], active: strin
           hermesName: before.hermesName
         }
       : connection
+  /**
+   * The list without this host. A combined group of two that loses one is
+   * no group: the one left is out of it, its switch off, rather than
+   * joining whatever is combined next (hermes-conduit#4707). A larger group
+   * keeps the rest, and a switch turned on alone stays on.
+   */
+  const without = (url: string): SavedConnection[] => {
+    const gone = hosts.find(h => h.url === url)
+    const rest = hosts.filter(h => h.url !== url)
+    if (!gone?.combined || rest.filter(h => h.combined).length !== 1) return rest
+    return rest.map(h => (h.combined ? { ...h, combined: undefined } : h))
+  }
   const store: ConnectionStore = {
     load: () => hosts.find(h => h.url === active) ?? null,
     save(connection) {
@@ -32,7 +44,7 @@ export function createHostList(persist: (hosts: SavedConnection[], active: strin
       write()
     },
     clear() {
-      hosts = hosts.filter(h => h.url !== active)
+      hosts = active ? without(active) : hosts
       active = hosts[0]?.url ?? null
       write()
     },
@@ -87,7 +99,7 @@ export function createHostList(persist: (hosts: SavedConnection[], active: strin
       write()
     },
     remove(url) {
-      hosts = hosts.filter(h => h.url !== url)
+      hosts = without(url)
       if (active === url) active = hosts[0]?.url ?? null
       write()
     }
