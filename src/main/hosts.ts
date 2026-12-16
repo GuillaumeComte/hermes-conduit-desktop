@@ -8,15 +8,16 @@ export function createHostList(persist: (hosts: SavedConnection[], active: strin
   const write = () => persist(hosts, active)
   /**
    * What a host keeps through a sign-in again, a cookie refresh or a new
-   * address: its group, and its names as the list has them, since only
-   * Rename and the plugin's answer change those, and a connection's copy of
-   * the host can be older than a rename.
+   * address: its group and its names as the list has them, since only
+   * Combine Dashboards (and a group of two losing one), Rename and the
+   * plugin's answer change those, and a connection's copy of the host can
+   * be older than any of them.
    */
   const keep = (connection: SavedConnection, before: SavedConnection | undefined): SavedConnection =>
     before
       ? {
           ...connection,
-          combined: connection.combined ?? before.combined,
+          combined: before.combined,
           name: before.name,
           hermesName: before.hermesName
         }

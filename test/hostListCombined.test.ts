@@ -15,6 +15,11 @@ describe('removing a combined host (hermes-conduit#4707)', () => {
     store.remove?.('https://b.example')
     expect(combined(written)).toEqual([])
     expect(store.list?.().find(h => h.url === 'https://a.example')?.combined).toBeFalsy()
+    // The open host's connection still holds its old copy: a cookie refresh
+    // saving it doesn't turn the switch back on.
+    store.update?.({ ...host('https://a.example', true), username: 'renewed' })
+    store.save({ ...host('https://a.example', true) })
+    expect(combined(written)).toEqual([])
     // Combining another later makes a lone switch, not a group with the one left.
     store.setCombined?.('https://c.example', true)
     expect(combined(written)).toEqual(['https://c.example'])
