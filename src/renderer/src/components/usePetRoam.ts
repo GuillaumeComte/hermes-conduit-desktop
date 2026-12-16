@@ -93,13 +93,12 @@ export function usePetRoam({
     }
     const goTo = (onto: Ledge) => {
       rescuing = false
+      // Up onto a higher surface or down to one it walked to: a jump in an arc, landing a little along it. (Falls,
+      // when nothing holds it, are the support check's.)
       const to = groundTop(onto, height)
-      if (to < cur.y - 1 || phase.kind === 'walk') {
-        // Up onto a higher surface, or a hop it walked up to: a jump in an arc, landing a little along it.
-        const landX = Math.min(onto.right, Math.max(onto.left, cur.x + dir * Math.min(36, width / 2)))
-        if (!dir) dir = landX > cur.x + 1 ? 1 : landX < cur.x - 1 ? -1 : 0
-        phase = { kind: 'hop', from: { ...cur }, to: { x: landX, y: to }, onto, elapsed: 0, ms: hopMs(cur.y, to) }
-      } else phase = { kind: 'fall', onto, velocity: 0 }
+      const landX = Math.min(onto.right, Math.max(onto.left, cur.x + dir * Math.min(36, width / 2)))
+      if (!dir) dir = landX > cur.x + 1 ? 1 : landX < cur.x - 1 ? -1 : 0
+      phase = { kind: 'hop', from: { ...cur }, to: { x: landX, y: to }, onto, elapsed: 0, ms: hopMs(cur.y, to) }
       show('air')
     }
     // Still on something? Dropped in the air, or the chat scrolled its surface away: fall to what's under it now.
@@ -120,7 +119,9 @@ export function usePetRoam({
       return false
     }
     const plan = (now: number) => {
-      checked = 0
+      // It reads the page here, so the next support check can wait its turn (else a pet stuck behind a composer
+      // with nothing to climb onto would read the page every frame).
+      checked = now
       const all = ledges()
       const on = resolveLedge(all, cur.x, cur.y, height)
       if (Math.abs(cur.y - groundTop(on, height)) > GROUND_EPS) {
