@@ -16,8 +16,9 @@ const WALLS = '.docked-chat, .chat-window-page'
 
 /**
  * The chat's: only where the chat shows them (inside its scrolled box, not under its top bar or past its foot). Every
- * box the chat draws counts, the cards by name (work cards, delegation and call cards, review, quoted and shown cards)
- * and the rest by class; only the outermost box of a nest stands for it, so the pet never stands inside a card.
+ * box the chat draws counts: bubbles, step rows, asks, notices, teammate notes and its cards (work, delegation, call,
+ * screen, brief, file, invite, review, quoted and shown cards); only the outermost box of a nest stands for it, so the
+ * pet never stands inside a card.
  */
 const CHAT_PERCHES = [
   '.bubble',
@@ -26,10 +27,16 @@ const CHAT_PERCHES = [
   '.cron-report',
   '.notice',
   '.teammate-note',
-  '.agent-output',
-  '.pulse-ask',
-  '.ws-panel',
-  '[class*="card"]'
+  '.card',
+  '.work-link-card',
+  '.delegation-card',
+  '.call-card',
+  '.screen-card',
+  '.brief-card',
+  '.file-card',
+  '.invite-card',
+  '.review-card',
+  '.quoted-card'
 ].join(',')
 /** The most surfaces read at once, nearest the floor first. */
 const MOST = 40
