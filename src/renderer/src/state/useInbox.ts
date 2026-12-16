@@ -11,6 +11,8 @@ import {
   decodeInboxList,
   enterInboxScope,
   inboxRpcProfile,
+  settleInboxLists,
+  InboxOtherProfileError,
   inboxScopeKey,
   initialInboxState,
   mergeInboxLists,
@@ -89,10 +91,12 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
     const fetchedAtEpoch = stateRef.current.readEpoch
     try {
       // One profile's list as before; several merged, each run tagged with its profile.
+      // Every profile is asked whatever another answers; another profile's failure (an older Hermes there included)
+      // fails this refresh, never marks the Inbox unsupported, which is the first profile's to say.
       const response =
         targetProfiles.length === 1
           ? await list(targetProfiles[0])
-          : mergeInboxLists(await Promise.all(targetProfiles.map(async profile => ({ profile, response: await list(profile) }))))
+          : mergeInboxLists(await settleInboxLists(targetProfiles, list))
       if (scopeRef.current !== targetScope) return
       // A write settled while the list was out: the answer is older than the rows, ask again.
       if (isStaleInboxList(stateRef.current, fetchedAtEpoch)) {
@@ -101,6 +105,7 @@ export function useInbox(connected: boolean, host: string | null | undefined, pr
       }
       updateState(prev => applyInboxList(prev, response, targetScope, fetchedAtEpoch))
     } catch (error) {
+      if (error instanceof InboxOtherProfileError) console.warn(`Inbox: ${error.profile}'s list failed`, error.underlying)
       if (scopeRef.current !== targetScope) return
       if (isMissingInboxRpc(error)) {
         updateState(prev => applyInboxUnsupported(prev, targetScope))

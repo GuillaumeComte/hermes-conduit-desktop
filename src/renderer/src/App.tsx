@@ -165,7 +165,7 @@ import { ModelsPage } from './components/ModelsPage'
 import { HostActions, confirmGatewayRestart } from './components/HostActions'
 import { hostReachable, onRestartAsked, askRestart, updateBanner, useHostActions } from './state/hostActions'
 import { ArtifactsPanel, type OtherStore } from './components/ArtifactsPanel'
-import { includedInAll, LEFT_OUT_EVENT, LEFT_OUT_KEY, readLeftOut, soleBotInAll } from './state/profileGroups'
+import { includedInAll, onLeftOutChange, readLeftOut, soleBotInAll } from './state/profileGroups'
 import { CapabilitiesPage } from './components/CapabilitiesPage'
 import { onAppsDirectory, type AppsRequest } from './state/appsDirectory'
 import { onModelsSettings, type ModelsRequest } from './state/modelsLink'
@@ -175,7 +175,7 @@ import { PlanDock } from './components/PlanDock'
 import { BackgroundWorkDock } from './components/BackgroundWorkDock'
 import { useChatTasks } from './state/useChatTasks'
 import { useInbox } from './state/useInbox'
-import { inboxProfilesFor } from './state/inbox'
+import { inboxProfileLabel, inboxProfilesFor } from './state/inbox'
 import { useReplySpeeds } from './state/useReplySpeeds'
 import type { TaskFocus } from './components/KanbanBoard'
 import { ControlDock } from './components/ControlDock'
@@ -1122,18 +1122,7 @@ function Shell({
   // The Inbox's scheduled jobs read the Chats list's profile, or every profile All lists, as its feeds do (hermes-conduit issue 4615).
   // Show in All changing here or in another window reads the left-out list again.
   const [leftOutSeen, setLeftOutSeen] = useState(0)
-  useEffect(() => {
-    const again = (e: Event) => {
-      if (e instanceof StorageEvent && e.key !== LEFT_OUT_KEY) return
-      setLeftOutSeen(n => n + 1)
-    }
-    window.addEventListener(LEFT_OUT_EVENT, again)
-    window.addEventListener('storage', again)
-    return () => {
-      window.removeEventListener(LEFT_OUT_EVENT, again)
-      window.removeEventListener('storage', again)
-    }
-  }, [])
+  useEffect(() => onLeftOutChange(() => setLeftOutSeen(n => n + 1)), [])
   const inboxProfiles = useMemo(
     () => inboxProfilesFor(chatProfile, roster.bots ?? [], readLeftOut()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4787,7 +4776,7 @@ function Shell({
             items={inbox.items}
             profileLabel={
               inboxProfiles.length > 1
-                ? profile => (roster.bots ?? []).find(bot => sameProfileAs(bot.name, profile))?.title || profile
+                ? profile => inboxProfileLabel(profile, roster.bots ?? [])
                 : undefined
             }
             refreshing={inbox.refreshing}

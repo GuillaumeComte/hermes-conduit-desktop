@@ -86,7 +86,6 @@ export function mergeInboxLists(lists: readonly { profile: string; response: Inb
   return { items, unreadCount: lists.reduce((sum, list) => sum + list.response.unreadCount, 0) }
 }
 
-/** The `profile` an Inbox RPC names: none for the default profile's store. */
 /**
  * The profiles the Inbox's scheduled jobs are read from: the Chats list's profile, or under All the main profile
  * (as `default`, which reads the dashboard's own store) and every other profile All lists, each once whatever its
@@ -107,6 +106,41 @@ export function inboxProfilesFor(
   return profiles
 }
 
+/**
+ * The name a run's profile tag shows under All: the bot's title, and for `default` the main profile's bot, whatever
+ * it is called (hermes-conduit issue 4615).
+ */
+export function inboxProfileLabel(profile: string, bots: { name: string; title?: string; isDefault?: boolean }[]): string {
+  const name = profile.toLowerCase()
+  const bot =
+    bots.find(bot => bot.name.toLowerCase() === name) ?? (name === 'default' ? bots.find(bot => bot.isDefault) : undefined)
+  return bot?.title || bot?.name || profile
+}
+
+/** Another profile's list failed under All: a failed refresh, not a Hermes without the Inbox. */
+export class InboxOtherProfileError extends Error {
+  constructor(readonly profile: string, readonly underlying: unknown) {
+    super('inbox.list failed for another profile')
+    this.name = 'InboxOtherProfileError'
+  }
+}
+
+/**
+ * Every profile's list, each asked whatever another answers. The first profile's failure is thrown as it came;
+ * another's as an InboxOtherProfileError.
+ */
+export async function settleInboxLists(
+  profiles: readonly string[],
+  list: (profile: string) => Promise<InboxListResponse>
+): Promise<{ profile: string; response: InboxListResponse }[]> {
+  const settled = await Promise.allSettled(profiles.map(profile => list(profile)))
+  return settled.map((result, index) => {
+    if (result.status === 'fulfilled') return { profile: profiles[index], response: result.value }
+    throw index === 0 ? result.reason : new InboxOtherProfileError(profiles[index], result.reason)
+  })
+}
+
+/** The `profile` an Inbox RPC names: none for the default profile's store. */
 export function inboxRpcProfile(profile: string | null | undefined): string | null {
   const name = (profile ?? '').trim()
   return name && name !== 'default' ? name : null
