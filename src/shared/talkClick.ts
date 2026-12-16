@@ -236,7 +236,14 @@ export function planIntent(intent: TalkIntent, frame: { width: number; height: n
   const scroll = (notches: number): TalkAction[] => [
     {
       action: 'scroll',
-      args: { coordinate: at, direction: notches > 0 ? 'down' : 'up', amount: Math.max(1, Math.min(DRIVER_MAX_NOTCHES, Math.abs(notches))) }
+      // Foreground for scroll only: cua-driver 0.52.0 drops background wheel events in Chromium
+      // (Electron, Chrome) windows on macOS. Everything else stays in the background.
+      args: {
+        coordinate: at,
+        direction: notches > 0 ? 'down' : 'up',
+        amount: Math.max(1, Math.min(DRIVER_MAX_NOTCHES, Math.abs(notches))),
+        delivery_mode: 'foreground'
+      }
     }
   ]
   switch (intent.kind) {

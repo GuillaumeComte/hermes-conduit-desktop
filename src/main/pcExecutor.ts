@@ -286,7 +286,10 @@ export class Executor {
             : target.screen
               ? { scope: 'desktop', ...(point ? { x: point[0], y: point[1] } : {}) }
               : { ...where(target), ...(point ? { x: point[0], y: point[1] } : {}) }
-        result = await this.client.callTool('scroll', { ...at, direction: str(a.direction), amount: Math.max(1, Math.min(50, num(a.amount) ?? 3)) })
+        // Delivery only when asked for: Talk, it clicks scrolls in the foreground, since cua-driver
+        // 0.52.0 drops background wheel events in Chromium windows; a bot's scroll is unchanged.
+        const scrollDelivery = a.delivery_mode === 'background' || a.delivery_mode === 'foreground' ? { delivery_mode: a.delivery_mode } : {}
+        result = await this.client.callTool('scroll', { ...at, direction: str(a.direction), amount: Math.max(1, Math.min(50, num(a.amount) ?? 3)), ...scrollDelivery })
         break
       }
       case 'type': {

@@ -43,7 +43,9 @@ describe('Talk, it clicks: the instant grammar', () => {
 describe('Talk, it clicks: planning', () => {
   const frame = { width: 800, height: 600 }
   it('scrolls at the pointer, else the middle; a click needs the pointer', () => {
-    expect(planIntent({ kind: 'scroll', notches: 3 }, frame, [10, 20])).toEqual([{ action: 'scroll', args: { coordinate: [10, 20], direction: 'down', amount: 3 } }])
+    expect(planIntent({ kind: 'scroll', notches: 3 }, frame, [10, 20])).toEqual([
+      { action: 'scroll', args: { coordinate: [10, 20], direction: 'down', amount: 3, delivery_mode: 'foreground' } }
+    ])
     expect(planIntent({ kind: 'scroll', notches: -3 }, frame, [900, 20])[0]!.args.coordinate).toEqual([400, 300])
     expect(planIntent({ kind: 'scroll', notches: 0, pages: 1 }, frame, null)[0]!.args.amount).toBe(4)
     expect(() => planIntent({ kind: 'click', button: 'left', count: 1 }, frame, null)).toThrow(/Point at what to click/)
@@ -137,6 +139,20 @@ describe('Talk, it clicks: running', () => {
     const yes = new FakeDriver()
     expect((await runTalk('press cmd+return', deps(yes, 'live', { confirm: async () => true }))).ok).toBe(true)
     expect(yes.calls.find(c => c.name === 'press_key')?.args).toMatchObject({ key: 'return', modifiers: ['cmd'] })
+  })
+
+  it('scrolls in the foreground, and types and clicks in the background', async () => {
+    const driver = new FakeDriver()
+    await runTalk('scroll down', deps(driver, 'live'))
+    await runTalk('type hi', deps(driver, 'live'))
+    expect(driver.calls.find(c => c.name === 'scroll')?.args).toMatchObject({ pid: 9, window_id: 90, direction: 'down', amount: 3, delivery_mode: 'foreground' })
+    expect(driver.calls.find(c => c.name === 'type_text')?.args).toMatchObject({ delivery_mode: 'background' })
+    // A bot's scroll that names no delivery stays as it was: none is sent.
+    const bot = new FakeDriver()
+    const executor = new Executor(bot, 'darwin')
+    await executor.run('bot', { action: 'capture', args: { app: 'Fixture' } })
+    await executor.run('bot', { action: 'scroll', args: { direction: 'down' } })
+    expect(bot.calls.find(c => c.name === 'scroll')?.args).not.toHaveProperty('delivery_mode')
   })
 
   it('does nothing after a Stop', async () => {
