@@ -120,7 +120,7 @@ export function inboxProfileLabel(profile: string, bots: { name: string; title?:
 /** Another profile's list failed under All: a failed refresh, not a Hermes without the Inbox. */
 export class InboxOtherProfileError extends Error {
   constructor(readonly profile: string, readonly underlying: unknown) {
-    super('inbox.list failed for another profile')
+    super('inbox.list failed for another profile', { cause: underlying })
     this.name = 'InboxOtherProfileError'
   }
 }
