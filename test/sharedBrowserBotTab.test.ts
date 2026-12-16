@@ -64,7 +64,20 @@ describe("the bot's tab lasts its turn (#1928)", () => {
     line.ended('k')
     vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS + 10)
     expect(released).toEqual([])
-    line.chatGone('h', 's1')
+    line.chatGone('h', 's1', 'k')
+    expect(released).toEqual(['k'])
+  })
+
+  it('lets go of a tab pinned with no turn behind it when the chat closes, not of one another turn uses', () => {
+    const released: string[] = []
+    const line = new WorkingLine(() => undefined, key => released.push(key))
+    // A replayed open pins the tab but records no turn.
+    line.chatGone('h', 's1', 'k')
+    expect(released).toEqual(['k'])
+    vi.useFakeTimers()
+    line.stepped('k2', { host: 'h', sessionId: 's2' })
+    vi.advanceTimersByTime(WORKING_BETWEEN_STEPS_MS + 10)
+    line.chatGone('h', 's1', 'k2')
     expect(released).toEqual(['k'])
   })
 

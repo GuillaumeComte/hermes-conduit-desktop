@@ -32,6 +32,7 @@ vi.mock('../src/main/sharedBrowser', () => ({
     frameAt = vi.fn()
     forget = vi.fn()
     closeAll = vi.fn()
+    release = vi.fn()
     zoomMenu = vi.fn(() => [])
     focusRequests: unknown
     constructor() {

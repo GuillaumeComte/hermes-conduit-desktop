@@ -113,9 +113,12 @@ export class WorkingLine {
   }
 
   /** No window shows that chat any more: a turn whose end never came (Hermes lost mid-turn) no longer holds the
-   *  bot's tab, as its end would have. */
-  chatGone(host: string, sessionId: string): void {
+   *  bot's tab, as its end would have. A tab pinned with no turn behind it (a replayed open) goes too, unless
+   *  another chat's turn or a step is still using the browser. */
+  chatGone(host: string, sessionId: string, key: string): void {
+    const held = this.turns.has(key)
     this.event(host, { type: 'session.interrupted', session_id: sessionId })
+    if (!held && !this.running.has(key) && !this.lingering.has(key)) this.release(key)
   }
 
   /** The line goes off for a pause between steps; the turn's chats stay. */
