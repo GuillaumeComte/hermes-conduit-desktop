@@ -94,6 +94,22 @@ describe('stored transcript fallback (issue 4360)', () => {
     expect(tailRows(tail)).toBe(tail?.entries)
   })
 
+  it('reads a tool named in tool_name, keeps its result as sent and never cuts inside a character', () => {
+    const astral = '😀'.repeat(TOOL_PREVIEW_CHARS + 1)
+    const tail = storedTranscriptTail({
+      available: true,
+      rows: [
+        { role: 'user', text: 'Goal' },
+        { role: 'tool', tool_name: 'terminal', tool_call_id: 'c1', context: '  indented\nnext' },
+        { role: 'tool', name: 'read_file', tool_call_id: 'c2', context: astral }
+      ]
+    })
+    expect(tail?.entries?.[0]).toEqual({ kind: 'tool', key: 'call-c1', name: 'terminal', preview: '  indented\nnext' })
+    const preview = (tail?.entries?.[1] as { preview?: string }).preview ?? ''
+    expect(Array.from(preview)).toHaveLength(TOOL_PREVIEW_CHARS)
+    expect(preview.endsWith('😀')).toBe(true)
+  })
+
   it('stays text when no tool brought back a result', () => {
     const tail = storedTranscriptTail({ available: true, rows: [{ role: 'user', text: 'Goal' }, { role: 'tool', name: 'terminal' }, { role: 'assistant', text: 'Done.' }] })
     expect(tailRows(tail)).toBeNull()
