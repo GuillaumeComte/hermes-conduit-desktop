@@ -501,12 +501,6 @@ export class SharedBrowser {
     const space = this.spaces.get(key)
     const tab = space && this.tab(space, this.drivenId(space))
     if (!space || !tab) return null
-    // The bot's first step of the turn, a read or an open's answer included, makes the tab on screen its own, so the
-    // user switching tabs after it doesn't move the bot to theirs (desktop issue 1928).
-    if (space.working && tab.url && space.botTabId !== tab.id) {
-      space.botTabId = tab.id
-      this.changed(space)
-    }
     const view = this.ensureView(space, tab)
     return { tabId: tab.id, url: tab.url, title: tab.title, contents: view.webContents }
   }
@@ -517,10 +511,24 @@ export class SharedBrowser {
     return !!space && this.drivenId(space) !== space.activeId
   }
 
+  /**
+   * A step of the bot's: the tab it works in is its tab for the rest of the turn, so the user switching tabs after
+   * it doesn't move the bot to theirs (desktop issue 1928). The turn's first step (the line isn't on yet) takes the
+   * tab on screen; a later one keeps the tab the turn already has.
+   */
+  claims(key: string): void {
+    const space = this.spaces.get(key)
+    if (!space) return
+    const kept = space.working ? this.tab(space, space.botTabId ?? null) : null
+    if (kept?.url) return
+    const shown = this.tab(space, space.activeId)
+    if (shown?.url) this.drives(key, shown.id)
+  }
+
   /** The tab the bot's action is going into is its tab for the rest of the turn (desktop issue 1928). */
   drives(key: string, tabId: string): void {
     const space = this.spaces.get(key)
-    if (!space || !space.working || !this.tab(space, tabId) || space.botTabId === tabId) return
+    if (!space || !this.tab(space, tabId) || space.botTabId === tabId) return
     space.botTabId = tabId
     this.place(space)
     this.changed(space)

@@ -639,6 +639,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   }
 
   const read = async (key: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
+    browser.claims(key)
     const page = browser.botPage(key)
     if (!page || !page.url) return failure(NO_PAGE)
     // A page still loading is waited for: read too early it's half a page that looks whole.
@@ -671,6 +672,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const { key } = found
     // Hermes gave up on it while it waited its turn: no panel brought up, no picture.
     if (cancelled()) return failure(LOOK_CANCELLED)
+    browser.claims(key)
     const page = browser.botPage(key)
     if (!page?.url) return failure(NO_PAGE)
     const hands = await handsFor(found)
@@ -754,6 +756,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     if (browser.marking(key)) return { success: false, error: MARKING_NOTE }
     const asked = actionFrom(params)
     if ('error' in asked) return { success: false, error: asked.error }
+    browser.claims(key)
     if (!browser.botPage(key)?.url) return { success: false, error: NO_PAGE }
     const hands = await handsFor(found)
     if (!hands) return { success: false, error: NOT_ON_SCREEN }

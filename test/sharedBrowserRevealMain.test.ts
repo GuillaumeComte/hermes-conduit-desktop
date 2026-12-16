@@ -49,6 +49,7 @@ vi.mock('../src/main/sharedBrowser', () => ({
     // The bot's own tab (desktop#1928): these tests keep it the tab on screen.
     botPage = vi.fn((key: string) => (this as unknown as { active: (key: string) => unknown }).active(key))
     lookingAway = vi.fn(() => false)
+    claims = vi.fn()
     drives = vi.fn()
     hands = vi.fn()
     paused = vi.fn(() => false)
