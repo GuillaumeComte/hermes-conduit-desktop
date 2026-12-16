@@ -1,6 +1,7 @@
 import { t } from '@shared/i18n'
 import type { PcControlState } from '@shared/ipc'
 import { pcAllowed } from '@shared/pcControl'
+import { TalkControlSetting } from './TalkControlSetting'
 
 /**
  * Settings › Browser & this computer › Control from Hermes: bots drive this computer from wherever
@@ -92,6 +93,7 @@ export function PcControlSetting({ state, bots, host }: { state: PcControlState 
             </dd>
           </>
         )}
+        {state.on && state.driver === 'ready' && <TalkControlSetting key={host} host={host} />}
       </dl>
     </section>
   )
