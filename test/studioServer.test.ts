@@ -1618,7 +1618,7 @@ describe('the shelf', () => {
   })
 
   it('says where the Cut lags behind what was approved, to agents in notes, the plan and the Room', async () => {
-    const { p, pokes } = production()
+    const { p, pokes, reach } = production()
     const src = tmp()
     for (const [f, b] of [['one.mp4', 'one'], ['two.mp4', 'two'], ['song.mp3', 'la'], ['ref.png', 'look']]) writeFileSync(join(src, f), b)
     const a = p.join({ kind: 'codex', sessionId: 'codex-steps01-aaaaaa', name: 'Codex' })
@@ -1628,6 +1628,7 @@ describe('the shelf', () => {
     // approved work and no Cut at all says so, whatever the work is
     p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
     expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset and the shot list has 2 shots. Make the Cut from them.'])
+    expect(p.facts().join('\n')).not.toContain('Nothing is made yet')
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
     // a newer take the person approves doesn't reach the Cut by itself
@@ -1661,6 +1662,20 @@ describe('the shelf', () => {
     expect(p.outOfStep()).toEqual([])
     await p.chatSay(a.id, 'good')
     expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things')
+    expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
+    // a send that fails just after the lag cleared gives the old one back, so its return isn't told twice
+    const layered = (version: number) =>
+      p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    layered(1)
+    await p.chatSay(a.id, 'the glow?')
+    expect(pokes.at(-1)!.text).toContain('the Cut is behind')
+    layered(2)
+    const poke = reach.poke
+    reach.poke = async () => ({ ok: false, why: 'asleep' })
+    await p.chatSay(a.id, 'lost')
+    reach.poke = poke
+    layered(1)
+    await p.chatSay(a.id, 'still?')
     expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
   })
 

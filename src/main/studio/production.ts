@@ -1181,7 +1181,8 @@ export class Production extends EventEmitter {
       const len = c?.frames ? `, ${mmss(c.frames / fps)} long at ${fps} fps` : ''
       out.push(`The Working Cut has ${plural(items.length, 'shot')}${len}; ${approved} approved by ${this.person}, ${items.length - approved} not yet.`)
     } else if (plan.scenes.length) out.push(`The plan lists ${plural(plan.scenes.length, 'scene')}; none is in the Working Cut yet.`)
-    else out.push('Nothing is made yet: the plan has no scenes.')
+    // with approved work waiting, the lag lines say there's no Cut yet instead
+    else if (!this.s.shelf.some(e => e.approved && !e.declined)) out.push('Nothing is made yet: the plan has no scenes.')
     const ap = this.s.cuts.approved
     if (ap?.items.length) out.push(`${cap(this.person)} approved a Cut of ${plural(ap.items.length, 'shot')} on ${new Date(ap.at).toISOString().slice(0, 10)}.`)
     out.push(plan.music ? `Music: ${basename(plan.music)}.` : 'No music yet.')
