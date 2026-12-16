@@ -130,6 +130,18 @@ export function membersChange(event: Pick<RoomEvent, 'kind' | 'payload'>): { joi
   return { joined: now.filter(m => !wasKeys.has(key(m))), left: was.filter(m => !nowKeys.has(key(m))) }
 }
 
+/** The open room as the list read again has it: the list's copy once its revision moved, else the one open. */
+export function followRoom<R extends Pick<Room, 'roomId' | 'revision'>>(current: R | null, rooms: readonly R[] | null | undefined): R | null {
+  if (!current) return current
+  const fresh = rooms?.find(room => room.roomId === current.roomId)
+  return fresh && fresh.revision !== current.revision ? fresh : current
+}
+
+/** A member's name where the room shows it: the Members list and the joined/left lines name it the same. */
+export function rosterName(m: RoomMember): string {
+  return m.displayName ?? m.handle ?? m.profile ?? m.memberId
+}
+
 /**
  * The roster `groups.members.update` takes after adding `add` or taking out `remove` (hermes-conduit#4704): the kept
  * members' rows as the host gave them, then the bot added. A string says why not: a member whose row can't go back
@@ -139,7 +151,8 @@ export function rosterAfter(room: Room, change: { add?: Pick<Bot, 'name' | 'titl
   const kept = room.members.filter(m => m.memberId !== change.remove)
   if (change.remove) {
     const leaving = room.members.find(m => m.memberId === change.remove)
-    if (!leaving || leaving.peer) return t('This member leaves over Links, not here.')
+    if (!leaving) return t("This member isn't in the group chat any more.")
+    if (leaving.peer) return t('This member leaves over Links, not here.')
     if (kept.length < 2) return t('A group chat keeps at least 2 members.')
   }
   const rows = kept.map(m => m.row)
@@ -361,7 +374,7 @@ export function roomItems(given: Room | null, events: readonly RoomEvent[], copy
     } else if (event.kind === 'room.members_changed') {
       // Who joined and who left, as the phone and Hermes Desktop say it (hermes-conduit#4704).
       const change = membersChange(event)
-      const name = (m: RoomMember) => m.displayName ?? m.handle ?? m.profile ?? m.memberId
+      const name = rosterName
       const lines = change
         ? [
             ...(change.joined.length ? [t('{names} joined.', { names: namesList(change.joined.map(name)) })] : []),

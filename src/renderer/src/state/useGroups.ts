@@ -158,6 +158,8 @@ export function membersRefusal(e: unknown): string {
   const reason = e instanceof GatewayError ? e.reason : undefined
   if (reason === 'room_membership_busy') return t('The room is busy. Members can change once nobody in it is answering.')
   if (reason === 'runtime_coordination_required') return t('Hermes’ group chat worker isn’t running. Restart the Hermes gateway and try again.')
+  // A change raced with one made elsewhere (the room's revision moved): the room is read again, so a retry works.
+  if (reason && (reason.includes('revision') || reason.includes('conflict'))) return t("The room's members changed somewhere else just now. Try again.")
   return t('Could not change the members: {reason}', { reason: message(e) })
 }
 

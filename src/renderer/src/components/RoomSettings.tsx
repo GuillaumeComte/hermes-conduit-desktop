@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
-import { MAX_NOTES_BYTES, MAX_PURPOSE_CHARACTERS, botsToAdd, contextSave, rosterAfter, type Room, type RoomContext, type RoomMember, type Routing } from '../state/groups'
+import { MAX_NOTES_BYTES, MAX_PURPOSE_CHARACTERS, botsToAdd, contextSave, rosterAfter, rosterName, type Room, type RoomContext, type Routing } from '../state/groups'
 import type { Bot } from '../state/bots'
 import { gateway } from '../gateway'
 import { answerKeeper, keptAnswer } from '../state/keptAnswers'
@@ -62,22 +62,29 @@ function RoomMembers({ room, bots, onChange }: { room: Room; bots: readonly Bot[
   const [asking, setAsking] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    gateway
-      .rpc<{ methods?: unknown; seatable_profiles?: unknown }>('groups.capabilities')
-      .then(raw => {
-        if (!live) return
-        const methods = Array.isArray(raw?.methods) ? raw.methods : []
-        const seatable = Array.isArray(raw?.seatable_profiles) ? raw.seatable_profiles.filter((p): p is string => typeof p === 'string') : null
-        setServed({ edits: methods.includes('groups.members.update'), seatable })
-      })
-      .catch(() => undefined)
+    let retry: ReturnType<typeof setTimeout> | undefined
+    // A read that fails is tried once more, so a passing hiccup doesn't hide Members for the sheet's life.
+    const read = (again: boolean) =>
+      gateway
+        .rpc<{ methods?: unknown; seatable_profiles?: unknown }>('groups.capabilities')
+        .then(raw => {
+          if (!live) return
+          const methods = Array.isArray(raw?.methods) ? raw.methods : []
+          const seatable = Array.isArray(raw?.seatable_profiles) ? raw.seatable_profiles.filter((p): p is string => typeof p === 'string') : null
+          setServed({ edits: methods.includes('groups.members.update'), seatable })
+        })
+        .catch(() => {
+          if (live && again) retry = setTimeout(() => void read(false), 1500)
+        })
+    void read(true)
     return () => {
       live = false
+      if (retry) clearTimeout(retry)
     }
   }, [])
   if (!served?.edits) return null
   const toAdd = botsToAdd(room, bots, served.seatable)
-  const name = (m: RoomMember) => m.displayName ?? m.profile ?? m.memberId
+  const name = rosterName
   async function change(next: { add?: Bot; remove?: string }) {
     const rows = rosterAfter(room, next)
     if (typeof rows === 'string') return setError(rows)

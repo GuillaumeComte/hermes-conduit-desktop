@@ -71969,6 +71969,36 @@
     "zh-Hans": "{names} 离开了。",
     "zh-Hant": "{names} 離開了。"
   },
+  "The room's members changed somewhere else just now. Try again.": {
+    "de": "Die Mitglieder des Raums wurden gerade anderswo geändert. Versuche es noch einmal.",
+    "es": "Los miembros de la sala acaban de cambiar en otro lugar. Inténtalo de nuevo.",
+    "fr": "Les membres du salon viennent de changer ailleurs. Réessayez.",
+    "id": "Anggota ruang baru saja diubah di tempat lain. Coba lagi.",
+    "it": "I membri della stanza sono appena cambiati altrove. Riprova.",
+    "ja": "ルームのメンバーがたった今別の場所で変更されました。もう一度お試しください。",
+    "ko": "방금 다른 곳에서 방의 멤버가 바뀌었습니다. 다시 시도하세요.",
+    "pl": "Członkowie pokoju właśnie zmienili się w innym miejscu. Spróbuj ponownie.",
+    "pt-BR": "Os membros da sala acabaram de mudar em outro lugar. Tente de novo.",
+    "ru": "Состав участников комнаты только что изменился в другом месте. Попробуйте ещё раз.",
+    "tr": "Odanın üyeleri az önce başka bir yerde değişti. Yeniden deneyin.",
+    "zh-Hans": "房间成员刚刚在别处有变动。请重试。",
+    "zh-Hant": "房間成員剛剛在別處有變動。請再試一次。"
+  },
+  "This member isn't in the group chat any more.": {
+    "de": "Dieses Mitglied ist nicht mehr im Gruppenchat.",
+    "es": "Este miembro ya no está en el chat grupal.",
+    "fr": "Ce membre n’est plus dans la discussion de groupe.",
+    "id": "Anggota ini sudah tidak ada di obrolan grup.",
+    "it": "Questo membro non è più nella chat di gruppo.",
+    "ja": "このメンバーはもうグループチャットにいません。",
+    "ko": "이 멤버는 더 이상 그룹 채팅에 없습니다.",
+    "pl": "Tego uczestnika nie ma już na czacie grupowym.",
+    "pt-BR": "Este membro não está mais no chat em grupo.",
+    "ru": "Этого участника больше нет в групповом чате.",
+    "tr": "Bu üye artık grup sohbetinde değil.",
+    "zh-Hans": "该成员已不在群聊中。",
+    "zh-Hant": "此成員已不在群組聊天中。"
+  },
   "This member leaves over Links, not here.": {
     "de": "Dieses Mitglied verlässt den Raum über Links, nicht hier.",
     "es": "Este miembro sale por Enlaces, no aquí.",

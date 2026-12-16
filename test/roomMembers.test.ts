@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { botsToAdd, membersChange, roomFromWire, roomItems, rosterAfter, type Room, type RoomEvent } from '../src/renderer/src/state/groups'
+import { botsToAdd, membersChange, roomFromWire, roomItems, followRoom, rosterAfter, rosterName, type Room, type RoomEvent } from '../src/renderer/src/state/groups'
 
 // hermes-conduit#4704: adding a bot to a room you host and taking one out, and the lines that say so.
 const ada = { member_id: 'ada', profile: 'ada', handle: 'ada', display_name: 'Ada' }
@@ -30,6 +30,7 @@ describe("a group chat's members (hermes-conduit#4704)", () => {
 
   it('refuses another person’s agent, a room of 2, a clashing handle and a full room', () => {
     expect(typeof rosterAfter(room, { remove: 'sage' })).toBe('string')
+    expect(rosterAfter(room, { remove: 'nobody' })).not.toBe(rosterAfter(room, { remove: 'sage' }))
     const two = roomFromWire({ room_id: 'r2', members: [ada, linus] }) as Room
     expect(typeof rosterAfter(two, { remove: 'ada' })).toBe('string')
     expect(typeof rosterAfter(room, { add: bot('Ada', 'Another Ada') })).toBe('string')
@@ -56,5 +57,29 @@ describe("a group chat's members (hermes-conduit#4704)", () => {
     expect(items[0]).toMatchObject({ kind: 'member', name: 'Linus' })
     expect(items[1]).toMatchObject({ kind: 'note', text: 'Sloane joined. Linus left.' })
     expect(roomItems(now, [{ ...changed([], []), payload: {} }])[0]).toMatchObject({ text: "The room's members changed." })
+  })
+})
+
+describe("a refused member change and a member's name (hermes-conduit#4704 follow-up)", () => {
+  it('says a change raced with another device plainly, and names a member the same in the list and the lines', async () => {
+    const { membersRefusal } = await import('../src/renderer/src/state/useGroups')
+    const { GatewayError } = await import('../src/renderer/src/gateway')
+    const elsewhere = membersRefusal(new GatewayError('stale', 4129, 'revision_conflict'))
+    expect(elsewhere).toContain('somewhere else')
+    expect(membersRefusal(new GatewayError('stale', 4129, 'room_membership_conflict'))).toBe(elsewhere)
+    expect(membersRefusal(new GatewayError('busy', 4129, 'room_membership_busy'))).not.toBe(elsewhere)
+    const bare = roomFromWire({ room_id: 'r2', name: 'x', revision: 1, members: [{ member_id: 'm1', profile: 'p1', handle: 'h1' }, ada] }) as Room
+    expect(rosterName(bare.members[0]!)).toBe('h1')
+    expect(rosterName(bare.members[1]!)).toBe('Ada')
+  })
+})
+
+describe('the open room follows the list (hermes-conduit#4704 follow-up)', () => {
+  it('takes the list copy once its revision moved, and keeps the open one otherwise', () => {
+    const newer = { ...room, revision: 8 }
+    expect(followRoom(room, [newer])).toBe(newer)
+    expect(followRoom(room, [{ ...room }])).toBe(room)
+    expect(followRoom(room, [])).toBe(room)
+    expect(followRoom(null, [newer])).toBeNull()
   })
 })

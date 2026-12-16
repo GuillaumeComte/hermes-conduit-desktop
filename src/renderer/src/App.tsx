@@ -130,7 +130,7 @@ import type { Bot } from './state/bots'
 import type { ChatRow } from './state/chats'
 import { forgetAvatars, setAvatarHost, useBots } from './state/useBots'
 import { mentionCandidates, withMentionNote, withoutMentionNote } from './state/botMentions'
-import { disbandWarning, type Room } from './state/groups'
+import { disbandWarning, followRoom, type Room } from './state/groups'
 import { readRoomChatsKept, useRooms } from './state/useGroups'
 import { sessionCreate, useChat } from './state/useChat'
 import { useChatList } from './state/useChatList'
@@ -3661,11 +3661,7 @@ function Shell({
   // The open room follows the list as it's read again: a roster change (here or on another device) brings its
   // new members and revision, so the next change is checked against the room as it stands (hermes-conduit#4704).
   useEffect(() => {
-    setOpenRoom(current => {
-      if (!current) return current
-      const fresh = groupRooms.rooms?.find(room => room.roomId === current.roomId)
-      return fresh && fresh.revision !== current.revision ? fresh : current
-    })
+    setOpenRoom(current => followRoom(current, groupRooms.rooms))
   }, [groupRooms.rooms])
   // Its copy deleted from the docked room: Group chats comes back, as when a copy here is deleted.
   // Its copy was deleted there: it leaves Group chats now, and the pane goes back to Bots.
