@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import type { PetSaid } from '../../../shared/petWindows'
 import { petOutKey } from '../../../shared/petWindows'
-import { gateway, GatewayError } from '../gateway'
+import { gateway, GatewayError, keptGateway } from '../gateway'
 
 export const PET_SAID_PATH = '/api/plugins/conduit_push/pet-said'
 /** How often each shown pet's bot is asked. */
@@ -55,10 +55,11 @@ export function petSaidAsks(profiles: readonly string[]): [key: string, name: st
 const unsupported = new Set<string>()
 
 /**
- * The lines the bots of `profiles` (on the dashboard on screen, `host`) are saying through their pets now, by
- * petOutKey: read every PET_SAID_MS while `active` and the window shows.
+ * The lines the bots of `profiles` (on the dashboard on screen, `host`, or with `far` another combined dashboard,
+ * read through its kept connection) are saying through their pets now, by petOutKey: read every PET_SAID_MS while
+ * `active` and the window shows.
  */
-export function usePetSaid(host: string, profiles: readonly string[], active: boolean): ReadonlyMap<string, PetSaid> {
+export function usePetSaid(host: string, profiles: readonly string[], active: boolean, far = false): ReadonlyMap<string, PetSaid> {
   const [lines, setLines] = useState<ReadonlyMap<string, PetSaid>>(() => new Map())
   const key = petSaidAsks(profiles)
     .map(([k, name]) => `${k}\t${name}`)
@@ -82,7 +83,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
         const names = asked.map(([k]) => k)
         const answers = await Promise.all(
           asked.map(([, name]) =>
-            gateway.http('GET', petSaidPath(name)).then(
+            (far ? keptGateway(host).http : gateway.http)('GET', petSaidPath(name)).then(
               r => r,
               (error: unknown) => {
                 if (error instanceof GatewayError && (error.code === 404 || error.code === 405)) unsupported.add(host)
@@ -127,7 +128,7 @@ export function usePetSaid(host: string, profiles: readonly string[], active: bo
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [active, key, host])
+  }, [active, key, host, far])
   return lines
 }
 
