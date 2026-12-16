@@ -1263,15 +1263,16 @@ export class Production extends EventEmitter {
       // its kind is its file's extension
       return NEED_FILE.video.includes(e.kind) || NEED_FILE.audio.includes(e.kind) || forShot.has(slot)
     })
+    const named = (slots: string[]) => `${slots.slice(0, 8).map(x => `“${x}”`).join(', ')}${slots.length > 8 ? ` and ${slots.length - 8} more` : ''}`
     const approved = new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))
     // nothing in the plan at all while there's approved work to put there: not behind, missing (Eric, 2026-12-16)
     if (!plan.scenes.length && approved.size) {
       const beats = this.board().length
       const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
       out.push(
-        `There's no Cut yet: the plan has no shots, though ${this.person} approved ${plural(approved.size, 'shelf asset')}${beats ? ` and the shot list has ${plural(beats, 'shot')}` : ''}. Make the Cut from them.`
+        `There's no Cut yet: the plan has no shots, though ${this.person} approved ${plural(approved.size, 'shelf asset')} (${named([...approved])})${beats ? ` and the shot list has ${plural(beats, 'shot')}` : ''}. Make the Cut from them.`
       )
-    } else if (idle.length) out.push(`Approved and not in the Cut: ${idle.slice(0, 8).map(x => `“${x}”`).join(', ')}${idle.length > 8 ? ` and ${idle.length - 8} more` : ''}.`)
+    } else if (idle.length) out.push(`Approved and not in the Cut: ${named(idle)}.`)
     return out
   }
 

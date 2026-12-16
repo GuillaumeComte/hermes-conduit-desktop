@@ -1627,7 +1627,7 @@ describe('the shelf', () => {
     p.approveAsset(v1.id)
     // approved work and no Cut at all says so, whatever the work is
     p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
-    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset and the shot list has 2 shots. Make the Cut from them.'])
+    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Opening”) and the shot list has 2 shots. Make the Cut from them.'])
     expect(p.facts().join('\n')).not.toContain('Nothing is made yet')
     p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
     expect(p.outOfStep()).toEqual([])
@@ -2024,7 +2024,7 @@ describe('the MCP server', () => {
     writeFileSync(join(cwd, 'song.wav'), 'song')
     const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
     p.approveAsset(pub.json.id)
-    expect((await call('studio_plan')).json.out_of_step).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset. Make the Cut from them.'])
+    expect((await call('studio_plan')).json.out_of_step).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Song”). Make the Cut from them.'])
     writeFileSync(join(cwd, 'a.mp4'), 'clip')
     expect((await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
     expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
