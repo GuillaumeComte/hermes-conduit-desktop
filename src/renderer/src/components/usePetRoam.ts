@@ -133,6 +133,8 @@ export function usePetRoam({
         // Behind something (kept there before the composer grew, or put down on the floor under it): climb out on top.
         const cover = coverOver(all, cur.x, cur.y, width, height)
         if (cover) return goTo(cover)
+        // On a floor something covers end to end, with nothing to climb onto: stay put (never stroll in front of it).
+        if (on.covered) return rest(now)
         // Outside its room (over the side panel or the sidebar): walk back in now, not after a rest.
         const to = Math.min(on.right, Math.max(on.left, cur.x))
         dir = to > cur.x ? 1 : to < cur.x ? -1 : 0
