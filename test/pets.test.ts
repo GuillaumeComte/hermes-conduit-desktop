@@ -18,6 +18,7 @@ import {
   $petBubble,
   DEFAULT_PET_BUBBLE,
   PET_BUBBLES,
+  followPetBubble,
   petBubbleFrom,
   setPetBubble,
   type PetInfo
@@ -206,6 +207,15 @@ describe('speech bubble look', () => {
     expect(petBubbleFrom('pixel')).toBe('pixel')
     expect(petBubbleFrom('plain')).toBe('plain')
     expect(petBubbleFrom('sparkly')).toBe('comic')
+  })
+
+  it('follows a look picked in another window, and only that key', () => {
+    followPetBubble({ key: 'conduit.pets.bubble', newValue: 'pixel' })
+    expect($petBubble.get()).toBe('pixel')
+    followPetBubble({ key: 'conduit.pets.size', newValue: 'candy' })
+    expect($petBubble.get()).toBe('pixel')
+    followPetBubble({ key: 'conduit.pets.bubble', newValue: null })
+    expect($petBubble.get()).toBe('comic')
   })
 
   it('keeps a picked look', () => {
