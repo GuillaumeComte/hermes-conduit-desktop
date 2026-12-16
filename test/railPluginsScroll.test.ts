@@ -25,11 +25,14 @@ describe('Sidebar plugin pages (issue 1960)', () => {
     expect(list).toMatch(/overflow-y:\s*auto/)
   })
 
-  it('still give way with the faces strip on the rail', () => {
-    // The strip's rule keeps every other rail child its full size; the frame must be left out of it.
-    const keep = app.match(/\.rail:has\(> \.rail-faces\) > :not\(([^)]*)\)\s*\{[^}]*flex-shrink:\s*0/)
-    expect(keep, 'missing the faces strip rule').not.toBeNull()
+  it('are the only rail child but the faces strip to give way, strip or not', () => {
+    // Every other rail child keeps its full size, Settings included, with or without the faces strip
+    // (without the rule, the rail's 44px buttons shrank toward their icons when the pages ran long).
+    const keep = app.match(/\n\.rail > :not\(([^)]*)\)\s*\{[^}]*flex-shrink:\s*0/)
+    expect(keep, 'missing the rail keep-size rule').not.toBeNull()
     expect(keep![1]).toContain('.rail-plugins-frame')
+    expect(keep![1]).toContain('.rail-faces')
+    expect(app).not.toMatch(/\.rail:has\(> \.rail-faces\) > :not\(/)
   })
 
   it('say when more pages are past an end', () => {
