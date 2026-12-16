@@ -27,7 +27,12 @@ const QWEN_TOKEN = {
 
 describe('Qwen Live on the host', () => {
   it('reads the status', () => {
-    expect(availability({ ok: true, provider: 'qwen', available: true, model: 'qwen-x-realtime' })).toEqual({ ok: true, model: 'qwen-x-realtime' })
+    expect(availability({ ok: true, provider: 'qwen', available: true, model: 'qwen-audio-3.0-realtime-plus', token_plan: true })).toEqual({
+      ok: true,
+      model: 'qwen-audio-3.0-realtime-plus',
+      tokenPlan: true
+    })
+    expect(availability({ ok: true, provider: 'qwen', available: true, model: 'qwen-x-realtime' })).toEqual({ ok: true, model: 'qwen-x-realtime', tokenPlan: false })
     expect(availability({ ok: true, available: false, reason: 'no_api_key' })).toEqual({ ok: false, reason: 'no_api_key' })
     expect(availability(null)).toEqual({ ok: false, reason: null })
   })
@@ -250,6 +255,7 @@ describe('Qwen Live on a Bailian Token Plan', () => {
     expect(callVoice('', 'longanlufeng', true)).toBe('longanlufeng')
     expect(callVoice('Cherry', 'longanlufeng', true)).toBe('longanlufeng')
     expect(callVoice('longanxiaoxin', 'longanlufeng', true)).toBe('longanxiaoxin')
+    expect(callVoice('Longanqian', 'longanlufeng', true)).toBe('longanqian')
     expect(callVoice('Cherry', 'Tina', false)).toBe('Cherry')
     expect(callVoice('', null, false)).toBe('Tina')
     expect(validVoice('longanqian_v3.1')).toBe(true)

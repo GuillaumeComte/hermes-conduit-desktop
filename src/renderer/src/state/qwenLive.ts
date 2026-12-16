@@ -23,14 +23,14 @@ export const TRANSCRIPTION_MODEL = 'qwen3-asr-flash-realtime'
 type Row = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
-export type Availability = { ok: true; model: string } | { ok: false; reason: string | null }
+export type Availability = { ok: true; model: string; tokenPlan: boolean } | { ok: false; reason: string | null }
 
 /** The plugin's status: whether this host can mint Qwen Live keys. */
 export function availability(response: unknown): Availability {
   const r = (response ?? {}) as Row
   const reason = str(r.reason) ?? str(r.detail) ?? str(r.error)
   if (r.ok !== true || r.available !== true) return { ok: false, reason }
-  return { ok: true, model: str(r.model) ?? DEFAULT_MODEL }
+  return { ok: true, model: str(r.model) ?? DEFAULT_MODEL, tokenPlan: r.token_plan === true }
 }
 
 // MARK: Web search (the host's own: Qwen's native search can't run beside function tools)
@@ -142,8 +142,10 @@ export function keepaliveUpdate(settings: Row): Row {
 export function callVoice(picked: string, hosts: string | null, tokenPlan: boolean): string {
   const fallback = hosts || (tokenPlan ? TOKEN_PLAN_VOICE : DEFAULT_VOICE)
   if (!picked) return fallback
-  if (tokenPlan && !picked.toLowerCase().startsWith('longan')) return fallback
-  return picked
+  if (!tokenPlan) return picked
+  // The plan's voice ids are lowercase; "Longanqian" names the same one.
+  const lowered = picked.toLowerCase()
+  return lowered.startsWith('longan') ? lowered : fallback
 }
 
 /** A second of silence at 16 kHz (32,000 zero bytes): Qwen ends a muted utterance through its VAD. */
