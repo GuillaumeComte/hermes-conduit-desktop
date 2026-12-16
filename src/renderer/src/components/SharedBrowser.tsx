@@ -224,7 +224,7 @@ export function SharedBrowserPanel({
       {state && barLine(state, active) === 'working' ? (
         <div className="sb-working" role="status">
           {botAtWork(state) ? <Orb state="searching" /> : <span className={state.paused ? 'sb-working-dot paused' : 'sb-working-dot'} />}
-          <span className="sb-working-text">{state.paused ? t('{bot} is paused here', { bot: botName }) : state.asking ? t('{bot} is waiting for your OK in the chat', { bot: botName }) : botElsewhere(state) ? t('{bot} is working in another tab', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
+          <span className="sb-working-text">{state.paused ? (botElsewhere(state) ? t('{bot} is paused in another tab', { bot: botName }) : t('{bot} is paused here', { bot: botName })) : state.asking ? t('{bot} is waiting for your OK in the chat', { bot: botName }) : botElsewhere(state) ? t('{bot} is working in another tab', { bot: botName }) : t('{bot} is working here', { bot: botName })}</span>
           {botElsewhere(state) ? (
             <button type="button" className="link" onClick={() => command(key, { kind: 'activate', tabId: botElsewhere(state)! })}>
               {t('Show Tab')}

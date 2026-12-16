@@ -13,7 +13,7 @@ import { IPC, type GatewayEventMessage } from '../shared/ipc'
 import { askWindow, botAddress, browserKey, isWebAddress, parseBrowserKey, siteOf, type BrowserAsk, type BrowserBot, type BrowserChat, type BrowserClosed, type BrowserCommand, type BrowserGoAhead, type BrowserNote, type BrowserPlace, type BrowserViewing, type SigninsCopied } from '../shared/sharedBrowser'
 import { writeFileAtomic } from './atomicWrite'
 import { SharedBrowser, type HumanInput } from './sharedBrowser'
-import { LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_CANCELLED, LOOK_NOT_ON_SCREEN, NO_PICTURE, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
+import { BOT_TAB_WAITING, LaterOpens, MAX_SELECTION_CHARS, NOT_ON_SCREEN, NOT_READY, NO_PAGE, PAUSED, READ_PAGE_TEXT, READ_SELECTION, READ_WAIT_MS, STILL_LOADING_NOTE, USER_BUSY, WorkingLine, answer, failure, LOOK_ACTION, LOOK_CANCELLED, LOOK_NOT_ON_SCREEN, NO_PICTURE, pictureOf, userDid, windowText, withTabs } from './sharedBrowserBot'
 import {
   GUARD_LEVELS,
   GuardBook,
@@ -178,7 +178,10 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   /** The browsers a bot has acted in: only those are told what the user did since. */
   const botActed = new Set<string>()
   /** Which browsers a bot is using: the working line under the bar and the orb on the chat's Viewing chip. */
-  const line = new WorkingLine((key, on) => browser.setWorking(key, on))
+  const line = new WorkingLine(
+    (key, on) => browser.setWorking(key, on),
+    key => browser.release(key)
+  )
   /** Pages a bot opened for a chat no window showed, until one shows it. */
   const later = new LaterOpens()
 
@@ -654,7 +657,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       const read = withTabs(
         windowText({ url: typeof got?.url === 'string' && got.url ? got.url : page.url, title: typeof got?.title === 'string' && got.title ? got.title : page.title, text }, params.start, params.count),
         state.tabs,
-        page.tabId
+        page.tabId,
+        page.tabId === state.activeId
       )
       return answer(loading() ? { ...read, note: `${read.note ?? ''} ${STILL_LOADING_NOTE}`.trim() } : read)
     } catch {
@@ -676,7 +680,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const page = browser.botPage(key)
     if (!page?.url) return failure(NO_PAGE)
     const hands = await handsFor(found)
-    if (!hands) return failure(LOOK_NOT_ON_SCREEN)
+    if (!hands) return failure(browser.lookingAway(key) && browser.shown(key) ? BOT_TAB_WAITING : LOOK_NOT_ON_SCREEN)
     if (cancelled()) return failure(LOOK_CANCELLED)
     line.began(key, { host: found.host, sessionId: found.sessionId })
     try {
@@ -759,7 +763,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     browser.claims(key)
     if (!browser.botPage(key)?.url) return { success: false, error: NO_PAGE }
     const hands = await handsFor(found)
-    if (!hands) return { success: false, error: NOT_ON_SCREEN }
+    if (!hands) return { success: false, error: browser.lookingAway(key) && browser.shown(key) ? BOT_TAB_WAITING : NOT_ON_SCREEN }
     // The tab it acts in is the bot's for the rest of its turn, wherever the user looks meanwhile (desktop issue 1928).
     browser.drives(key, hands.tabId)
     // The user in the middle of something in the page is left to finish it.
@@ -966,7 +970,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
       stepped()
       // The page the bot opened is put in front of the user: the Browser's own window when it's popped out (raised without taking focus; on macOS a minimized one stays down), else the panel in the window whose chat asked.
       // Not while the user looks at another tab of the browser: it loads in the bot's tab, under theirs (desktop issue 1928).
-      if (opened && !away) reveal(found.contentsId, found.key)
+      // A browser no window shows comes up as before.
+      if (opened && !(away && browser.shown(found.key))) reveal(found.contentsId, found.key)
     },
     chatBrowser: contentsId => chats.get(contentsId)?.key ?? null,
     openLink(contentsId, url) {

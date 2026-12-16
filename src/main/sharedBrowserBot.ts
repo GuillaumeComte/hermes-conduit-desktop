@@ -52,7 +52,14 @@ export class WorkingLine {
   /** Browser key to its steps still running. */
   private readonly running = new Map<string, number>()
 
-  constructor(private readonly show: (key: string, working: boolean) => void) {}
+  /**
+   * `release`: the browser's turns are over (each chat's turn ended, or a step with no turn behind it lingered out),
+   * so the bot's tab for the turn goes (desktop issue 1928). A pause between steps turns the line off but keeps that.
+   */
+  constructor(
+    private readonly show: (key: string, working: boolean) => void,
+    private readonly release: (key: string) => void = () => undefined
+  ) {}
 
   /** A step in the browser began; `turn` is the chat it is a step of, none for the user's own. */
   began(key: string, turn?: { host: string; sessionId: string }): void {
@@ -75,7 +82,12 @@ export class WorkingLine {
     const wait = this.turns.has(key) ? WORKING_BETWEEN_STEPS_MS : WORKING_LINGERS_MS
     this.lingering.set(
       key,
-      setTimeout(() => this.off(key), wait)
+      setTimeout(() => {
+        // A turn still going keeps its chats, so its end still releases the bot's tab.
+        if (this.turns.has(key)) return this.dim(key)
+        this.off(key)
+        this.release(key)
+      }, wait)
     )
   }
 
@@ -96,7 +108,14 @@ export class WorkingLine {
       this.turns.delete(key)
       // A step still running (a press Hermes gave up on) ends in its own time, as one with no turn behind it.
       if (this.lingering.has(key)) this.off(key)
+      if (!this.running.has(key)) this.release(key)
     }
+  }
+
+  /** The line goes off for a pause between steps; the turn's chats stay. */
+  private dim(key: string): void {
+    this.settle(key)
+    this.show(key, false)
   }
 
   private settle(key: string): void {
@@ -164,14 +183,14 @@ export function tabForBotOpen(tabs: readonly { id: string; url: string; byBot: b
  * the user has looked since; else the one on screen. The user picking another tab changes what they see, not
  * which tab the bot is using.
  */
-export function drivenTabId(tabs: readonly { id: string; url: string }[], activeId: string | null, botTabId: string | null | undefined, working: boolean): string | null {
-  if (working && botTabId && tabs.some(tab => tab.id === botTabId && !!tab.url)) return botTabId
+export function drivenTabId(tabs: readonly { id: string; url: string }[], activeId: string | null, botTabId: string | null | undefined): string | null {
+  if (botTabId && tabs.some(tab => tab.id === botTabId && !!tab.url)) return botTabId
   return activeId
 }
 
 /** The bot's tab while the user looks at another: it stays drawn under the one on screen, so the bot goes on. */
-export function tabBeneath(tabs: readonly { id: string; url: string }[], activeId: string | null, botTabId: string | null | undefined, working: boolean): string | null {
-  const driven = drivenTabId(tabs, activeId, botTabId, working)
+export function tabBeneath(tabs: readonly { id: string; url: string }[], activeId: string | null, botTabId: string | null | undefined): string | null {
+  const driven = drivenTabId(tabs, activeId, botTabId)
   return driven && driven !== activeId ? driven : null
 }
 
@@ -359,15 +378,21 @@ export function windowText(page: { url: string; title: string; text: string }, s
 }
 
 /** The tabs open, told with a read when there's more than one. */
-export function withTabs(read: PageRead, tabs: readonly { id: string; title: string; url: string }[], activeId: string): PageRead {
+export function withTabs(read: PageRead, tabs: readonly { id: string; title: string; url: string }[], activeId: string, onScreen = true): PageRead {
   if (tabs.length < 2) return read
+  // The bot's own tab while the user looks at another (desktop issue 1928): the read was of the bot's tab.
+  const which = onScreen ? 'the one on screen' : 'your tab, while the user looks at another'
   return {
     ...read,
     active_tab_id: activeId,
     tabs: tabs.map(tab => ({ id: tab.id, kind: 'url', label: tab.title, url: tab.url })),
-    note: `${read.note ?? ''} Several tabs are open; this read used the one on screen (see tabs).`.trim()
+    note: `${read.note ?? ''} Several tabs are open; this read used ${which} (see tabs).`.trim()
   }
 }
+
+/** The bot's hands find its tab undrawn while the user is on a blank new tab (desktop issue 1928). */
+export const BOT_TAB_WAITING =
+  'The user is on a new blank tab of the shared browser, so your tab isn’t drawn right now and nothing was done. Wait a moment and try again; it’s drawn again once they go back to a page.'
 
 /** A request's answer, as Hermes takes it: JSON text in `value`. */
 export const answer = (body: Record<string, unknown> | PageRead): { value: string } => ({ value: JSON.stringify(body) })
