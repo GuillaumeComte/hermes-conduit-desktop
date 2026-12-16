@@ -297,7 +297,7 @@ function BrowserTabs({ state, botName, onPick, onClose, onNew }: { state: Browse
   return (
     <div className="sb-tabs" role="tablist" aria-label={t('Tabs')}>
       {tabs.map(tab => (
-        <BrowserTabButton key={tab.id} tab={tab} on={tab.id === state?.activeId} botName={botName} botHere={!!state?.working && state.botTabId === tab.id} onPick={() => onPick(tab.id)} onClose={() => onClose(tab.id)} />
+        <BrowserTabButton key={tab.id} tab={tab} on={tab.id === state?.activeId} botName={botName} botHere={!!state?.botTabId && state.botTabId === tab.id} onPick={() => onPick(tab.id)} onClose={() => onClose(tab.id)} />
       ))}
       <button type="button" className="staged-remove sb-tab-new" aria-label={t('New Tab')} title={t('New Tab')} onClick={onNew}>
         <Icon name="plus" />

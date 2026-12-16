@@ -141,6 +141,8 @@ export interface SharedBrowserAppDeps {
 export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBrowserApp {
   /** The chat each window shows, by its page's id. */
   const chats = new Map<number, BrowserChat>()
+  /** The chat each page last showed, kept past a navigation that drops it from `chats`, so its going still lets go of the bot's tab. */
+  const lastChats = new Map<number, BrowserChat>()
   const windows = new Map<string, BrowserWindow>()
   const pageOf = (contentsId: number): WebContents | null => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed() && window.webContents.id === contentsId) return window.webContents
@@ -184,6 +186,19 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   )
   /** Pages a bot opened for a chat no window showed, until one shows it. */
   const later = new LaterOpens()
+
+  /** A chat page went for good (its window closed, its frame destroyed): when no other page shows that chat, its
+   *  turn lets go of the bot's tab, so a turn whose end never came doesn't hold it for the rest of the run. */
+  const chatGone = (id: number): void => {
+    // A frame that navigated away dropped its entry from `chats` first: the chat it last showed still counts.
+    const chat = chats.get(id) ?? lastChats.get(id)
+    chats.delete(id)
+    lastChats.delete(id)
+    if (!chat?.sessionId || !chat.key) return
+    if ([...chats.values()].some(other => other.sessionId === chat.sessionId && other.key === chat.key)) return
+    const bot = parseBrowserKey(chat.key)
+    if (bot) line.chatGone(bot.host, chat.sessionId, chat.key)
+  }
 
   /** The browsers whose page may have the bot's pointer on it. */
   const pointing = new Set<string>()
@@ -347,7 +362,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     })
     window.on('closed', () => {
       browser.forget(id)
-      chats.delete(id)
+      chatGone(id)
     })
   })
   app.on('before-quit', () => browser.closeAll())
@@ -451,17 +466,21 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const sessionId = chat && typeof chat.sessionId === 'string' && chat.sessionId ? chat.sessionId : null
     const key = chat && typeof chat.key === 'string' && parseBrowserKey(chat.key) ? chat.key : null
     const id = event.sender.id
-    if (!sessionId && !key) return void chats.delete(id)
+    if (!sessionId && !key) {
+      lastChats.delete(id)
+      return void chats.delete(id)
+    }
     // A docked chat's frame goes without its window closing: its chat goes with it. One listener per page,
     // however often the reloaded chat says again where it is (desktop#1091).
     if (!chatsWatched.has(id)) {
       chatsWatched.add(id)
       event.sender.once('destroyed', () => {
         chatsWatched.delete(id)
-        chats.delete(id)
+        chatGone(id)
       })
     }
     chats.set(id, { sessionId, key })
+    lastChats.set(id, { sessionId, key })
     // What the bot opened for this chat while it was off screen opens now, in front of the user.
     const host = key ? parseBrowserKey(key)?.host : undefined
     if (sessionId && key && host) {

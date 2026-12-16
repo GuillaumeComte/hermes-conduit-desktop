@@ -61,7 +61,7 @@ export interface BrowserState {
   inWindow: boolean
   /** The bot is acting in it now (its working line). */
   working: boolean
-  /** The tab the bot is using this turn, while it's acting (desktop issue 1928): its tab in the strip says so, whichever is on screen. */
+  /** The tab the bot is using this turn, while the turn holds it, pauses between steps included (desktop issue 1928): its tab in the strip says so, whichever is on screen. */
   botTabId?: string
   /** The bot's actions are paused by the user. */
   paused: boolean
