@@ -8,6 +8,7 @@ import {
   hopMs,
   hopPoint,
   resolveLedge,
+  restsOnCovered,
   standingOn,
   standsOn,
   stillThere,
@@ -120,7 +121,7 @@ export function usePetRoam({
       if (Math.abs(cur.y - groundTop(under, height)) <= GROUND_EPS) {
         // On a floor something covers end to end, with nothing to climb onto (a docked page), it stays put.
         if (rescuing || standingOn(all, cur.x, cur.y, height)) return true
-        if (under.covered && !coverOver(all, cur.x, cur.y, width, height)) return true
+        if (restsOnCovered(under, cur.x) && !coverOver(all, cur.x, cur.y, width, height)) return true
         // At the right height but behind something or out of its room (the window narrowed): sort it out now.
         plan(now)
         return false
@@ -146,7 +147,7 @@ export function usePetRoam({
         const cover = coverOver(all, cur.x, cur.y, width, height)
         if (cover) return goTo(cover)
         // On a floor something covers end to end, with nothing to climb onto: stay put (never stroll in front of it).
-        if (on.covered && cur.x >= on.left - 2 && cur.x <= on.right + 2) return rest(now)
+        if (restsOnCovered(on, cur.x)) return rest(now)
         // Outside its room (over the side panel or the sidebar): walk back in now, not after a rest.
         const to = Math.min(on.right, Math.max(on.left, cur.x))
         dir = to > cur.x ? 1 : to < cur.x ? -1 : 0

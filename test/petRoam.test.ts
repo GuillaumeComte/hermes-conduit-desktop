@@ -10,6 +10,7 @@ import {
   hopPoint,
   overlapsX,
   resolveLedge,
+  restsOnCovered,
   standingOn,
   standsOn,
   stillThere,
@@ -98,6 +99,10 @@ describe('the floating pet’s wandering', () => {
     expect(standsOn(left, 100)).toBe(true)
     expect(standsOn(left, 400)).toBe(false)
     expect(standsOn({ ...left, covered: true }, 100)).toBe(false)
+    // On a covered floor it stays put inside its span, and walks back in from outside it.
+    expect(restsOnCovered({ ...left, covered: true }, 100)).toBe(true)
+    expect(restsOnCovered({ ...left, covered: true }, 600)).toBe(false)
+    expect(restsOnCovered(left, 100)).toBe(false)
     // On the floor behind the composer: the composer, not the bubble higher up.
     expect(coverOver(ledges, 400, groundTop(left, h), 60, h)).toBe(composer)
     // In the corner past the composer's last standing place, still under it.

@@ -12,7 +12,7 @@ const PERCHES = ['.composer']
  * Pages drawn in a web view (another dashboard's chat docked here, a docked room or Pulse): their composer is out of
  * reach, so the whole page only blocks, and a pet on the floor in front of it stays put rather than walk across it.
  */
-const WALLS = '.docked-chat, .chat-window-page'
+const WALLS = '.docked-chat, .docked-pulse'
 
 /**
  * The chat's: only where the chat shows them (inside its scrolled box, not under its top bar or past its foot). Every
@@ -31,12 +31,12 @@ const CHAT_PERCHES = [
   '.work-link-card',
   '.delegation-card',
   '.call-card',
-  '.screen-card',
   '.brief-card',
   '.file-card',
-  '.invite-card',
   '.review-card',
-  '.quoted-card'
+  '.quoted-card',
+  '.shown-card',
+  '.page-preview'
 ].join(',')
 /** The most surfaces read at once, nearest the floor first. */
 const MOST = 40
