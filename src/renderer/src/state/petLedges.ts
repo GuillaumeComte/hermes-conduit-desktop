@@ -16,7 +16,8 @@ const WALLS = '.docked-chat, .docked-pulse'
 
 /**
  * The chat's: only where the chat shows them (inside its scrolled box, not under its top bar or past its foot). Every
- * box the chat draws counts: bubbles, step rows, asks, cron reports, notices, teammate notes, boards, page previews and
+ * box the chat draws counts: bubbles, step rows, asks, cron reports, notices (Conduit's and Hermes'), command output,
+ * teammate notes, boards, page previews and
  * its cards (work, delegation, call, brief, file, review and quoted cards); only the outermost box of a nest stands for
  * it, so the pet never stands inside a card. (Call screens, room invites and room approval asks are drawn outside it.)
  */
@@ -26,6 +27,8 @@ const CHAT_PERCHES = [
   '.ask',
   '.cron-report',
   '.notice',
+  '.hermes-notice',
+  '.command-output',
   '.teammate-note',
   '.card',
   '.work-link-card',
@@ -138,8 +141,8 @@ const box = (el: Element): Rect => {
   return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
 }
 
-/** The chat columns a pet can roam (a room's too). */
-const ROOMS = 'main.chat'
+/** The columns a pet can roam: a chat (a room's too), or a docked page, where it can only stand still (it's all wall). */
+const ROOMS = 'main.chat, main.docked-chat, main.docked-pulse'
 
 /**
  * The pet's room: of the chat columns showing, the one under the pet at `x` (or nearest it), down to the window's

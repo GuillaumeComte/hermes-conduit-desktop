@@ -206,6 +206,10 @@ describe('what the pet stands on', () => {
     // A web page docked over the chat only blocks: no surface on its top, and the floor before it is covered.
     const docked = ledgesFrom([{ rect: { top: 200, left: 0, right: 1000, bottom: 820, width: 1000, height: 620 }, solidOnly: true }], view, pet)
     expect(docked).toEqual([{ ...floorLedge, covered: true }])
+    // A docked page beside the chat list is its own room, so the floor in front of it is wholly covered (the pet rests).
+    const pane = { top: 10, left: 400, right: 1000, bottom: 820, width: 600, height: 810 }
+    const inPane = ledgesFrom([{ rect: pane, solidOnly: true }], roomFor([pane], 600, pet, view), pet)
+    expect(inPane).toEqual([{ y: 808, left: 408, right: 932, covered: true }])
     // A floor covered end to end is kept whole, to fall to.
     expect(ledgesFrom([{ rect: { ...composerBox, left: 0, right: 1000, width: 1000 } }], view, pet)[0]).toEqual({ ...floorLedge, covered: true })
   })
