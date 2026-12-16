@@ -37,6 +37,8 @@ const DRAG_SLOP = 4
 interface Props {
   /** The bot whose chat is on screen: its pet is the one shown. */
   profile: string | null | undefined
+  /** Another combined dashboard's bot (its chat docked in the pane): its pet is read from that dashboard. It doesn't pop out. */
+  host?: string
   botTitle: string
   activity: PetActivity
   /** The on-screen chat's approvals and questions: the first is answered right in the bubble. */
@@ -71,11 +73,13 @@ interface Props {
  * Files dropped on it attach to its bot's chat; with wandering on, it strolls
  * the window now and then while its bot rests (state/petRoam.ts) (stage 3).
  */
-export function FloatingPet({ profile, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, onFiles, said }: Props) {
+export function FloatingPet({ profile, host, botTitle, activity, requests, needsCount, onOpenNeeds, chatTitle, chatId, onFiles, said }: Props) {
   const shown = useStore($petsShown)
   // Only the main window's pets pop out: a dashboard window's bots are another Hermes'.
-  const out = isOut(useStore($petsOut), profile) && canPopOut()
-  const pet = usePet(profile, undefined, shown)
+  // A popped-out pet's window reads the dashboard on screen, so another dashboard's bot's pet stays in the window.
+  const popsHere = !host && canPopOut()
+  const out = isOut(useStore($petsOut), profile) && popsHere
+  const pet = usePet(profile, host, shown)
   const info = out ? null : pet
   const size = useStore($petSize)
   const lines = useStore($petLines)
@@ -180,7 +184,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     p.moved = true
     const dropped = petPoint(placeOf({ x: p.fromX + dx, y: p.fromY + dy }, view, box), view, box)
     setDrag(dropped)
-    setLeaving(canPopOut() && popsOut({ x: e.clientX, y: e.clientY }, view))
+    setLeaving(popsHere && popsOut({ x: e.clientX, y: e.clientY }, view))
   }
   const onPointerUp = (e: React.PointerEvent) => {
     const p = press.current
@@ -195,7 +199,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
     setDrag(null)
     setLeaving(false)
     // Let go past the window's edge: it floats over everything in a window of its own, its middle at the pointer.
-    if (canPopOut() && popsOut({ x: e.clientX, y: e.clientY }, view)) {
+    if (popsHere && popsOut({ x: e.clientX, y: e.clientY }, view)) {
       setOpen(false)
       popOutPet(profile || 'default', { x: e.screenX, y: e.screenY })
       return

@@ -70,9 +70,9 @@ export function BotAvatar({ bot, size, moving = false, host }: { bot: Bot; size:
   const url = useFace(useAvatar(bot.name, bot.hasAvatar, host), moving);
   // Its ring is its chat's glow color, as on the phone.
   const color = useContext(GlowContext)(bot.name);
-  // Pets as pictures (Appearance › Pets): the bot's pet in its face, idling where the face moves. The dashboard on
-  // screen's bots only: another dashboard's pets aren't read.
-  const pet = usePet(bot.name, undefined, usePetPicture(host));
+  // Pets as pictures (Appearance › Pets): the bot's pet in its face, idling where the face moves, another combined
+  // dashboard's bot's read from its own dashboard (`host`).
+  const pet = usePet(bot.name, host, usePetPicture());
   if (pet) {
     return (
       <span

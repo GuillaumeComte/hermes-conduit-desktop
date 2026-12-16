@@ -189,11 +189,10 @@ describe('pets as bots’ pictures', () => {
     expect($petsAsPictures.get()).toBe(false)
   })
 
-  it('stands in only with both switches on, for the dashboard on screen’s bots', () => {
+  it('stands in only with both switches on', () => {
     expect(petPictureOn(true, true)).toBe(true)
     expect(petPictureOn(true, false)).toBe(false)
     expect(petPictureOn(false, true)).toBe(false)
-    expect(petPictureOn(true, true, 'https://far.example')).toBe(false)
   })
 })
 
