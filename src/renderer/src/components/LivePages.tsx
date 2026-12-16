@@ -11,6 +11,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { KeptHost } from '@shared/ipc'
 import { t } from '@shared/i18n'
+import { presentationPrelude, presentsAsSlides } from '@shared/livePresentation'
 import { dashboardHttp, gateway } from '../gateway'
 import { ask, tell } from '../state/dialogs'
 import { hostName } from '../state/hostNames'
@@ -178,7 +179,7 @@ export const foundPageDetail = (row: PageRow): string => (row.store.label ? `${t
 
 // --- A page's address ---------------------------------------------------------------
 
-type PageFound = { url: string } | { gone: true } | { failed: string }
+type PageFound = { url: string; html: string } | { gone: true } | { failed: string }
 /** What a page's read found, and the page (`page`) it found it for: a card handed another page never reads this as its own. */
 type Loaded = PageFound & { page: string }
 
@@ -203,7 +204,7 @@ function usePageAddress(store: PageStore, id: string, version: number | null, re
         if (!live) return
         // Like the phone's viewer, full screen, Reload and a version pick read the host's data again.
         if (url) viewerData?.invalidate()
-        setLoaded(url ? { page, url } : { page, failed: t('This page is too large to show here.') })
+        setLoaded(url ? { page, url, html } : { page, failed: t('This page is too large to show here.') })
       } catch (error) {
         if (!live) return
         const status = code(error)
@@ -295,6 +296,15 @@ export function LivePageFull({
   const versions = meta?.versions ?? []
   const shown = version ?? meta?.current ?? null
   const url = loaded && 'url' in loaded ? loaded.url : undefined
+  const deck = loaded && 'html' in loaded && presentsAsSlides(loaded.html) ? loaded.html : null
+  const [presenting, setPresenting] = useState<string | null>(null)
+  const present = useCallback(async (html: string) => {
+    // The version shown, frozen as Present slides is pressed, without the page's storage (the phone's rule).
+    const prelude = presentationPrelude({ previous: t('Previous slide'), next: t('Next slide'), count: t('Slide') })
+    const address = await window.conduit.pageUrl(html + prelude, false)
+    if (address) setPresenting(address)
+  }, [])
+  if (presenting) return <PageFull url={presenting} name={meta?.title ?? title} onClose={() => setPresenting(null)} />
   return (
     <PageFull
       url={url}
@@ -336,6 +346,11 @@ export function LivePageFull({
             </option>
           ))}
         </Select>
+      ) : null}
+      {deck ? (
+        <button className="secondary" onClick={() => void present(deck)}>
+          {t('Present slides')}
+        </button>
       ) : null}
       <button className="secondary" onClick={() => setReads(count => count + 1)}>
         {t('Reload')}
@@ -497,6 +512,7 @@ export function LivePages({
   stores,
   served,
   farHosts,
+  onCreatePresentation,
   children
 }: {
   connected: boolean
@@ -506,6 +522,8 @@ export function LivePages({
   served: boolean | null
   /** The other combined dashboards whose plugins keep pages. */
   farHosts: readonly string[]
+  /** Create presentation: a new chat with the deck request in its composer, unsent (the phone's Live Pages button). */
+  onCreatePresentation?: () => void
   children?: ReactNode
 }) {
   const [reads, setReads] = useState<Record<string, Read>>({})
@@ -611,6 +629,11 @@ export function LivePages({
         <div className="pulse-head">
           <h1>{t('Live Pages')}</h1>
           <span className="spacer" />
+          {onCreatePresentation && served ? (
+            <button className="secondary" onClick={onCreatePresentation}>
+              {t('Create presentation')}
+            </button>
+          ) : null}
           <button className="round" aria-label={t('Refresh')} title={t('Refresh')} disabled={!connected || loading} onClick={() => setReload(count => count + 1)}>
             <Icon name="refresh" />
           </button>
