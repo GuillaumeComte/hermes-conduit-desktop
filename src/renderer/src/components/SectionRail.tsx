@@ -17,6 +17,7 @@ import { closestPathMatch, type PluginNavItem } from '../plugins/contributions'
 import { $pluginRail, arrangePluginPages, movePluginPage, nudgePluginPage, setPluginPagePinned, setPluginRail, shownPluginPages } from '../plugins/railOrder'
 import { useValue } from '../plugins/sdk'
 import { PluginBarButton } from './PluginBarButton'
+import { ScrollHints } from './ScrollHints'
 import { Icon } from './icons'
 import { NavGlyph } from './navGlyphs'
 import { SortableList, droppedBeside, onlyVertical, useSortableItem } from './Sortable'
@@ -116,6 +117,7 @@ export function SectionRail({
   const opener = useRef<HTMLElement | null>(null)
   const restoreFocus = useRef(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const pluginsRef = useRef<HTMLDivElement>(null)
 
 
   useLayoutEffect(() => {
@@ -245,10 +247,15 @@ export function SectionRail({
             const drop = droppedBeside(shownPluginIds, event)
             if (drop) setPluginRail(movePluginPage(pluginRail, presentPluginIds, drop.from, drop.target, drop.position))
           }}>
-            <div className="rail-sections rail-plugins" role="group" aria-label={t('Plugin pages')}>
-              {shownPlugins.map(page => (
-                <PluginRailButton key={page.id} page={page} current={pageOpen(page)} onSelect={() => onPluginPage?.(page.path)} />
-              ))}
+            {/* Many pages scroll in their own frame, with chevrons that say more are past an end, so the
+                sections above and Settings below stay in reach (issue 1960). */}
+            <div className="rail-plugins-frame">
+              <div ref={pluginsRef} className="rail-sections rail-plugins" role="group" aria-label={t('Plugin pages')}>
+                {shownPlugins.map(page => (
+                  <PluginRailButton key={page.id} page={page} current={pageOpen(page)} onSelect={() => onPluginPage?.(page.path)} />
+                ))}
+              </div>
+              <ScrollHints scroller={pluginsRef} />
             </div>
           </SortableList>
         ) : null}
