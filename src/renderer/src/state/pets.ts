@@ -127,6 +127,31 @@ export function petRow(info: PetInfo, state: PetState): { row: number; frames: n
   return { row: Math.max(0, indexOf('idle')), frames: Math.max(1, count('idle')) }
 }
 
+/**
+ * The row a pet walks with, going `dir` (1 right, -1 left): a petdex sheet's own `running-right` / `running-left` rows
+ * face their way already (Hermes Desktop's roamWalkRow); a sheet without them runs in place on its `running` row,
+ * drawn facing left, so going right it's mirrored.
+ */
+export function petWalk(info: PetInfo, dir: 1 | -1): { row: number; frames: number; mirror: boolean } {
+  const rows = info.stateRows?.length ? info.stateRows : DEFAULT_STATE_ROWS
+  const fallback = Math.max(1, info.framesPerState ?? 6)
+  const named = (name: string) => {
+    const row = rows.indexOf(name)
+    if (row < 0) return null
+    return { row, frames: Math.max(1, info.framesByRow?.[name] ?? info.framesByState?.[name] ?? info.framesByState?.run ?? fallback) }
+  }
+  const right = named('running-right')
+  const left = named('running-left')
+  if (dir > 0) {
+    if (right) return { ...right, mirror: false }
+    if (left) return { ...left, mirror: true }
+  } else {
+    if (left) return { ...left, mirror: false }
+    if (right) return { ...right, mirror: true }
+  }
+  return { ...petRow(info, 'run'), mirror: dir > 0 }
+}
+
 /** A bot's pet, by dashboard (empty: the one on screen) and profile. */
 export const petKey = (host: string | undefined, profile: string | null | undefined) => `${host ?? ''}\n${(profile || 'default').toLowerCase()}`
 
