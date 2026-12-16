@@ -122,6 +122,7 @@ import { dropFromSavedOrder, PREFS_PATH } from './state/pinnedOrder'
 import { useKeptBeside } from './state/useKeptBeside'
 import { useFollowUps, usePredictions } from './state/usePredictions'
 import { SummaryHost } from './state/useStepSummaries'
+import { PRESENTATION_PROMPT } from '@shared/livePresentation'
 import { chatDraft, claimedDraftKey, composerDrafts } from './state/composerDrafts'
 import { dropHost } from './state/composerHistory'
 import { openElsewhereMessage, owner } from './state/chatTakeover'
@@ -4773,7 +4774,18 @@ function Shell({
         ) : section === 'plugin' ? (
           <HermesPluginPage path={pluginPath} />
         ) : section === 'pages' ? (
-          <LivePages connected={connected} stores={pageStores} served={livePages.own} farHosts={livePages.far} />
+          <LivePages
+            connected={connected}
+            stores={pageStores}
+            served={livePages.own}
+            farHosts={livePages.far}
+            onCreatePresentation={() => {
+              // A new chat with the request in its composer, unsent, as the phone's Create presentation.
+              setSelected({ id: null, profile: newChatBot(), draft: ++draftCount.current })
+              setSection('chats')
+              setQuote(quoteRequest({ draft: PRESENTATION_PROMPT }))
+            }}
+          />
         ) : section === 'artifacts' ? (
           <main className="needs artifacts-section">
             <div className="needs-inner">

@@ -71758,8 +71758,7 @@
     "tr": "Bailian (百炼) Token Plan ile Qwen, planın kendi sesleriyle konuşur (Hermes sunucun başka bir ses belirlemedikçe longanqian) ve görüntü görmez. Plan kısa ömürlü bir kimlik bilgisi veremezse bu bilgisayar arama için plan anahtarını kullanır.",
     "zh-Hans": "使用百炼 Token Plan 时，Qwen 用套餐自带的音色说话（默认 longanqian，除非你的 Hermes 服务器另行设置），且看不到图片。如果套餐无法签发短期凭证，这台电脑会在通话中使用套餐密钥。",
     "zh-Hant": "使用百煉 Token Plan 時，Qwen 以方案內建的音色說話（預設 longanqian，除非你的 Hermes 伺服器另行設定），且看不到圖片。如果方案無法簽發短期憑證，這台電腦會在通話中使用方案金鑰。"
-  }
-,
+  },
   "Hatching a pet for {bot} on another Hermes. Switch back to that Hermes to continue.": {
     "de": "Ein Mascottchen für {bot} wird auf einem anderen Hermes ausgebrütet. Wechsle zu diesem Hermes zurück, um fortzufahren.",
     "es": "Incubando una mascota para {bot} en otro Hermes. Vuelve a ese Hermes para continuar.",
@@ -71774,5 +71773,80 @@
     "tr": "{bot} için bir evcil hayvan başka bir Hermes'te çıkarılıyor. Devam etmek için o Hermes'e dönün.",
     "zh-Hans": "正在另一台 Hermes 上为 {bot} 孵化宠物。请切回那台 Hermes 以继续。",
     "zh-Hant": "正在另一台 Hermes 上為 {bot} 孵化寵物。請切回那台 Hermes 以繼續。"
+  },
+  "Create presentation": {
+    "de": "Präsentation erstellen",
+    "es": "Crear presentación",
+    "fr": "Créer une présentation",
+    "id": "Buat presentasi",
+    "it": "Crea presentazione",
+    "ja": "プレゼンテーションを作成",
+    "ko": "프레젠테이션 만들기",
+    "pl": "Utwórz prezentację",
+    "pt-BR": "Criar apresentação",
+    "ru": "Создать презентацию",
+    "tr": "Sunum oluştur",
+    "zh-Hans": "创建演示文稿",
+    "zh-Hant": "建立簡報"
+  },
+  "Present slides": {
+    "de": "Folien präsentieren",
+    "es": "Presentar diapositivas",
+    "fr": "Présenter les diapositives",
+    "id": "Tampilkan slide",
+    "it": "Mostra diapositive",
+    "ja": "スライドを表示",
+    "ko": "슬라이드 발표",
+    "pl": "Wyświetl slajdy",
+    "pt-BR": "Apresentar slides",
+    "ru": "Показать слайды",
+    "tr": "Slaytları sun",
+    "zh-Hans": "放映幻灯片",
+    "zh-Hant": "播放投影片"
+  },
+  "Previous slide": {
+    "de": "Vorherige Folie",
+    "es": "Diapositiva anterior",
+    "fr": "Diapositive précédente",
+    "id": "Slide sebelumnya",
+    "it": "Diapositiva precedente",
+    "ja": "前のスライド",
+    "ko": "이전 슬라이드",
+    "pl": "Poprzedni slajd",
+    "pt-BR": "Slide anterior",
+    "ru": "Предыдущий слайд",
+    "tr": "Önceki slayt",
+    "zh-Hans": "上一张幻灯片",
+    "zh-Hant": "上一張投影片"
+  },
+  "Next slide": {
+    "de": "Nächste Folie",
+    "es": "Diapositiva siguiente",
+    "fr": "Diapositive suivante",
+    "id": "Slide berikutnya",
+    "it": "Diapositiva successiva",
+    "ja": "次のスライド",
+    "ko": "다음 슬라이드",
+    "pl": "Następny slajd",
+    "pt-BR": "Próximo slide",
+    "ru": "Следующий слайд",
+    "tr": "Sonraki slayt",
+    "zh-Hans": "下一张幻灯片",
+    "zh-Hant": "下一張投影片"
+  },
+  "Slide": {
+    "de": "Folie",
+    "es": "Diapositiva",
+    "fr": "Diapositive",
+    "id": "Slide",
+    "it": "Diapositiva",
+    "ja": "スライド",
+    "ko": "슬라이드",
+    "pl": "Slajd",
+    "pt-BR": "Slide",
+    "ru": "Слайд",
+    "tr": "Slayt",
+    "zh-Hans": "幻灯片",
+    "zh-Hant": "投影片"
   }
 }
