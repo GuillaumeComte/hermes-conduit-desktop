@@ -260,6 +260,9 @@ describe('clips Hermes 1.0.4 sent natively', () => {
     expect(previewText("[The user attached an audio file at: /tmp/memo.m4a] What's in this attachment?")).toBe('memo.m4a')
     expect(previewText('[Audio attached at: /c/clip_song.mp3 | 3.1s]')).toBe('clip_song.mp3')
     expect(previewText('[Video attached at: /c/w.mov | 4s] [Video frames from /c/w.mov | 1 frames] [screenshot detail=high] Here')).toBe('Here')
+    expect(
+      previewText("[The user sent an audio file attachment: 'memo.m4a'. It is saved at: /tmp/memo.m4a. Its content is not inlined here. Ask for it.] What's in this attachment?")
+    ).toBe('memo.m4a')
     // Cut off inside a hint: never the markup, the chat's name instead (or a whole clip before it).
     expect(previewText('[Audio attached at: /root/.hermes/cache/images/clip_s')).toBe('')
     expect(previewText('[Audio attached at: /c/a.mp3 | 1s] [Video attached at: /c/clip_w')).toBe('a.mp3')
