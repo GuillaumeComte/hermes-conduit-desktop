@@ -117,7 +117,7 @@ export function DockedRoom({ request }: { request: DockedRoomRequest }) {
             key={room.roomId}
             room={room}
             storesFiles={caps.includes(ROOM_FILES_CAPABILITY)}
-            people={{ canSetChoices: caps.includes(ROOM_RULES_CAPABILITY), freeBusy: invites.freeBusy, canLeave: caps.includes(ROOM_LEAVE_CAPABILITY), onChanged: () => void rooms.refresh() }}
+            people={{ canSetChoices: caps.includes(ROOM_RULES_CAPABILITY), freeBusy: invites.freeBusy, canLeave: caps.includes(ROOM_LEAVE_CAPABILITY), onChanged: () => rooms.refresh() }}
             readsStoredFiles={caps.includes(ROOM_FILE_PICTURES_CAPABILITY)}
             opensStoredFiles={caps.includes(ROOM_FILE_READS_CAPABILITY)}
             looks={looks.looks[room.roomId]}
