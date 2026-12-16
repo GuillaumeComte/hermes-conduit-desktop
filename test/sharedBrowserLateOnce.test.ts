@@ -40,6 +40,7 @@ vi.mock('../src/main/sharedBrowser', () => ({
     lookingAway = vi.fn(() => false)
     claims = vi.fn()
     drives = vi.fn()
+    release = vi.fn()
     hands = vi.fn()
     paused = vi.fn(() => false)
     marking = vi.fn(() => false)
