@@ -17399,8 +17399,9 @@ button.rail-brand-button:hover {
   }
 }
 
-/* Only the strip gives way when the rail runs short; the rail's own buttons and dot keep their size. */
-.rail:has(> .rail-faces) > :not(.rail-faces, .spacer) {
+/* Only the faces strip and the plugin pages' frame give way when the rail runs short, with the strip on the
+   rail or not; the rail's own buttons, sections and dot keep their size. */
+.rail > :not(.rail-faces, .rail-plugins-frame, .spacer) {
   flex-shrink: 0;
 }
 
