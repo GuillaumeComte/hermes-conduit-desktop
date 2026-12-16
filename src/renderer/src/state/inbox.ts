@@ -1,3 +1,4 @@
+import { includedInAll } from './profileGroups'
 /**
  * Hermes scheduled-job Inbox (`cron/inbox.py`, `gateway/session_inbox.py`):
  * profile-scoped finished (and running) cron runs delivered with `--deliver inbox`,
@@ -86,6 +87,26 @@ export function mergeInboxLists(lists: readonly { profile: string; response: Inb
 }
 
 /** The `profile` an Inbox RPC names: none for the default profile's store. */
+/**
+ * The profiles the Inbox's scheduled jobs are read from: the Chats list's profile, or under All the main profile
+ * (as `default`, which reads the dashboard's own store) and every other profile All lists, each once whatever its
+ * case. The main profile's bot, by either name, is that `default` (hermes-conduit issue 4615).
+ */
+export function inboxProfilesFor(
+  chatProfile: string | null | undefined,
+  bots: { name: string; isDefault?: boolean }[],
+  leftOut: string[]
+): string[] {
+  if (chatProfile) return [chatProfile]
+  const main = new Set(bots.filter(bot => bot.isDefault).map(bot => bot.name.toLowerCase()))
+  const profiles = ['default']
+  for (const name of includedInAll(bots.map(bot => bot.name), leftOut)) {
+    if (main.has(name.toLowerCase()) || name.toLowerCase() === 'default') continue
+    if (!profiles.some(p => p.toLowerCase() === name.toLowerCase())) profiles.push(name)
+  }
+  return profiles
+}
+
 export function inboxRpcProfile(profile: string | null | undefined): string | null {
   const name = (profile ?? '').trim()
   return name && name !== 'default' ? name : null

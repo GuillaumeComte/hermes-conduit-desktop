@@ -3,6 +3,7 @@ import { act, createElement, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  inboxProfilesFor,
   applyInboxError,
   applyInboxList,
   applyInboxUnsupported,
@@ -348,5 +349,31 @@ describe('All profiles', () => {
     expect(calls.find(([m]) => m === 'inbox.read')?.[1]).toEqual({ session_id: 'r1', read: true, profile: 'rei' })
     root.unmount()
     host.remove()
+  })
+})
+
+describe("the Inbox's profiles under All (issue 4615)", () => {
+  it('reads the main profile once, by either name, and each other profile All lists once', () => {
+    const bots = [
+      { name: 'default', isDefault: true },
+      { name: 'rei', isDefault: false },
+      { name: 'Rei', isDefault: false },
+      { name: 'asuka', isDefault: false }
+    ]
+    expect(inboxProfilesFor(null, bots, [])).toEqual(['default', 'rei', 'asuka'])
+    expect(inboxProfilesFor(null, [{ name: 'hermes', isDefault: true }, { name: 'rei' }], [])).toEqual(['default', 'rei'])
+    expect(inboxProfilesFor(null, bots, ['asuka'])).toEqual(['default', 'rei'])
+    expect(inboxProfilesFor(null, [{ name: 'default', isDefault: true }], [])).toEqual(['default'])
+    expect(inboxProfilesFor('rei', bots, [])).toEqual(['rei'])
+  })
+
+  it('Show in All changing says so in this window', async () => {
+    const { writeLeftOut, LEFT_OUT_EVENT } = await import('../src/renderer/src/state/profileGroups')
+    const heard = vi.fn()
+    window.addEventListener(LEFT_OUT_EVENT, heard)
+    writeLeftOut(['rei'])
+    writeLeftOut([])
+    window.removeEventListener(LEFT_OUT_EVENT, heard)
+    expect(heard).toHaveBeenCalledTimes(2)
   })
 })

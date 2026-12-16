@@ -157,7 +157,11 @@ export function writeLeftOut(profiles: string[]): void {
   } catch {
     // Kept for this window only.
   }
+  window.dispatchEvent(new Event(LEFT_OUT_EVENT))
 }
+
+/** Sent in this window when Show in All changes, so what reads it (the Inbox's profiles) reads it again. */
+export const LEFT_OUT_EVENT = 'conduit-left-out'
 
 /**
  * The profiles New Chat offers under All, as the phone's "New chat in" menu
