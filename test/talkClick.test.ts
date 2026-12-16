@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gate, matchInstant, parseChord, planIntent, pointerInWindow, routeUtterance } from '../src/shared/talkClick'
+import { gate, matchInstant, parseChord, planIntent, routeUtterance } from '../src/shared/talkClick'
 import { runTalk, type TalkMemory } from '../src/main/talkClick'
 import { Executor, type DriverClient } from '../src/main/pcExecutor'
 import type { ToolResult } from '../src/main/pcDriver'
@@ -42,20 +42,14 @@ describe('Talk, it clicks: the instant grammar', () => {
 
 describe('Talk, it clicks: planning', () => {
   const frame = { width: 800, height: 600 }
-  it('scrolls at the pointer, else the middle; a click needs the pointer', () => {
-    expect(planIntent({ kind: 'scroll', notches: 3 }, frame, [10, 20])).toEqual([
-      { action: 'scroll', args: { coordinate: [10, 20], direction: 'down', amount: 3, delivery_mode: 'foreground' } }
+  it('scrolls around the window centre and refuses an unidentified click', () => {
+    expect(planIntent({ kind: 'scroll', notches: 3 }, frame)).toEqual([
+      { action: 'scroll', args: { coordinate: [400, 300], direction: 'down', amount: 3, delivery_mode: 'foreground' } }
     ])
-    expect(planIntent({ kind: 'scroll', notches: -3 }, frame, [900, 20])[0]!.args.coordinate).toEqual([400, 300])
-    expect(planIntent({ kind: 'scroll', notches: 0, pages: 1 }, frame, null)[0]!.args.amount).toBe(4)
-    expect(() => planIntent({ kind: 'click', button: 'left', count: 1 }, frame, null)).toThrow(/Point at what to click/)
-    expect(planIntent({ kind: 'click', button: 'left', count: 2 }, frame, [5, 6])).toEqual([{ action: 'double_click', args: { coordinate: [5, 6] } }])
+    expect(planIntent({ kind: 'scroll', notches: 0, pages: 1 }, frame)[0]!.args.amount).toBe(4)
+    expect(() => planIntent({ kind: 'click', button: 'left', count: 1 }, frame)).toThrow(/target control/)
   })
 
-  it('maps the pointer into the window’s pixels', () => {
-    expect(pointerInWindow({ x: 150, y: 80 }, { x: 100, y: 50, width: 400, height: 300 }, { width: 800, height: 600 })).toEqual([100, 60])
-    expect(pointerInWindow({ x: 50, y: 80 }, { x: 100, y: 50, width: 400, height: 300 }, { width: 800, height: 600 })).toBeNull()
-  })
 })
 
 describe('Talk, it clicks: the gate', () => {
@@ -104,7 +98,6 @@ class FakeDriver implements DriverClient {
 
 const deps = (driver: FakeDriver, mode: 'dry-run' | 'live', more: Record<string, unknown> = {}) => ({
   executor: new Executor(driver, 'darwin'),
-  driver,
   session: 'talk',
   app: 'Fixture',
   mode,
@@ -165,7 +158,7 @@ describe('Talk, it clicks: running', () => {
   it('refuses unidentified pointer clicks and remembers a scroll for "again"', async () => {
     const driver = new FakeDriver()
     const memory: TalkMemory = { lastScroll: null }
-    expect(await runTalk('click', deps(driver, 'live', { pointer: { x: 150, y: 125 }, memory }))).toMatchObject({ ok: false })
+    expect(await runTalk('click', deps(driver, 'live', { memory }))).toMatchObject({ ok: false })
     expect(driver.calls).toEqual([])
     let t = 1000
     await runTalk('scroll down 4', deps(driver, 'live', { memory, now: () => t }))

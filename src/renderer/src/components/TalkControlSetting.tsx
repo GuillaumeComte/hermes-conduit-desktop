@@ -81,7 +81,7 @@ export function TalkControlSetting({ host }: { host: string }) {
   }
   return (
     <>
-      <dt>{t('Talk, it clicks')}</dt>
+      <dt data-setting="browser.pcTalk">{t('Talk, it clicks')}</dt>
       <dd>
         <p className="meta">{t('Hold to record. Audio goes to Hermes dictation. Review the words and preview before running.')}</p>
         <label>
@@ -89,7 +89,7 @@ export function TalkControlSetting({ host }: { host: string }) {
           <input type="text" maxLength={120} value={app} disabled={busy} placeholder="Safari"
             onChange={event => { setApp(event.target.value); setPreview(null) }} />
         </label>
-        <button type="button" aria-pressed={phase === 'opening' || phase === 'listening'}
+        <button className="secondary" type="button" aria-pressed={phase === 'opening' || phase === 'listening'}
           aria-disabled={!host || busy || phase === 'transcribing'}
           onPointerDown={event => {
             if (event.button !== 0 || !event.isPrimary) return
@@ -113,15 +113,15 @@ export function TalkControlSetting({ host }: { host: string }) {
           onBlur={capture.cancelHold}>
           {phase === 'opening' || phase === 'listening' ? t('Release to transcribe') : phase === 'transcribing' ? t('Transcribing') : t('Hold to talk')}
         </button>
-        {phase !== 'idle' && <button type="button" onClick={capture.cancel}>{t('Cancel')}</button>}
+        {phase !== 'idle' && <button className="secondary" type="button" onClick={capture.cancel}>{t('Cancel')}</button>}
         <label>
           {t('Command')}
           <textarea maxLength={2100} value={command} disabled={busy || phase !== 'idle'}
             onChange={event => { setCommand(event.target.value); setPreview(null) }} />
         </label>
-        <button type="button" disabled={!app.trim() || !command.trim() || busy || phase !== 'idle'} onClick={() => void invoke('dry-run')}>{t('Preview')}</button>
-        <button type="button" disabled={!preview || busy || phase !== 'idle'} onClick={() => void invoke('live')}>{t('Run')}</button>
-        {busy && <button type="button" onClick={() => window.conduit.pcControl.stop()}>{t('Stop')}</button>}
+        <button className="secondary" type="button" disabled={!app.trim() || !command.trim() || busy || phase !== 'idle'} onClick={() => void invoke('dry-run')}>{t('Preview')}</button>
+        <button className="primary" type="button" disabled={!preview || busy || phase !== 'idle'} onClick={() => void invoke('live')}>{t('Run')}</button>
+        {busy && <button className="secondary" type="button" onClick={() => window.conduit.pcControl.stop()}>{t('Stop')}</button>}
         <p className="meta" role="status">{result}</p>
       </dd>
     </>

@@ -222,17 +222,11 @@ export function routeUtterance(text: string, options: Parameters<typeof matchIns
 
 export class InstantError extends Error {}
 
-/**
- * The Control from Hermes actions for an intent, on a captured window `frame`
- * pixels big. `pointer` is the user's pointer in that window's pixels, or null
- * when it isn't over it: scrolls then land at the window's centre, and a click
- * refuses (the user points at what to click).
- */
-export function planIntent(intent: TalkIntent, frame: { width: number; height: number }, pointer: [number, number] | null): TalkAction[] {
+/** Plans actions for the captured window. Scrolls land at its centre. */
+export function planIntent(intent: TalkIntent, frame: { width: number; height: number }): TalkAction[] {
   const { width, height } = frame
   if (!(width > 0 && height > 0)) throw new InstantError('No window was captured yet.')
-  if (pointer && !(pointer[0] >= 0 && pointer[0] < width && pointer[1] >= 0 && pointer[1] < height)) pointer = null
-  const at: [number, number] = pointer ?? [Math.floor(width / 2), Math.floor(height / 2)]
+  const at = [Math.floor(width / 2), Math.floor(height / 2)]
   const scroll = (notches: number): TalkAction[] => [
     {
       action: 'scroll',
@@ -259,27 +253,8 @@ export function planIntent(intent: TalkIntent, frame: { width: number; height: n
     case 'open':
       return [{ action: 'launch_app', args: { app: intent.name } }]
     case 'click':
-      if (!pointer) throw new InstantError('Point at what to click, then say “click”: the pointer isn’t over the window.')
-      return [
-        {
-          action: intent.count === 2 ? 'double_click' : intent.button === 'right' ? 'right_click' : 'click',
-          args: { coordinate: pointer }
-        }
-      ]
+      throw new InstantError('Pointer clicks are unavailable until the target control can be identified.')
   }
-}
-
-/** A global screen point in a captured window's pixels, or null outside it. */
-export function pointerInWindow(
-  point: { x: number; y: number },
-  bounds: { x: number; y: number; width: number; height: number },
-  frame: { width: number; height: number }
-): [number, number] | null {
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y) || !(bounds.width > 0 && bounds.height > 0)) return null
-  const lx = point.x - bounds.x
-  const ly = point.y - bounds.y
-  if (lx < 0 || ly < 0 || lx >= bounds.width || ly >= bounds.height) return null
-  return [Math.floor((lx * frame.width) / bounds.width), Math.floor((ly * frame.height) / bounds.height)]
 }
 
 // ---- The gate --------------------------------------------------------------

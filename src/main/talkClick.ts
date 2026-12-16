@@ -10,7 +10,7 @@
  * confirm, never runs a deny, and stops at the first action that fails or when
  * `stillCurrent` says a Stop came in.
  */
-import type { DriverClient, PcAction, PcResult } from './pcExecutor'
+import type { PcAction, PcResult } from './pcExecutor'
 import { describeAction, gate, InstantError, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
 
 export type TalkMode = 'dry-run' | 'live'
@@ -43,13 +43,10 @@ export interface TalkMemory {
 
 export interface TalkDeps {
   executor: { run(session: string, request: PcAction): Promise<PcResult> }
-  driver: DriverClient
   session: string
   /** The app to act in ('' for the front window). */
   app: string
   mode: TalkMode
-  /** The user's pointer, in global screen points, when known. */
-  pointer?: { x: number; y: number } | null
   /** Asked before a confirm action runs live; a throw or no answer is a no. */
   confirm?: (step: TalkStep, app: string) => Promise<boolean>
   /** False once a Stop came in since the request started. */
@@ -85,7 +82,7 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
   }
   let actions: TalkAction[]
   try {
-    actions = planIntent(intent, frame, null)
+    actions = planIntent(intent, frame)
   } catch (error) {
     if (error instanceof InstantError) return { route: 'instant', mode: deps.mode, app, steps: [], ok: false, message: error.message }
     throw error
