@@ -1181,7 +1181,8 @@ export class Production extends EventEmitter {
       const len = c?.frames ? `, ${mmss(c.frames / fps)} long at ${fps} fps` : ''
       out.push(`The Working Cut has ${plural(items.length, 'shot')}${len}; ${approved} approved by ${this.person}, ${items.length - approved} not yet.`)
     } else if (plan.scenes.length) out.push(`The plan lists ${plural(plan.scenes.length, 'scene')}; none is in the Working Cut yet.`)
-    else out.push('Nothing is made yet: the plan has no scenes.')
+    // with approved work waiting, the lag lines say there's no Cut yet instead
+    else if (!this.s.shelf.some(e => e.approved && !e.declined)) out.push('Nothing is made yet: the plan has no scenes.')
     const ap = this.s.cuts.approved
     if (ap?.items.length) out.push(`${cap(this.person)} approved a Cut of ${plural(ap.items.length, 'shot')} on ${new Date(ap.at).toISOString().slice(0, 10)}.`)
     out.push(plan.music ? `Music: ${basename(plan.music)}.` : 'No music yet.')
@@ -1219,8 +1220,9 @@ export class Production extends EventEmitter {
   /**
    * Where the Cut lags behind what was approved (Eric, 2026-12-16: nothing told the agent to keep the Stage and the Cut
    * up to date): a shot or sound that plays an older version of a slot than one approved, and approved footage, sound
-   * or a still given for a shot that nothing in the plan plays. Each a plain line; none when the Cut is in step. A still
-   * nobody asked for on a shot, or one a beat leans on, is a reference, not a shot, so it's never counted.
+   * or a still given for a shot that nothing in the plan plays; or no Cut at all while something is approved. Each a
+   * plain line; none when the Cut is in step. A still nobody asked for on a shot, or one a beat leans on, is a
+   * reference, not a shot, so it's never counted as unplayed (but it does count as approved work with no Cut).
    */
   outOfStep(): string[] {
     const plan = this.plan()
@@ -1261,7 +1263,16 @@ export class Production extends EventEmitter {
       // its kind is its file's extension
       return NEED_FILE.video.includes(e.kind) || NEED_FILE.audio.includes(e.kind) || forShot.has(slot)
     })
-    if (idle.length) out.push(`Approved and not in the Cut: ${idle.slice(0, 8).map(x => `“${x}”`).join(', ')}${idle.length > 8 ? ` and ${idle.length - 8} more` : ''}.`)
+    const named = (slots: string[]) => `${slots.slice(0, 8).map(x => `“${x}”`).join(', ')}${slots.length > 8 ? ` and ${slots.length - 8} more` : ''}`
+    const approved = new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))
+    // nothing in the plan at all while there's approved work to put there: not behind, missing (Eric, 2026-12-16)
+    if (!plan.scenes.length && approved.size) {
+      const beats = this.board().length
+      const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+      out.push(
+        `There's no Cut yet: the plan has no shots, though ${this.person} approved ${plural(approved.size, 'shelf asset')} (${named([...approved])})${beats ? ` and the shot list has ${plural(beats, 'shot')}` : ''}. Make the Cut from them.`
+      )
+    } else if (idle.length) out.push(`Approved and not in the Cut: ${named(idle)}.`)
     return out
   }
 
@@ -4104,8 +4115,8 @@ export class Production extends EventEmitter {
       // only while nothing came since: later words (or a page the agent wrote) counted on from this one already
       const now = this.s.agents[agentId]
       if (now && this.planTurns.get(agentId) === turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 1) - 1
-      // a note that didn't go out is told with the next words
-      if (now && behind && now.stepTold === (told || undefined)) now.stepTold = before
+      // what didn't go out (a note, or that the lag cleared) is told with the next words
+      if (now && now.stepTold === (told || undefined)) now.stepTold = before
       this.chatLine(agentId, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
     } else {
       this.push()
