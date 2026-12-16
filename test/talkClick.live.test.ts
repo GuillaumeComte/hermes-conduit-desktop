@@ -96,7 +96,7 @@ describe.skipIf(!enabled)('Talk, it clicks on a real window', () => {
     expect(front()).toBe(was)
   }, 30_000)
 
-  it('clicks where the pointer is over the fixture’s button', async () => {
+  it('refuses an unidentified click over the fixture’s button', async () => {
     const window = (await fixtureWindow())!
     // The button sits 20..140 x 60..100 in the page; the page starts under the title bar (28 pt).
     const pointer = { x: window.bounds.x + 80, y: window.bounds.y + 28 + 80 }
@@ -104,8 +104,8 @@ describe.skipIf(!enabled)('Talk, it clicks on a real window', () => {
     await settle()
     const now = await title()
     log('live click', { ok: run.ok, message: run.message, action: run.steps[0]?.action, title: now })
-    expect(run.ok).toBe(true)
-    expect(now).toContain('clicks=1')
+    expect(run.ok).toBe(false)
+    expect(now).toContain('clicks=0')
   }, 30_000)
 
   it('scrolls the fixture', async () => {

@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os'
 import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
+  PAGE_STARTERS,
   START_HERE,
   STILL,
   STUDIO_FPS,
@@ -228,7 +229,11 @@ export const MAX_IDEA = 600
 const FACTS_EVERY_MS = 5000
 /** Most of Start here studio_join hands over; the rest is a page read away. */
 const HANDOVER_CHARS = 20_000
+/** The person's words in the Room between nudges to write the Plan down, counted since the agent last wrote a page. */
+export const PLAN_NUDGE_EVERY = 3
 const AUDIO_FILE = /\.(mp3|wav|m4a|aac|ogg|flac)$/i
+/** Why a poke failed when it threw: an Error's message, or what was thrown if it wasn't one. */
+const pokeReason = (e: unknown): string => (e as { message?: string } | null | undefined)?.message || String(e)
 
 export interface ProductionDeps {
   folder: string
@@ -341,6 +346,7 @@ export class Production extends EventEmitter {
     for (const d of ['renders', 'frames', 'parts', 'cuts', 'shelf']) mkdirSync(join(this.data, d), { recursive: true })
     this.s = this.load()
     this.pages = new Pages(this.folder, this.data, this.now)
+    this.seedPlanWrote()
     if (deps.watch !== false) this.startWatch()
   }
 
@@ -1177,7 +1183,8 @@ export class Production extends EventEmitter {
       const len = c?.frames ? `, ${mmss(c.frames / fps)} long at ${fps} fps` : ''
       out.push(`The Working Cut has ${plural(items.length, 'shot')}${len}; ${approved} approved by ${this.person}, ${items.length - approved} not yet.`)
     } else if (plan.scenes.length) out.push(`The plan lists ${plural(plan.scenes.length, 'scene')}; none is in the Working Cut yet.`)
-    else out.push('Nothing is made yet: the plan has no scenes.')
+    // with approved work waiting, the lag lines say there's no Cut yet instead
+    else if (!this.s.shelf.some(e => e.approved && !e.declined)) out.push('Nothing is made yet: the plan has no scenes.')
     const ap = this.s.cuts.approved
     if (ap?.items.length) out.push(`${cap(this.person)} approved a Cut of ${plural(ap.items.length, 'shot')} on ${new Date(ap.at).toISOString().slice(0, 10)}.`)
     out.push(plan.music ? `Music: ${basename(plan.music)}.` : 'No music yet.')
@@ -1204,10 +1211,70 @@ export class Production extends EventEmitter {
       return e && !e.approved && !e.declined
     }).length
     if (unseen) out.push(`${plural(unseen, 'shelf asset')} waiting for ${this.person}’s review.`)
+    out.push(...this.outOfStep())
     const agents = Object.values(this.s.agents).map(a => a.name)
     if (agents.length) out.push(`Agents on this film: ${[...new Set(agents)].join(', ')}.`)
     const others = this.pages.names().filter(n => n.toLowerCase() !== START_HERE.toLowerCase())
     if (others.length) out.push(`Other pages in the Plan: ${others.join(', ')}.`)
+    return out
+  }
+
+  /**
+   * Where the Cut lags behind what was approved (Eric, 2026-12-16: nothing told the agent to keep the Stage and the Cut
+   * up to date): a shot or sound that plays an older version of a slot than one approved, and approved footage, sound
+   * or a still given for a shot that nothing in the plan plays; or no Cut at all while something is approved. Each a
+   * plain line; none when the Cut is in step. A still nobody asked for on a shot, or one a beat leans on, is a
+   * reference, not a shot, so it's never counted as unplayed (but it does count as approved work with no Cut).
+   */
+  outOfStep(): string[] {
+    const plan = this.plan()
+    const shelfOf = (f: string | null | undefined) => {
+      if (!f) return undefined
+      const abs = resolve(isAbsolute(f) ? f : join(this.folder, f))
+      return this.s.shelf.find(e => samePath(resolve(e.file), abs, this.folds))
+    }
+    const uses: { what: string; e: ShelfItem }[] = []
+    for (const sc of plan.scenes) {
+      const e = shelfOf(sc.file)
+      if (e) uses.push({ what: `Shot ${sc.id}`, e })
+      // a clip layered over the shot plays too
+      for (const op of sc.ops ?? []) {
+        const l = op.op === 'layer' ? shelfOf(op.file) : undefined
+        if (l) uses.push({ what: `The layer on shot ${sc.id}`, e: l })
+      }
+    }
+    const music = shelfOf(plan.music)
+    if (music) uses.push({ what: 'The music', e: music })
+    for (const a of plan.audio ?? []) {
+      const e = shelfOf(a.file)
+      if (e) uses.push({ what: `The sound ${a.id ?? basename(a.file)}`, e })
+    }
+    const out: string[] = []
+    const newest = (slot: string) =>
+      this.s.shelf.filter(e => e.slot === slot && e.approved && !e.declined).sort((a, b) => b.version - a.version)[0]
+    for (const u of uses) {
+      const n = newest(u.e.slot)
+      if (n && n.version > u.e.version) out.push(`${u.what} plays version ${u.e.version} of “${u.e.slot}”; ${this.person} approved version ${n.version}.`)
+    }
+    const played = new Set(uses.map(u => u.e.slot))
+    const refs = new Set(this.board().flatMap(b => b.refs ?? []))
+    const forShot = new Set(this.needs().filter(n => n.beat && n.filled).map(n => n.slot))
+    const idle = [...new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))].filter(slot => {
+      if (played.has(slot) || refs.has(slot)) return false
+      const e = newest(slot)!
+      // its kind is its file's extension
+      return NEED_FILE.video.includes(e.kind) || NEED_FILE.audio.includes(e.kind) || forShot.has(slot)
+    })
+    const named = (slots: string[]) => `${slots.slice(0, 8).map(x => `“${x}”`).join(', ')}${slots.length > 8 ? ` and ${slots.length - 8} more` : ''}`
+    const approved = new Set(this.s.shelf.filter(e => e.approved && !e.declined).map(e => e.slot))
+    // nothing in the plan at all while there's approved work to put there: not behind, missing (Eric, 2026-12-16)
+    if (!plan.scenes.length && approved.size) {
+      const beats = this.board().length
+      const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+      out.push(
+        `There's no Cut yet: the plan has no shots, though ${this.person} approved ${plural(approved.size, 'shelf asset')} (${named([...approved])})${beats ? ` and the shot list has ${plural(beats, 'shot')}` : ''}. Make the Cut from them.`
+      )
+    } else if (idle.length) out.push(`Approved and not in the Cut: ${named(idle)}.`)
     return out
   }
 
@@ -1277,9 +1344,16 @@ export class Production extends EventEmitter {
   }
 
   /** Someone writes a page: an agent (by its name) or the person ('you', with the text they started from). */
-  writePage(by: string, name: string, text: string, o: { append?: boolean; base?: string } = {}): { page: string; created: boolean } {
+  writePage(by: string, name: string, text: string, o: { append?: boolean; base?: string; agent?: string } = {}): { page: string; created: boolean } {
     const facts = this.facts()
     const r = o.append ? this.pages.append(name, text, by, { facts }) : this.pages.write(name, text, by, { facts, base: o.base })
+    // the agent that wrote it starts its count toward the next nudge again (another of the same name doesn't)
+    const writer = o.agent ? this.s.agents[o.agent] : undefined
+    if (writer) {
+      writer.planSaid = 0
+      writer.planWrote = true
+      this.planDeliveredAt(writer.id, this.planTurn(writer.id))
+    }
     this.log(`${by === 'you' ? cap(this.person) : by} ${r.created ? 'started' : o.append ? 'added to' : 'changed'} ${r.name}`)
     this.push()
     return { page: r.name, created: r.created }
@@ -3117,7 +3191,12 @@ export class Production extends EventEmitter {
       // before the poke: Claude's poke resolves on its first words, which belong under this line
       const shown = roomTalk(a) === 'stream' && (answer !== undefined || ns.some(x => !x.pokes))
       if (shown) this.chatLine(a.id, 'studio', answer !== undefined ? `You answered on ${n.id}` : `Sent ${n.batch ?? n.id}: ${ns.length} change${ns.length > 1 ? 's' : ''}`)
-      const r = await this.deps.reach.poke(a, text)
+      let r: { ok: boolean; why?: string }
+      try {
+        r = await this.deps.reach.poke(a, text)
+      } catch (e) {
+        r = { ok: false, why: pokeReason(e) }
+      }
       ns.forEach(x => (x.pokes = (x.pokes || 0) + 1))
       set(r.ok ? 'sent to the session' : `queued (${r.why}); the agent gets it when it next checks`)
       if (shown && !r.ok) this.chatLine(a.id, 'studio', `Not delivered yet: ${r.why}. ${a.name} gets it when it next checks.`)
@@ -3695,6 +3774,8 @@ export class Production extends EventEmitter {
       }
       // what it already read of the person's decisions isn't told again
       if (!prev && o.decisionsRead) a.decisionsRead = Math.max(a.decisionsRead ?? 0, o.decisionsRead)
+      // and that it wrote on the Plan before, so its nudge doesn't say "yet"
+      if (o.planWrote) a.planWrote = true
       // the Bot Chat notes it's owed still go. Not the ones it was left: a new id is another Hermes (or profile),
       // whose Bot Chat never got them, the moved note above all
       if (o.owed || a.owed) {
@@ -3811,21 +3892,21 @@ export class Production extends EventEmitter {
       return [
         `You are working on "${this.s.title}" in Conduit Studio, on ${this.person}'s ${this.deps.onHost ? 'Hermes host' : 'computer'}, with conduit_studio. The production and its files stay there; a file reaches it only when you publish it.`,
         `${cap(this.person)} watches each scene on the Stage and the assembled film in the Cut: the Working Cut shows the newest version of every scene, the Approved Cut what they approved.`,
-        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames, counted from 0 as the person sees them in the Shelf: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back.`,
+        `The Cut is a plan of scenes in order, at ${this.fps()} fps (rate changes it; sources gives each clip's own rate, and a Cut at the footage's rate cuts on its exact frames): read it with action=plan. Change one scene with edit=[{ "id", what changes, "after": the scene it follows }] and take scenes out with remove=[ids]; scenes=[...] replaces the whole plan. A scene is { "id", "asset": a shelf clip's slot, "version" (optional), "in_s", "out_s": where it starts and stops in its clip, in seconds (or "in", "out" as the clip's own frames, counted from 0 as the person sees them in the Shelf: { "value": 37, "rate": 24 }), "xfade_s": a crossfade from the scene before }; music=a shelf audio slot or null. Studio itself flips, crops, moves (push-ins, drifts, rotation), retimes (speed and ramps, reverse, freeze frames, remaps), shakes, dips to a colour and lays pictures over a scene: a scene's "ops", in order, each number a constant or keys [{ "t": seconds, "v", "ease" }]; change one value with set=[{ "scene", "op": its id, "param", "value" }] and send base_version (the plan's version) so a change made against an older plan is refused. Sounds under the Cut are audio=[{ "asset", "at", "scene", "gain" }]. Change those numbers rather than make a new take. To add a generated shot or footage, publish the file (action=publish, a slot saying what it is for), then put its slot in the plan. A new take is a new version: publish it to the same slot, then point the scene at it. The plan keeps the version it names, so nothing ${this.person} approved is replaced behind their back, and nothing they approve reaches the Cut by itself: when they approve a version, put it in the plan in that same turn (notes and the plan's answer list what is out_of_step), so the Stage and the Cut show the film as it stands.`,
         `${cap(this.person)} sends changes on exact frames, often several at once (a batch): call notes when told changes are waiting, or after finishing a task. The answer has pictures of the frames they mean. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each with ack and one line on what you changed; ack answers with the frames as they look now: check them. ${
           chat
             ? `Ask a question about a note, or answer one they wrote on its thread, with reply (id, text). Anything about the whole film goes in your chat for this film${chatName ? ` ("${chatName}")` : ''}, in plain words: ${this.person} reads it in Studio's Room.${o.from && o.from !== chat ? ` You're calling from another chat: finish what you're doing here, and leave the rest of the film's work to that chat, where Studio sends its notes.` : ''}`
             : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with reply (id, text), and say something about the whole film with reply and no id.`
         } Each note's thread comes with it in notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
         `When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with need (slot, prompt, kind, shape, seconds, note, beat: the shot it is for, tool: the generator): it shows on that shot in the Plan's shot list, they make it elsewhere and drop it on that slot in Studio, and you're told with your notes. Find other agents' work with find and copy it here with fetch. sources lists the footage and audio, which stretches the Cut uses and which it leaves out; rhythm gives the music's beats and hits and how far each cut is from a beat; transcript reads or writes a source's transcript, so ${this.person} can point at lines. board reads or lays out the beats (the Plan's shot list, each with camera and seconds), when ${this.person} wants to plan first. Say what you are doing with status.`,
-        `The film's Plan is pages anyone joining reads: start_here (in this answer) and the others with page. Keep them true as you work (decisions on Decisions as they're made, the script on Script), so the next agent knows the film without asking ${this.person}.`,
+        `The film's Plan is pages anyone joining reads, and ${this.person} reads them in the Plan tab: start_here (in this answer) and the others with page. When you and ${this.person} settle something, in your film's chat or anywhere, write it on its page in that same turn, not at the end: what the film is, where it stands, what's next and its rules on Start here; dialogue, narration, lyrics and on-screen text on Script; who is in it and how it looks on Characters and look; what was chosen or turned down and why on Decisions. So the next agent knows the film without asking ${this.person}.`,
         pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
       ]
         .filter(Boolean)
         .join(' ')
     return [
       `You are working on "${this.s.title}" in Conduit Studio, in the folder ${this.folder}.`,
-      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames, counted from 0 as ${this.person} sees them in the Shelf ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version.`,
+      `${cap(this.person)} watches your scene live on the Stage (${this.s.sceneUrl}); every save shows within a second, and Studio renders each saved version into the Working Cut by itself. The Cut's plan is ${join(DATA_DIR, 'cut.json')}: { "page": the scene page's address (your dev server; Studio adds ?s=<scene id>), "scenes": [{ "id", "file" (a video clip, for a scene that is footage or a generated shot rather than code), "in", "out", "xfadeIn" }] in order, "music": a file in this folder or null, "rate": the Cut's frames a second (${this.fps()} now) }. A time is { "value", "rate" }: a clip's own frames, counted from 0 as ${this.person} sees them in the Shelf ({ "value": 37, "rate": 24 }), or seconds ({ "value": 1.5, "rate": 1 }); a plain number is frames at the Cut's rate. Edit it to change the Cut, or use studio_plan, which also changes one scene at a time (edit, remove) and one value alone (set). Studio itself flips, crops, moves, retimes, shakes, dips and lays pictures over a scene (a scene's "ops"; plan_reference in studio_join's answer says how, whatever your copy of studio_plan shows), so change those numbers rather than render the shot again. A new or regenerated clip is a new file: point the scene's "file" at it and Studio shows it as the scene's next version. Nothing ${this.person} approves on the shelf reaches the Cut by itself: when they approve a version, put it in the plan in that same turn (studio_notes and studio_plan's answer list what is out_of_step), so the Stage and the Cut show the film as it stands.`,
       `A scene shows on the Stage once its page calls the Studio hook: copy it into the project with studio_kit and call attachStudio({ tl, dur, seek }) after the timeline is built.`,
       `A scene made by another tool (Remotion, HyperFrames, Blender, an FFmpeg script, ComfyUI) can name the command that renders it: "render": { "cmd", "args" with {out} where the file goes, and any of {fps} {w} {h} {from} {to} {scene}, "inputs": the files it reads }. Studio runs it in this folder once ${this.person} allows that command line, renders again when an input changes, and shows its log when it fails; use the tool's own renderer this way rather than baking files by hand.`,
       `${cap(this.person)} sends changes, often several at once (a batch): call studio_notes when told changes are waiting, or after finishing a task. Treat a batch as one set of decisions, resolve how they interact yourself, never undo anything under "keep", and close each note with studio_ack and one line on what you changed. ${
@@ -3834,7 +3915,7 @@ export class Production extends EventEmitter {
           : `${cap(this.person)} stays in Studio and doesn't read your chat while working there: ask a question about a note, or answer one they wrote on its thread, with studio_reply (id, text), and say something about the whole film with studio_reply and no id.`
       } Each note's thread comes with it in studio_notes. When a call is ${this.person}'s (taste, timing, what to cut), suggest it with studio_suggest instead of changing the plan: it shows on the picture in blue, pointing where you mean, and they try it, keep it or dismiss it there.`,
       `Put finished assets on the shelf with studio_publish. When you need an asset you can't make (a still, a shot, a sound), ask ${this.person} with studio_need (slot, prompt, kind, shape, seconds, note, beat: the shot it is for, tool: the generator): it shows on that shot in the Plan's shot list, they make it elsewhere and drop it on that slot, and you're told. Find other agents' work with studio_find and copy it into your project with studio_fetch. studio_sources lists the footage and audio and what the Cut leaves out; studio_rhythm gives the music's beats and hits and how far each cut is from a beat; studio_transcript reads or writes a source's transcript; studio_board reads or lays out the beats (the Plan's shot list, each with camera and seconds), when ${this.person} wants to plan first.`,
-      `The film's Plan is pages anyone joining reads: start_here (in this answer) and the others with studio_page. Keep them true as you work (decisions on Decisions as they're made, the script on Script), so the next agent knows the film without asking ${this.person}.`,
+      `The film's Plan is pages anyone joining reads, and ${this.person} reads them in the Plan tab: start_here (in this answer) and the others with studio_page. When you and ${this.person} settle something, write it on its page in that same turn, not at the end: what the film is, where it stands, what's next and its rules on Start here; dialogue, narration, lyrics and on-screen text on Script; who is in it and how it looks on Characters and look; what was chosen or turned down and why on Decisions. So the next agent knows the film without asking ${this.person}.`,
       pins.length ? `Pinned now: ${pins.map(describeAnchor).join('; ')}.` : ''
     ]
       .filter(Boolean)
@@ -3883,6 +3964,8 @@ export class Production extends EventEmitter {
       ...(answered.length ? { needs_answered: answered.map(n => ({ slot: n.slot, answer: n.filled ? `${this.person} gave it: shelf version ${this.s.shelf.find(e => e.id === n.filled)?.version ?? 1}, approved${n.promptBy === 'you' ? `, made from the prompt as ${this.person} changed it: “${n.prompt}”` : ''}` : 'not needed' })) } : {}),
       ...(suggested.length ? { suggestion_decisions: suggested.map(n => ({ id: n.id, text: n.text, decision: n.suggest!.state === 'kept' ? 'kept' : 'dismissed', ...(n.suggest!.stayed ? { still_in_plan: 'the plan changed after the person tried it, so its change was not taken back out; check the plan' } : {}) })) } : {}),
       ...(decided.length ? { shelf_decisions: decided.map(e => ({ slot: e.slot, version: e.version, title: e.title, decision: e.approved ? 'approved' : e.declined ? 'turned down' : 'undecided' })) } : {}),
+      // what the Cut still lacks of what was approved: approving a version doesn't put it in the plan
+      ...((lag => (lag.length ? { out_of_step: { lines: lag, what_to_do: `Put each in the plan with ${a?.kind === 'hermes' ? 'conduit_studio, action plan' : 'studio_plan'} (asset: the slot, version), or tell ${this.person} why it stays out.` } } : {}))(this.outOfStep())),
       read_first: mine.some(n => n.batch)
         ? `Notes that share a batch were sent together: ${this.person} decided them as one set. Work out how they affect each other (new music can change where cuts belong; taking out a range moves everything after it) before you change anything, then make them all. Never undo anything under keep.`
         : undefined,
@@ -4016,9 +4099,87 @@ export class Production extends EventEmitter {
     const words = text.trim().slice(0, CHAT_LINE_CHARS)
     if (!words) return { ok: false, why: 'Nothing to send.' }
     this.chatLine(a.id, 'you', words)
-    const r = await this.deps.reach.poke(a, words)
-    if (!r.ok) this.chatLine(a.id, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
+    // counted before the poke, so words sent while an earlier poke is still out count on from it; words that
+    // weren't delivered are taken back, so a nudge that went with them comes with the next ones
+    const said = (a.planSaid ?? 0) + 1
+    a.planSaid = said
+    const turn = this.planTurn(a.id)
+    const lag = this.outOfStep()
+    const told = lag.join(' ')
+    // what the Cut lacks of what was approved, each time that changes (not every turn while it stands)
+    const before = a.stepTold
+    const behind = told && told !== before ? this.stepNote(lag) : null
+    // marked told before the poke, so words sent while it's still out don't carry the same note again
+    a.stepTold = told || undefined
+    const nudge = [this.planNudge(a, said), behind].filter(Boolean).join('\n\n')
+    let r: { ok: boolean; why?: string }
+    try {
+      r = await this.deps.reach.poke(a, nudge ? `${words}\n\n${nudge}` : words)
+    } catch (e) {
+      r = { ok: false, why: pokeReason(e) }
+    }
+    if (!r.ok) {
+      // only while no delivered send or page write came since: one that did counted on from this one already
+      const now = this.s.agents[agentId]
+      if (now && (this.planDelivered.get(agentId) ?? 0) < turn && (now.planSaid ?? 0) > 0) now.planSaid = (now.planSaid ?? 0) - 1
+      // what didn't go out (a note, or that the lag cleared) is told with the next words
+      if (now && now.stepTold === (told || undefined)) now.stepTold = before
+      this.chatLine(agentId, 'studio', `Not delivered: ${r.why ?? 'the agent didn’t take it'}`)
+    } else {
+      this.planDeliveredAt(a.id, turn)
+      this.push()
+    }
     return r
+  }
+
+  /** Each agent's sends and Plan writes, numbered in order, so a failed send can tell whether anything came after it. */
+  private planTurns = new Map<string, number>()
+  private planTurn(agentId: string): number {
+    const n = (this.planTurns.get(agentId) ?? 0) + 1
+    this.planTurns.set(agentId, n)
+    return n
+  }
+
+  /** The turn of each agent's latest delivered send or written page: a failed send before it was counted on from. */
+  private planDelivered = new Map<string, number>()
+  private planDeliveredAt(agentId: string, turn: number): void {
+    this.planDelivered.set(agentId, Math.max(this.planDelivered.get(agentId) ?? 0, turn))
+  }
+
+  /** An agent kept from before Studio noted who wrote the Plan learns whether it did, from the pages' versions by its name. */
+  private seedPlanWrote(): void {
+    const unknown = Object.values(this.s.agents).filter(a => a.planWrote === undefined)
+    if (!unknown.length) return
+    try {
+      const writers = new Set(this.pages.names().flatMap(n => this.pages.versions(n).map(v => v.by)))
+      // a name two agents share (Studio's Claude Code sessions are all "Claude") can't say which one wrote
+      const named = new Map<string, number>()
+      for (const a of Object.values(this.s.agents)) named.set(a.name, (named.get(a.name) ?? 0) + 1)
+      for (const a of unknown) a.planWrote = named.get(a.name) === 1 && writers.has(a.name)
+    } catch {
+      // a Plan folder that can't be read now: the wording says "yet" until the agent writes
+    }
+  }
+
+  /** What the Room tells an agent Studio runs when the Cut lags behind what the person approved (outOfStep). */
+  stepNote(lag: string[]): string {
+    return `[Studio: the Cut is behind what ${this.person} approved. ${lag.join(' ')} Put each in the plan with studio_plan (asset: the slot, version) in this turn, or tell ${this.person} why it stays out.]`
+  }
+
+  /**
+   * What the Room adds to the person's words every PLAN_NUDGE_EVERY of them since the agent last wrote a page of the
+   * Plan, so what they settle in the conversation lands on the Plan as they go (Eric, 2026-12-16: nothing reminded the
+   * agent to fill in the pages); null on the words between. The person's line in the Room shows their words alone.
+   */
+  planNudge(a: Pick<Agent, 'planWrote'>, since: number): string | null {
+    if (since < PLAN_NUDGE_EVERY || since % PLAN_NUDGE_EVERY) return null
+    const unwritten = PAGE_STARTERS.filter(n => {
+      const found = this.pages.find(n)
+      return !found || !(this.pages.read(found) ?? '').trim()
+    })
+    const names = unwritten.length > 1 ? `${unwritten.slice(0, -1).join(', ')} and ${unwritten.at(-1)}` : (unwritten[0] ?? '')
+    const when = a.planWrote ? 'since you last wrote a page of the Plan' : 'and you haven’t written a page of the Plan yet'
+    return `[Studio: ${this.person} has said ${since} things in this conversation ${when}.${names ? ` ${names} ${unwritten.length === 1 ? 'is' : 'are'} not written yet.` : ''} If anything was settled (a line of the script, a look, a decision), write it on its page with studio_page now; if nothing was, carry on.]`
   }
 
   /**
@@ -4093,6 +4254,7 @@ export class Production extends EventEmitter {
       idea: this.idea(),
       pages: this.pages.view(),
       facts: this.facts(),
+      outOfStep: this.outOfStep(),
       agents: Object.values(this.s.agents).map(full => {
         // reachability needs the inbox key; the view never carries it
         const c = this.deps.reach.capabilities(full)

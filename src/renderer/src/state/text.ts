@@ -269,6 +269,8 @@ const INBOUND_CLIP_NOTE_LINE =
   /^\[The user sent (?:an audio file|a video) attachment: '.*?'\. It is saved at: (.+?)\. Its content is not inlined here\..*\]$/
 const VIDEO_FRAMES_LINE = /^\[Video frames from .+\]$/
 const AUDIO_OMITTED_LINE = '[audio omitted: not kept in saved history]'
+/** Hermes' own caption on a clip sent without words. */
+const CLIP_CAPTION = "What's in this attachment?"
 
 /** A user turn's clips as sent files (their chips play them), and its words without the lines above, as Hermes Desktop's `liftMediaHints` (the phone's HermesClient.liftClipHints). */
 export function liftClipHints(text: string): { attachments: Attachment[]; text: string } {
@@ -296,7 +298,7 @@ export function liftClipHints(text: string): { attachments: Attachment[]; text: 
   if (!attachments.length && kept.length === lines.length) return { attachments, text }
   const rest = kept.join('\n').trim()
   // A clip sent without words gets Hermes' own caption.
-  return { attachments, text: attachments.length && rest === "What's in this attachment?" ? '' : rest }
+  return { attachments, text: attachments.length && rest === CLIP_CAPTION ? '' : rest }
 }
 
 /** What Hermes stored around the words, taken off; references inside the words are left as written. */
@@ -315,6 +317,32 @@ export function baseName(path: string): string {
 
 /** The same references at the start of a preview the dashboard already folded onto one line. */
 const FOLDED_REFERENCE = /^@(file|url|folder|image):(?:`([^`\r\n]*)(?:`|$)|"([^"\r\n]*)(?:"|$)|'([^'\r\n]*)(?:'|$)|([^\s`"']+))(?:\s+|$)/
+
+/** Hermes' clip lines (above) at the start of a preview the dashboard folded onto one line: a path for a chip, or null for a line that names none. */
+const FOLDED_CLIP =
+  /^(?:\[(?:Audio|Video) attached at: ([^\]|]+?)(?: \| [^\]|]*)?\]|\[The user attached (?:an audio file|a video) at: ([^\]]+)\]|\[The user sent (?:an audio file|a video) attachment: '.*?'\. It is saved at: (.+?)\. Its content is not inlined here\.[^\]]*\]|\[Video frames from [^\]]+\](?:\s*\[(?:screenshot(?: detail=(?:low|high|auto))?|image)\])*|\[audio omitted: not kept in saved history\])(?:\s+|$)/
+/** A preview cut off inside one of those lines: nothing past it is the person's words. */
+const CUT_CLIP_LINE = /^\[(?:(?:Audio|Video) attached at: |The user (?:attached|sent) (?:an audio file|a video)|Video frames from |audio omitted)[^\]]*$/
+/** The heads of those lines, and of the frame markers after a video's frames: a preview can be cut before one completes. */
+const CUT_CLIP_HEADS = [
+  'Audio attached at: ',
+  'Video attached at: ',
+  'The user attached an audio file',
+  'The user attached a video',
+  'The user sent an audio file',
+  'The user sent a video',
+  'Video frames from ',
+  'audio omitted',
+  'screenshot',
+  'image'
+]
+
+/** Whether `text` starts a clip line or frame marker and is cut off before its closing `]` (`[Audio att`, `[image`). */
+function cutClipLine(text: string): boolean {
+  if (!text.startsWith('[') || text.includes(']')) return false
+  const rest = text.slice(1)
+  return !!rest && CUT_CLIP_HEADS.some(head => head.startsWith(rest) || rest.startsWith(head))
+}
 
 /** One line for the chat list: the words, else the first attachment's name. */
 export function previewText(raw: string): string {
@@ -341,6 +369,21 @@ export function previewText(raw: string): string {
     attachments.push({ kind: match[1] as Attachment['kind'], value: match[2] ?? match[3] ?? match[4] ?? match[5] ?? '' })
     text = text.slice(match[0].length)
   }
+  let foldedClip = false
+  for (let match = FOLDED_CLIP.exec(text); match; match = FOLDED_CLIP.exec(text)) {
+    const path = (match[1] ?? match[2] ?? match[3])?.trim()
+    if (path) attachments.push({ kind: 'file', value: path })
+    foldedClip = true
+    text = text.slice(match[0].length)
+  }
+  // Cut off inside one: the line's path may be cut too, so the list shows the chat's name.
+  if (CUT_CLIP_LINE.test(text) || cutClipLine(text)) {
+    foldedClip = true
+    text = ''
+  }
+  // A clip sent without words gets Hermes' own caption (cut off anywhere too).
+  const caption = text.trim()
+  if (foldedClip && attachments.length && caption && CLIP_CAPTION.startsWith(caption)) text = ''
   // A folded preview has the stored context on the same line as the words.
   // It can be cut off anywhere, even inside the marker.
   if (attachments.length || CONTEXT_REFERENCE.test(raw)) text = text.replace(/\s*---(?:\s[\s\S]*)?$/, '')

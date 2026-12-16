@@ -101,6 +101,208 @@ describe('changes are collected and sent together', () => {
     expect(await p.submit(null, a.id)).toBeNull()
   })
 
+  it('nudges an agent in the Room to write the Plan down every few of the person’s words since it last wrote a page', async () => {
+    const { p, pokes, reach } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan01', name: 'Claude' })
+    await p.chatSay(a.id, 'It opens on the moon')
+    await p.chatSay(a.id, 'The narrator is a child')
+    expect(pokes.at(-1)!.text).toBe('The narrator is a child')
+    await p.chatSay(a.id, 'Keep it under a minute')
+    const third = pokes.at(-1)!.text
+    expect(third.startsWith('Keep it under a minute\n\n[Studio: Eric has said 3 things in this conversation and you haven’t written a page of the Plan yet.')).toBe(true)
+    expect(third).toContain('Start here, Script, Characters and look and Decisions are not written yet.')
+    expect(third).toContain('studio_page')
+    // the person's line in the Room is their words alone
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)!.text).toBe('Keep it under a minute')
+    await p.chatSay(a.id, 'Warm colours')
+    expect(pokes.at(-1)!.text).toBe('Warm colours')
+    // a page the agent writes starts the count again, and a written page is no longer named
+    p.writePage('Claude', 'Script', '# Script\n\nNarrator (a child): ...', { agent: a.id })
+    await p.chatSay(a.id, 'one')
+    await p.chatSay(a.id, 'two')
+    expect(pokes.at(-1)!.text).toBe('two')
+    // words that weren't delivered don't count: the nudge comes with the next ones
+    const poke = reach.poke
+    reach.poke = async () => ({ ok: false, why: 'asleep' })
+    await p.chatSay(a.id, 'lost')
+    reach.poke = poke
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things in this conversation since you last wrote a page of the Plan.')
+    expect(pokes.at(-1)!.text).toContain('Start here, Characters and look and Decisions are not written yet.')
+    // a page the person, or another agent of the same name, writes doesn't count as this agent's
+    p.writePage('you', 'Decisions', '# Decisions\n\nUnder a minute.')
+    const other = p.join({ kind: 'mcp', name: 'Claude' })
+    p.writePage('Claude', 'Start here', '# Moon\n', { agent: other.id })
+    for (const w of ['four', 'five', 'six']) await p.chatSay(a.id, w)
+    expect(pokes.at(-1)!.text).toContain('has said 6 things')
+    expect(pokes.at(-1)!.text).toContain('Characters and look is not written yet.')
+  })
+
+  it('counts Room words sent while an earlier poke is still out, and learns who wrote the Plan before it kept count', async () => {
+    const folder = tmp()
+    const { p, pokes, reach } = production(folder)
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan03', name: 'Claude' })
+    await p.chatSay(a.id, 'one')
+    // the first poke of a turn resolves only when the model answers: the next words go meanwhile
+    const poke = reach.poke
+    let answer: () => void = () => {}
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => (answer = () => r({ ok: true })))
+    }
+    const second = p.chatSay(a.id, 'two')
+    reach.poke = poke
+    await p.chatSay(a.id, 'three')
+    answer()
+    await second
+    expect(pokes.filter(x => x.text.includes('[Studio:'))).toHaveLength(1)
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+    // a production saved before agents kept planWrote: one that wrote a page is told "since you last wrote"
+    p.writePage('Claude', 'Script', '# Script', { agent: a.id })
+    p.close()
+    const saved = JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8'))
+    for (const x of Object.values(saved.agents) as { planWrote?: boolean; planSaid?: number }[]) {
+      delete x.planWrote
+      x.planSaid = 2
+    }
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify(saved))
+    const { p: q, pokes: later } = production(folder)
+    await q.chatSay(a.id, 'four')
+    expect(later.at(-1)!.text).toContain('since you last wrote a page of the Plan')
+  })
+
+  it('gives a failed send’s count back only while nothing came after it, and a rejected poke is not delivered', async () => {
+    const folder = tmp()
+    const { p, pokes, reach } = production(folder)
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan04-aaaaaa', name: 'Codex' })
+    const poke = reach.poke
+    let fail: () => void = () => {}
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => (fail = () => r({ ok: false, why: 'asleep' })))
+    }
+    const first = p.chatSay(a.id, 'one')
+    reach.poke = poke
+    await p.chatSay(a.id, 'two')
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+    fail()
+    await first
+    // the nudge already went with "three": a late failure of "one" doesn't bring it round again
+    await p.chatSay(a.id, 'four')
+    expect(pokes.at(-1)!.text).toBe('four')
+    reach.poke = async () => {
+      throw new Error('gone')
+    }
+    expect(await p.chatSay(a.id, 'five')).toEqual({ ok: false, why: 'gone' })
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)!.text).toBe('Not delivered: gone')
+    reach.poke = poke
+    await p.chatSay(a.id, 'six')
+    expect(pokes.at(-1)!.text).toBe('six')
+    // two agents of one name, saved before agents kept planWrote: neither is taken for the one that wrote
+    const b = p.join({ kind: 'codex', sessionId: 'codex-plan05-bbbbbb', name: 'Codex' })
+    p.writePage('Codex', 'Script', '# Script', { agent: b.id })
+    p.close()
+    const saved = JSON.parse(readFileSync(join(folder, '.conduit-studio', 'state.json'), 'utf8'))
+    for (const x of Object.values(saved.agents) as { planWrote?: boolean; planSaid?: number }[]) {
+      delete x.planWrote
+      x.planSaid = 2
+    }
+    writeFileSync(join(folder, '.conduit-studio', 'state.json'), JSON.stringify(saved))
+    const { p: q, pokes: later } = production(folder)
+    await q.chatSay(a.id, 'seven')
+    expect(later.at(-1)!.text).toContain('you haven’t written a page of the Plan yet')
+  })
+
+  it('gives back both counts when two sends in a row fail, and a non-Error rejection keeps its reason', async () => {
+    const { p, pokes, reach } = production()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan06-aaaaaa', name: 'Codex' })
+    const poke = reach.poke
+    const fails: (() => void)[] = []
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => fails.push(() => r({ ok: false, why: 'asleep' })))
+    }
+    const first = p.chatSay(a.id, 'one')
+    const second = p.chatSay(a.id, 'two')
+    fails.shift()!()
+    await first
+    fails.shift()!()
+    await second
+    reach.poke = poke
+    // neither was delivered, so the count starts again at zero: the nudge waits for three more words
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toBe('three')
+    await p.chatSay(a.id, 'four')
+    expect(pokes.at(-1)!.text).toBe('four')
+    await p.chatSay(a.id, 'five')
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+    reach.poke = async () => {
+      throw 'asleep'
+    }
+    expect(await p.chatSay(a.id, 'six')).toEqual({ ok: false, why: 'asleep' })
+    expect((p.view('', null).chats?.[a.id] ?? []).at(-1)!.text).toBe('Not delivered: asleep')
+  })
+
+  it('lands a failed send’s give-back on the agent record a same-id join replaced mid-poke', async () => {
+    const { p, pokes, reach } = production()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan07-aaaaaa', name: 'Codex' })
+    const poke = reach.poke
+    let fail: () => void = () => {}
+    reach.poke = (agent, text) => {
+      pokes.push({ agent: agent.id, text })
+      return new Promise(r => (fail = () => r({ ok: false, why: 'asleep' })))
+    }
+    const first = p.chatSay(a.id, 'one')
+    // the same session joins again while the poke is out: its record is replaced
+    const fresh = p.join({ kind: 'codex', sessionId: 'codex-plan07-aaaaaa', name: 'Codex' })
+    expect(fresh).not.toBe(a)
+    fail()
+    await first
+    reach.poke = poke
+    await p.chatSay(a.id, 'two')
+    await p.chatSay(a.id, 'three')
+    expect(pokes.at(-1)!.text).toBe('three')
+    await p.chatSay(a.id, 'four')
+    expect(pokes.at(-1)!.text).toContain('has said 3 things')
+  })
+
+  it('carries a gone agent’s planWrote to the same-name agent that rejoins under a new id', async () => {
+    const { p, pokes, gone } = production()
+    const a = p.join({ kind: 'codex', sessionId: 'codex-plan08-aaaaaa', name: 'Codex' })
+    p.writePage('Codex', 'Script', '# Script', { agent: a.id })
+    gone.add(a.id)
+    const b = p.join({ kind: 'codex', sessionId: 'codex-plan08-bbbbbb', name: 'Codex' })
+    expect(b.id).not.toBe(a.id)
+    expect(b.planWrote).toBe(true)
+    for (const w of ['one', 'two', 'three']) await p.chatSay(b.id, w)
+    expect(pokes.at(-1)!.text).toContain('has said 3 things in this conversation since you last wrote a page of the Plan')
+  })
+
+  it('queues a note when deliver’s poke throws instead of leaving the rejection unhandled', async () => {
+    const { p, reach } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-throw1', name: 'Claude' })
+    reach.poke = async () => {
+      throw new Error('gone')
+    }
+    await p.addChange({ where: 'stage', t: 1, text: 'Brighter', now: true, to: a.id })
+    const note = p.view('', null).notes[0]
+    expect(note.delivery).toBe('queued (gone); the agent gets it when it next checks')
+    expect(note.pokes).toBe(1)
+    expect((p.view('', null).chats?.[a.id] ?? []).slice(-2).map(l => l.text)).toEqual([
+      'Sent B-1: 1 change',
+      'Not delivered yet: gone. Claude gets it when it next checks.'
+    ])
+  })
+
+  it('tells agents to write the Plan down in the turn a thing is settled, in both briefs and studio_page', () => {
+    const { p } = production()
+    const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-plan02', name: 'Claude' })
+    expect(p.brief(false, { agent: a.id })).toContain('write it on its page in that same turn, not at the end')
+    expect(p.brief(true, { agent: a.id })).toContain('write it on its page in that same turn, not at the end')
+    expect(STUDIO_TOOLS.find(t => t.name === 'studio_page')!.description).toContain("in the turn it's settled")
+  })
+
   it('keeps the Room’s conversation with an agent Studio runs: the person’s words as its turn, its own words, and what Studio sent', async () => {
     const { p, pokes } = production()
     const a = p.join({ kind: 'claude-code', sessionId: 'studio-claude-abc123', name: 'Claude' })
@@ -1496,6 +1698,68 @@ describe('the shelf', () => {
     expect(p.shelfItems()).toHaveLength(2)
   })
 
+  it('says where the Cut lags behind what was approved, to agents in notes, the plan and the Room', async () => {
+    const { p, pokes, reach } = production()
+    const src = tmp()
+    for (const [f, b] of [['one.mp4', 'one'], ['two.mp4', 'two'], ['song.mp3', 'la'], ['ref.png', 'look']]) writeFileSync(join(src, f), b)
+    const a = p.join({ kind: 'codex', sessionId: 'codex-steps01-aaaaaa', name: 'Codex' })
+    const v1 = p.publish('Codex', join(src, 'one.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    expect(p.outOfStep()).toEqual([])
+    p.approveAsset(v1.id)
+    // approved work and no Cut at all says so, whatever the work is
+    p.setBoardFrom([{ id: 'b1', title: 'Door opens' }, { id: 'b2', title: 'She looks up' }], 'Codex')
+    expect(p.outOfStep()).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Opening”) and the shot list has 2 shots. Make the Cut from them.'])
+    expect(p.facts().join('\n')).not.toContain('Nothing is made yet')
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 1 }] }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    // a newer take the person approves doesn't reach the Cut by itself
+    const v2 = p.publish('Codex', join(src, 'two.mp4'), { title: 'Opening', slot: 'Opening', agent: a.id })
+    p.approveAsset(v2.id)
+    // approved music nothing plays; a still that's only a reference never counts
+    p.approveAsset(p.publish('Codex', join(src, 'song.mp3'), { title: 'Song', slot: 'Song', agent: a.id }).id)
+    p.approveAsset(p.publish('Codex', join(src, 'ref.png'), { title: 'Look', slot: 'Look', agent: a.id }).id)
+    const lag = p.outOfStep()
+    expect(lag).toEqual(['Shot s1 plays version 1 of “Opening”; Eric approved version 2.', 'Approved and not in the Cut: “Song”.'])
+    expect(p.facts()).toEqual(expect.arrayContaining(lag))
+    expect(p.view('', null).outOfStep).toEqual(lag)
+    expect((p.openNotes(a.id) as { out_of_step?: { lines: string[] } }).out_of_step?.lines).toEqual(lag)
+    // the Room says it once, and again only when it changes
+    await p.chatSay(a.id, 'hi')
+    expect(pokes.at(-1)!.text).toContain('[Studio: the Cut is behind what Eric approved. Shot s1 plays version 1')
+    await p.chatSay(a.id, 'and?')
+    expect(pokes.at(-1)!.text).toBe('and?')
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2 }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    // a clip layered over a shot plays too, and lags like a shot when a newer take is approved
+    writeFileSync(join(src, 'glow.mp4'), 'glow')
+    writeFileSync(join(src, 'glow2.mp4'), 'glow2')
+    p.approveAsset(p.publish('Codex', join(src, 'glow.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    expect(p.outOfStep()).toEqual(['Approved and not in the Cut: “Glow”.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 1 }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    p.approveAsset(p.publish('Codex', join(src, 'glow2.mp4'), { title: 'Glow', slot: 'Glow', agent: a.id }).id)
+    expect(p.outOfStep()).toEqual(['The layer on shot s1 plays version 1 of “Glow”; Eric approved version 2.'])
+    p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version: 2 }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    expect(p.outOfStep()).toEqual([])
+    await p.chatSay(a.id, 'good')
+    expect(pokes.at(-1)!.text).toContain('[Studio: Eric has said 3 things')
+    expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
+    // a send that fails just after the lag cleared gives the old one back, so its return isn't told twice
+    const layered = (version: number) =>
+      p.setPlanFrom({ scenes: [{ id: 's1', asset: 'Opening', version: 2, ops: [{ op: 'layer', asset: 'Glow', version }] }], music: 'Song' }, { files: true, by: 'Codex' })
+    layered(1)
+    await p.chatSay(a.id, 'the glow?')
+    expect(pokes.at(-1)!.text).toContain('the Cut is behind')
+    layered(2)
+    const poke = reach.poke
+    reach.poke = async () => ({ ok: false, why: 'asleep' })
+    await p.chatSay(a.id, 'lost')
+    reach.poke = poke
+    layered(1)
+    await p.chatSay(a.id, 'still?')
+    expect(pokes.at(-1)!.text).not.toContain('the Cut is behind')
+  })
+
   it('keeps what an agent says was approved in its chat apart until the person confirms it', () => {
     const { p } = production()
     const src = tmp()
@@ -1835,6 +2099,16 @@ describe('the MCP server', () => {
     expect(r.error).toBe(true)
     expect(r.text).toContain('plain words in this conversation')
     expect(p.view('', null).notes).toHaveLength(0)
+  })
+
+  it('answers studio_plan with what the Cut lacks of what was approved', async () => {
+    writeFileSync(join(cwd, 'song.wav'), 'song')
+    const pub = await call('studio_publish', { path: 'song.wav', title: 'Song', slot: 'Song' })
+    p.approveAsset(pub.json.id)
+    expect((await call('studio_plan')).json.out_of_step).toEqual(['There\'s no Cut yet: the plan has no shots, though Eric approved 1 shelf asset (“Song”). Make the Cut from them.'])
+    writeFileSync(join(cwd, 'a.mp4'), 'clip')
+    expect((await call('studio_plan', { scenes: [{ id: 'a', file: 'a.mp4' }] })).json.out_of_step).toEqual(['Approved and not in the Cut: “Song”.'])
+    expect((await call('studio_plan', { music: 'Song' })).json).not.toHaveProperty('out_of_step')
   })
 
   it('reads and changes the Cut\'s plan with studio_plan: files in the folder, code scenes and shelf music', async () => {

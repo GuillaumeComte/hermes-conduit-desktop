@@ -11,7 +11,7 @@
  * `stillCurrent` says a Stop came in.
  */
 import type { DriverClient, PcAction, PcResult } from './pcExecutor'
-import { describeAction, gate, InstantError, planIntent, pointerInWindow, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
+import { describeAction, gate, InstantError, planIntent, routeUtterance, type TalkAction, type Verdict } from '../shared/talkClick'
 
 export type TalkMode = 'dry-run' | 'live'
 
@@ -51,22 +51,13 @@ export interface TalkDeps {
   /** The user's pointer, in global screen points, when known. */
   pointer?: { x: number; y: number } | null
   /** Asked before a confirm action runs live; a throw or no answer is a no. */
-  confirm?: (step: TalkStep) => Promise<boolean>
+  confirm?: (step: TalkStep, app: string) => Promise<boolean>
   /** False once a Stop came in since the request started. */
   stillCurrent?: () => boolean
   memory?: TalkMemory
   platform?: string
   confirmations?: boolean
   now?: () => number
-}
-
-const windowBounds = async (driver: DriverClient, app: string, title: string) => {
-  const result = await driver.callTool('list_windows', { on_screen_only: true })
-  const windows = (result.structuredContent?.windows ?? []) as Record<string, unknown>[]
-  const named = windows.filter(w => w.app_name === app)
-  const match = named.find(w => w.title === title) ?? named[0]
-  const b = match?.bounds as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | undefined
-  return b && [b.x, b.y, b.width, b.height].every(n => typeof n === 'number') ? (b as { x: number; y: number; width: number; height: number }) : null
 }
 
 export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
@@ -79,22 +70,22 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
   const intent = routed.intent
   const current = deps.stillCurrent ?? (() => true)
   let frame = { width: 1, height: 1 }
-  let pointer: [number, number] | null = null
   let app = deps.app
+  // A point is not an identified control. A click could land on Send, Delete or Pay.
+  // Until the driver can prove the target, don't offer or execute pointer clicks.
+  if (intent.kind === 'click') {
+    return { route: 'instant', mode: deps.mode, app, steps: [], ok: false, message: 'Pointer clicks are unavailable until the target control can be identified.' }
+  }
   if (intent.kind !== 'open') {
     // A read of the window: what to act on, its size and its elements. Nothing is posted.
     const capture = await deps.executor.run(deps.session, { action: 'capture', args: { mode: 'som', app: deps.app } })
     if (!capture.ok) return { route: 'instant', mode: deps.mode, steps: [], ok: false, message: capture.message ?? 'Couldn’t capture the window.' }
     frame = { width: capture.width ?? 0, height: capture.height ?? 0 }
     app = capture.app ?? app
-    if (deps.pointer) {
-      const bounds = await windowBounds(deps.driver, capture.app ?? '', capture.window_title ?? '')
-      pointer = bounds ? pointerInWindow(deps.pointer, bounds, frame) : null
-    }
   }
   let actions: TalkAction[]
   try {
-    actions = planIntent(intent, frame, pointer)
+    actions = planIntent(intent, frame, null)
   } catch (error) {
     if (error instanceof InstantError) return { route: 'instant', mode: deps.mode, app, steps: [], ok: false, message: error.message }
     throw error
@@ -113,7 +104,7 @@ export async function runTalk(text: string, deps: TalkDeps): Promise<TalkRun> {
     if (step.verdict === 'confirm') {
       let yes = false
       try {
-        yes = (await deps.confirm?.(step)) === true
+        yes = (await deps.confirm?.(step, app)) === true
       } catch {
         yes = false
       }

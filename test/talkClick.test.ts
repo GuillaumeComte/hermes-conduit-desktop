@@ -141,7 +141,7 @@ describe('Talk, it clicks: running', () => {
     expect(yes.calls.find(c => c.name === 'press_key')?.args).toMatchObject({ key: 'return', modifiers: ['cmd'] })
   })
 
-  it('scrolls in the foreground, and types and clicks in the background', async () => {
+  it('scrolls in the foreground, and types in the background', async () => {
     const driver = new FakeDriver()
     await runTalk('scroll down', deps(driver, 'live'))
     await runTalk('type hi', deps(driver, 'live'))
@@ -162,11 +162,11 @@ describe('Talk, it clicks: running', () => {
     expect(driver.calls.some(c => c.name === 'scroll')).toBe(false)
   })
 
-  it('clicks where the user points, mapped into the window, and remembers a scroll for "again"', async () => {
+  it('refuses unidentified pointer clicks and remembers a scroll for "again"', async () => {
     const driver = new FakeDriver()
     const memory: TalkMemory = { lastScroll: null }
-    await runTalk('click', deps(driver, 'live', { pointer: { x: 150, y: 125 }, memory }))
-    expect(driver.calls.find(c => c.name === 'click')?.args).toMatchObject({ pid: 9, window_id: 90, x: 100, y: 50 })
+    expect(await runTalk('click', deps(driver, 'live', { pointer: { x: 150, y: 125 }, memory }))).toMatchObject({ ok: false })
+    expect(driver.calls).toEqual([])
     let t = 1000
     await runTalk('scroll down 4', deps(driver, 'live', { memory, now: () => t }))
     t = 3000

@@ -103,6 +103,7 @@ import { liveDoing, stepTitle } from './state/liveDoing'
 import { FloatingPet } from './components/FloatingPet'
 import { $petsOut, $petsShown, dockPet, forgetPets, takeDropPoint, useStore as usePetStore } from './state/pets'
 import { petsOutList, petsOutOn } from './state/petsOutList'
+import { usePetsOutWhileShellGone } from './state/petsOutShell'
 import { usePetSaid } from './state/petSaid'
 import { petOutKey } from '@shared/petWindows'
 import { lastReplyOf } from './state/transcriptReads'
@@ -447,16 +448,21 @@ export function App() {
       }),
     []
   )
-  if (!status) return <div className="app" />
-  const signedOut = status.phase === 'signed-out' || (status.phase === 'failed' && !status.url)
+  const signedOut = !!status && (status.phase === 'signed-out' || (status.phase === 'failed' && !status.url))
   // The open window: everything but the lock, sign-in and dashboard pick, which keep the brand in the title bar.
   const inShell =
+    !!status &&
     status.phase !== 'locked' &&
     !editing &&
     !adding &&
     !(repairing && status.phase !== 'open') &&
     !(status.phase === 'signed-out' && status.choosing && status.hosts?.length) &&
     !(signedOut || status.phase === 'failed')
+  // Signed out, locked or failed, the shell goes and its pets' windows with it; a dashboard switch remounts the
+  // keyed Shell but keeps the windows, which follow the new dashboard through the host in their state. Called
+  // before the early return below so every render runs the same hooks (status starts null on a launch).
+  usePetsOutWhileShellGone(inShell)
+  if (!status) return <div className="app" />
   const switchTo = async (url: string) => {
     if (!(await switchEndingCall(hostName(url)))) return
     setRepairing(null)
@@ -3113,17 +3119,23 @@ function Shell({
   // are kept per computer, so only those whose bots are on the dashboard on screen are asked it.
   const petSaidBots = useMemo(() => [shownPetBot, ...petsOutOn(petsOut, roster.bots)], [shownPetBot, petsOut, roster.bots])
   const petSaid = usePetSaid(status.url ?? '', petSaidBots, petsShown && connected)
+  // A docked far chat's bot's line, read from its own dashboard for the pet over it.
+  const dockedPetBot = dockedChat?.profile ?? 'default'
+  const dockedPetBots = useMemo(() => [dockedPetBot], [dockedPetBot])
+  const dockedLive = !!dockedHost && keptHosts.some(h => h.url === dockedHost && h.state === 'live')
+  const dockedSaid = usePetSaid(dockedHost ?? '', dockedPetBots, petsShown && dockedLive && section === 'chats', true)
   const petsOutNow = useMemo(
     () =>
       petsOutList({
         out: petsShown ? petsOut : [],
+        host: status.url ?? '',
         bots: roster.bots ?? [],
         answering,
         waiting: waiting.rows,
         shown: { profile: shownPetBot, running, doing: liveDoingNow, failed: lastTurnFailed, requests: openRequests.length },
         said: petSaid
       }),
-    [petsShown, petsOut, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
+    [petsShown, petsOut, status.url, roster.bots, answering, waiting.rows, shownPetBot, running, liveDoingNow, lastTurnFailed, openRequests.length, petSaid]
   )
   const petsSent = useRef('')
   useEffect(() => {
@@ -3138,8 +3150,6 @@ function Shell({
     petsSent.current = key
     window.conduit.setPetsOut?.(list)
   }, [petsOutNow, connected, roster.bots, petsShown, petsOut.length])
-  // Signed out or locked, the shell goes, and its pets' windows with it.
-  useEffect(() => () => window.conduit.setPetsOut?.([]), [])
   useEffect(
     () =>
       window.conduit.onPetAction?.(action => {
@@ -5048,7 +5058,22 @@ function Shell({
       ) : null}
       {/* The on-screen bot's pet, floating over the window (Hermes' pets, petdex). It steps aside while this chat's
           call card shows (Chats on screen): the card's own pet stands by its bars (CallPet). */}
-      {callHere && section === 'chats' ? null : (
+      {callHere && section === 'chats' ? null : dockedChat && section === 'chats' ? (
+        // Another combined dashboard's chat docked in the pane: its bot's pet and line, read from that dashboard. Its
+        // turn, asks and files are the docked page's, so otherwise it only stands by.
+        <FloatingPet
+          profile={dockedChat.profile ?? 'default'}
+          host={dockedChat.host}
+          botTitle={dockedChat.author ?? dockedChat.profile ?? 'Hermes'}
+          activity={{}}
+          requests={[]}
+          needsCount={needsCount}
+          onOpenNeeds={() => setSection('needs')}
+          chatTitle={dockedChat.title}
+          chatId={`docked\n${dockedChat.id}`}
+          said={dockedSaid.get(petOutKey(dockedPetBot))}
+        />
+      ) : (
         <FloatingPet
           profile={selected.profile ?? chatProfile ?? 'default'}
           botTitle={chatBot?.title ?? selected.profile ?? 'Hermes'}

@@ -1172,7 +1172,7 @@ function createWindow(): void {
 function isPetOut(value: unknown): value is PetOut {
   const pet = value as Partial<PetOut> | null
   return !!pet && typeof pet === 'object' && typeof pet.profile === 'string' && !!pet.profile && typeof pet.botTitle === 'string' &&
-    typeof pet.needs === 'number' && !!pet.activity && typeof pet.activity === 'object' && (pet.at === undefined || !!pointOf(pet.at))
+    typeof pet.host === 'string' && typeof pet.needs === 'number' && !!pet.activity && typeof pet.activity === 'object' && (pet.at === undefined || !!pointOf(pet.at))
 }
 
 function pointOf(value: unknown): { x: number; y: number } | null {
@@ -1418,7 +1418,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pcControlDelete, event => (fromMain(event) ? deletePcDriver() : null))
   ipcMain.handle(IPC.pcControlRun, (event, request: PcRequest) => (fromMain(event) ? runPcRequest(request) : refused))
   ipcMain.handle(IPC.pcControlTalk, (event, request: unknown) =>
-    fromMain(event) ? runTalkClick(request && typeof request === 'object' ? (request as Record<string, unknown>) : {}) : refused
+    fromMain(event) && mainWindow ? runTalkClick(request && typeof request === 'object' ? (request as Record<string, unknown>) : {}, mainWindow) : refused
   )
   ipcMain.handle(IPC.pcControlAsk, (event, request: PcRequest) => (fromMain(event) ? askPc(request) : 'denied'))
   ipcMain.on(IPC.pcControlCloseAsk, (event, session: unknown) => {
@@ -2281,7 +2281,7 @@ function registerIpc(): void {
       const minted = mintedSocket(await through.http('POST', path, {}, 20_000))
       if (!minted.ok) return minted
       const socket = new WebSocket(minted.url, { maxPayload: 16 * 1024 * 1024, headers: minted.headers }) as unknown as WebSocketLike
-      return { ok: true, id: keepLive(event.sender, socket), model: minted.model, voice: minted.voice }
+      return { ok: true, id: keepLive(event.sender, socket), model: minted.model, voice: minted.voice, tokenPlan: minted.tokenPlan === true }
     } catch (error) {
       const code = (error as { code?: unknown }).code
       return { ok: false, error: error instanceof Error ? error.message : String(error), code: typeof code === 'number' ? code : undefined }

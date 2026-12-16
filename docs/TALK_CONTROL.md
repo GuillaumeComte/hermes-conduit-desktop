@@ -10,8 +10,9 @@ and wait for the driver. Under **Talk, it clicks**:
 3. Review or edit the transcript, then select **Preview**. Preview posts no input.
 4. Select **Run** for a supported preview. A different command or application
    needs a new preview. The existing Control from Hermes stop bar remains in
-   force. Commands the gate would refuse or ask about cannot run here. Pointer
-   clicks cannot run from this panel because moving to Run would move the target.
+   force. Held actions show a native confirmation with the action, target and
+   reason. Cancel is the default. Denied actions cannot run. Pointer clicks are
+   refused because a screen point alone does not identify a safe control.
 5. For longer requests, paste the transcript into your intended Hermes chat.
    The panel does not send a chat message on its own.
 

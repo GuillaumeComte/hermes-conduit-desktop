@@ -379,7 +379,7 @@ export const STUDIO_TOOLS = [
   {
     name: 'studio_page',
     description:
-      "Read or write the film's Plan: pages of Markdown in the production's Plan folder that hold the film written down, so anyone who joins knows what's going on. Start here (what the film is, where it stands, what's next, the rules a newcomer must keep) is handed whole to every agent that joins; others: Script (dialogue, narration, lyrics with their times, on-screen text, each under the shot it belongs to), Characters and look, Decisions (what was chosen, what was turned down and why), and any page you name. Studio keeps a where-it-stands part of Start here up to date itself; don't write it. No page: lists the pages and where the film stands. page alone: reads it (version: an earlier one, 1 the newest). page with text: replaces it whole; with append=true adds text at its end (a decision as it's made). The person reads and edits these pages in Studio, and every version is kept. Keep them true as the film changes: they are how the next agent learns the film.",
+      "Read or write the film's Plan: pages of Markdown in the production's Plan folder that hold the film written down, so anyone who joins knows what's going on. Start here (what the film is, where it stands, what's next, the rules a newcomer must keep) is handed whole to every agent that joins; others: Script (dialogue, narration, lyrics with their times, on-screen text, each under the shot it belongs to), Characters and look, Decisions (what was chosen, what was turned down and why), and any page you name. Studio keeps a where-it-stands part of Start here up to date itself; don't write it. No page: lists the pages and where the film stands. page alone: reads it (version: an earlier one, 1 the newest). page with text: replaces it whole; with append=true adds text at its end (a decision as it's made). The person reads and edits these pages in Studio, and every version is kept. Keep them true as the film changes, writing a thing down in the turn it's settled with the person, not at the end: they are how the next agent learns the film, and how the person sees you understood.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -733,8 +733,8 @@ export class StudioServer {
         const page = str('page')?.trim()
         if (a.text !== undefined && typeof a.text !== 'string') throw new Error('text is the page in Markdown, as text')
         if (page && typeof a.text === 'string') {
-          const by = p.touch(agent)?.name ?? 'an agent'
-          const r = p.writePage(by, page, a.text, { append: a.append === true })
+          const writer = p.touch(agent)
+          const r = p.writePage(writer?.name ?? 'an agent', page, a.text, { append: a.append === true, agent: writer?.id })
           return { ok: true, ...r }
         }
         if (!page && typeof a.text === 'string') throw new Error('page is the page to write, e.g. "Start here"')
@@ -826,7 +826,8 @@ export class StudioServer {
         // a whole-plan replace (or a remove) says which scenes it took out, so a dropped one is never a surprise
         const now = new Set(p.plan().scenes.map(x => x.id))
         const dropped = before.filter(id => !now.has(id))
-        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}) }
+        const lag = p.outOfStep()
+        return { ...(p.planView() as unknown as Out), ...(dropped.length ? { dropped } : {}), ...(lag.length ? { out_of_step: lag } : {}) }
       }
       case 'studio_rhythm':
         return (await p.rhythmView(a, { files: !remote })) as unknown as Out

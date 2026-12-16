@@ -14,7 +14,7 @@
  * where Electron has none, it steps aside while the bot captures the screen),
  * so the bot never sees it or clicks it.
  */
-import { BrowserWindow, globalShortcut, nativeTheme, screen } from 'electron'
+import { BrowserWindow, dialog, globalShortcut, nativeTheme, screen } from 'electron'
 import { hostname } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { t } from '../shared/i18n'
@@ -402,6 +402,7 @@ export async function runPcRequest(request: PcRequest): Promise<Record<string, u
 
 /** The session Talk, it clicks keeps its window and last scroll under (one user, one session). */
 const TALK_SESSION = 'talk-click'
+let talkInFlight: AbortController | null = null
 const talkMemory: TalkMemory = { lastScroll: null }
 
 /**
@@ -410,18 +411,23 @@ const talkMemory: TalkMemory = { lastScroll: null }
  * driver downloaded; a dry run posts nothing and shows no bar. A request that
  * isn't an instant command comes back as a prompt for Hermes.
  */
-export async function runTalkClick(request: { text?: unknown; mode?: unknown; app?: unknown }): Promise<TalkRun | { ok: false; code: string; message: string }> {
+export async function runTalkClick(request: { text?: unknown; mode?: unknown; app?: unknown }, window: BrowserWindow): Promise<TalkRun | { ok: false; code: string; message: string }> {
   const text = typeof request?.text === 'string' ? request.text.slice(0, 2100) : ''
   const mode: TalkMode = request?.mode === 'live' ? 'live' : 'dry-run'
   const app = typeof request?.app === 'string' ? request.app.slice(0, 120) : ''
   if (!text.trim()) return { ok: false, code: 'empty', message: 'Say what to do.' }
   if (!pcControlSettings().on) return { ok: false, code: 'off', message: 'Turn on Control from Hermes in Settings first.' }
   if (!driverPath()) return { ok: false, code: 'unavailable', message: 'The driver isn’t downloaded on this computer yet.' }
+  if (talkInFlight || asking.size) return { ok: false, code: 'busy', message: 'Another voice command is in progress.' }
+  const command = new AbortController()
+  talkInFlight = command
   const stopsAtStart = stops
-  while (asking.size) await Promise.allSettled([...asking.values()].map(open => open.shown))
-  if (stops !== stopsAtStart) return { ok: false, code: 'stopped', message: 'Stopped.' }
+  const current = () => !command.signal.aborted && stops === stopsAtStart && !window.isDestroyed()
+  const close = () => command.abort()
+  window.once('closed', close)
   running++
   try {
+    if (!current()) return { ok: false, code: 'stopped', message: 'Stopped.' }
     if (mode === 'live') showBar(t('Talk, it clicks'), '', '')
     executor ??= new Executor(await driver())
     if (process.platform === 'linux') executor.aroundScreenCapture = barOutOfCapture
@@ -431,10 +437,17 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
       session: TALK_SESSION,
       app,
       mode,
-      pointer: screen.getCursorScreenPoint(),
-      // Phase 1 asks nothing on screen yet: a confirm is a no until the card lands.
-      confirm: async () => false,
-      stillCurrent: () => stops === stopsAtStart,
+      confirm: async (step, target) => {
+        if (!current()) return false
+        const answer = await dialog.showMessageBox(window, {
+          type: 'warning', title: t('Talk, it clicks'), message: step.description,
+          detail: [target, step.reason].filter(Boolean).join('\n'),
+          buttons: [t('Cancel'), t('Run')], defaultId: 0, cancelId: 0,
+          noLink: true, signal: command.signal
+        })
+        return answer.response === 1 && current()
+      },
+      stillCurrent: current,
       memory: talkMemory
     })
   } catch (error) {
@@ -442,6 +455,9 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
     stopDriver()
     return { ok: false, code: 'driver', message: `The driver failed: ${(error as Error).message}` }
   } finally {
+    window.removeListener('closed', close)
+    executor?.forget(TALK_SESSION)
+    talkInFlight = null
     running--
     if (mode === 'live') holdBar()
     if (!running) {
@@ -455,6 +471,7 @@ export async function runTalkClick(request: { text?: unknown; mode?: unknown; ap
 /** Stop: the bar goes, and each allowed bot's plugin hears it (the renderer posts /pc/stop). */
 export function stopControl(tell = true) {
   stops++
+  talkInFlight?.abort()
   // Stop takes away the asks too: a no, as the phone's answer closing one is.
   closeAsks()
   active = null
