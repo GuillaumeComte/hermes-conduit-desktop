@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { t } from '@shared/i18n'
 import type { PetOut } from '@shared/petWindows'
-import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, DEFAULT_PET_SCALE, $petSize, petStateFor, usePet, usePetRead, useStore } from '../state/pets'
+import { DEFAULT_FRAME_H, DEFAULT_FRAME_W, DEFAULT_PET_SCALE, $petBubble, $petSize, petStateFor, usePet, usePetRead, useStore } from '../state/pets'
 import { PetSprite } from './PetSprite'
 import { useTurnBeat } from './FloatingPet'
 
@@ -24,6 +24,7 @@ export function PetWindow({ profile }: { profile: string }) {
   const info = usePet(profile)
   const read = usePetRead(profile)
   const size = useStore($petSize)
+  const bubbleLook = useStore($petBubble)
   const frame = useRef<HTMLDivElement>(null)
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const clickTimer = useRef<number | undefined>(undefined)
@@ -111,7 +112,7 @@ export function PetWindow({ profile }: { profile: string }) {
   return (
     <div className="pet-window" ref={frame}>
       {bubble ? (
-        <div className="pet-window-bubble" role="status">
+        <div className="pet-window-bubble pet-look" data-bubble={bubbleLook} role="status">
           {said ? <div className={`pet-line pet-said${said.tone ? ` ${said.tone}` : ''}`}>{said.text}</div> : null}
           {needs > 0 ? (
             <button className="link" onClick={() => window.conduit.actOnPetWindow?.('needs')}>

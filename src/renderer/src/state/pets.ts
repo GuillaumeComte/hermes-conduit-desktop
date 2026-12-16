@@ -373,6 +373,7 @@ export function rankedPets(gallery: PetGallery, query: string, cap = 60): PetGal
 const SHOW_KEY = 'conduit.pets.show'
 const PICTURES_KEY = 'conduit.pets.pictures'
 const SIZE_KEY = 'conduit.pets.size'
+const BUBBLE_KEY = 'conduit.pets.bubble'
 const PLACE_KEY = 'conduit.pets.place'
 
 export const PET_SIZE_MIN = 0.5
@@ -444,6 +445,35 @@ export function setPetSize(size: number) {
   const next = clampSize(size)
   $petSize.set(next)
   write(SIZE_KEY, next === 1 ? null : String(next))
+}
+
+/**
+ * How a pet's speech bubble looks on this computer (Eric 2026-12-15: pets are meant to be fun): Plain is the app's
+ * own card; Comic, Cloud, Pixel and Candy are drawn looks with a tail that points at the pet. The floating pet's
+ * bubble and a popped-out pet's both wear it.
+ */
+export const PET_BUBBLES = ['plain', 'comic', 'cloud', 'pixel', 'candy'] as const
+export type PetBubble = (typeof PET_BUBBLES)[number]
+export const DEFAULT_PET_BUBBLE: PetBubble = 'comic'
+export function petBubbleFrom(value: string | null | undefined): PetBubble {
+  return (PET_BUBBLES as readonly string[]).includes(value ?? '') ? (value as PetBubble) : DEFAULT_PET_BUBBLE
+}
+export const $petBubble = atom<PetBubble>((() => {
+  try {
+    return petBubbleFrom(localStorage.getItem(BUBBLE_KEY))
+  } catch {
+    return DEFAULT_PET_BUBBLE
+  }
+})())
+export function setPetBubble(bubble: PetBubble) {
+  $petBubble.set(bubble)
+  write(BUBBLE_KEY, bubble === DEFAULT_PET_BUBBLE ? null : bubble)
+}
+// A popped-out pet's window (another page) takes a new look as soon as it's picked.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', event => {
+    if (event.key === BUBBLE_KEY) $petBubble.set(petBubbleFrom(event.newValue))
+  })
 }
 
 export function useStore<T>(store: ReadableAtom<T>): T {

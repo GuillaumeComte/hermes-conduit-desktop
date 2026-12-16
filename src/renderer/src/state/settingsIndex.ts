@@ -401,6 +401,13 @@ function drawnSettings(): IndexedSetting[] {
     { id: 'appearance.showPets', label: t('Show pets on this computer'), page: 'appearance' },
     { id: 'appearance.petPictures', label: t('Use pets as bots’ pictures'), page: 'appearance', fallback: 'appearance.showPets' },
     { id: 'appearance.petsRoam', label: t('Let the pet wander the window while its bot rests'), page: 'appearance', fallback: 'appearance.showPets' },
+    {
+      id: 'appearance.petBubble',
+      label: t('Speech bubble'),
+      page: 'appearance',
+      terms: [t('Comic@@pet bubble'), t('Cloud@@pet bubble'), t('Pixel@@pet bubble'), t('Candy@@pet bubble')],
+      fallback: 'appearance.showPets'
+    },
     { id: 'appearance.textStyle', label: t('Chat text style'), page: 'appearance' }
   ]
 }

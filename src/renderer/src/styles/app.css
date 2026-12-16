@@ -20692,20 +20692,23 @@ html[data-window='pet'][data-platform='linux'] body {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   /* As wide as what it says, up to a card's width. */
   width: max-content;
   max-width: min(360px, calc(100vw - 32px));
-  max-height: min(60vh, 520px);
-  overflow-y: auto;
   padding: 12px 14px;
   border: 1px solid var(--line-strong);
   border-radius: 18px;
   background: var(--composer);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
   animation: incoming-call-in 0.2s ease-out;
+}
+.pet-bubble-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* The bubble's own box keeps its tail; what's in it scrolls. */
+  max-height: calc(min(60vh, 520px) - 24px);
+  overflow-y: auto;
 }
 .pet-bubble.below {
   bottom: auto;
@@ -20730,6 +20733,306 @@ html[data-window='pet'][data-platform='linux'] body {
 }
 .pet-more {
   align-self: flex-start;
+}
+/*
+ * A pet's speech bubble look (Settings › Appearance › Pets › Speech bubble, Eric 2026-12-15): Plain is the card above;
+ * the others are drawn, with a tail that points at the pet. `.pet-look` is the floating pet's bubble, a popped-out
+ * pet's and the picker's sample.
+ */
+.pet-look {
+  --pb-fill: #1c1e26;
+  --pb-ink: #f1ece0;
+  --pb-cloud-line: rgba(255, 255, 255, 0.16);
+  --pb-cloud-text: #d9d3ea;
+  --pb-pixel-fill: #22242c;
+  --pb-candy: linear-gradient(135deg, #4a2748, #33285c 60%, #1f3a52);
+  --pb-candy-tail: #263552;
+  --pb-candy-edge: rgba(255, 255, 255, 0.22);
+  --pb-candy-text: #fbe9f4;
+}
+@media (prefers-color-scheme: light) {
+  .pet-look {
+    --pb-fill: #ffffff;
+    --pb-ink: #2b2233;
+    --pb-cloud-line: #d9d3e6;
+    --pb-cloud-text: #4a4060;
+    --pb-pixel-fill: #fffbe8;
+    --pb-candy: linear-gradient(135deg, #ffe3ef, #e6e0ff 60%, #dff5ff);
+    --pb-candy-tail: #e2ecff;
+    --pb-candy-edge: #ffffff;
+    --pb-candy-text: #4a2a55;
+  }
+}
+/* The tail hangs off the bubble's box (the floating pet's is already placed absolutely). */
+.pet-window-bubble.pet-look,
+.pet-bubble-sample.pet-look {
+  position: relative;
+}
+.pet-bubble.pet-look:not([data-bubble='plain']) {
+  bottom: calc(100% + 22px);
+}
+.pet-bubble.below.pet-look:not([data-bubble='plain']) {
+  bottom: auto;
+  top: calc(100% + 22px);
+}
+.pet-look:not([data-bubble='plain'])::before,
+.pet-look:not([data-bubble='plain'])::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+/* Comic: ink outline, a hard shadow and a pointed tail; it pops in. */
+.pet-look[data-bubble='comic'] {
+  border: 3px solid var(--pb-ink);
+  border-radius: 24px;
+  background: var(--pb-fill);
+  color: var(--pb-ink);
+  box-shadow: 5px 5px 0 var(--pb-ink);
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  font-weight: 600;
+  animation: pet-bubble-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.pet-look[data-bubble='comic']::before {
+  right: 22px;
+  bottom: -27px;
+  width: 30px;
+  height: 27px;
+  background: var(--pb-ink);
+  clip-path: polygon(0 0, 100% 0, 88% 100%);
+}
+.pet-look[data-bubble='comic']::after {
+  right: 27px;
+  bottom: -18px;
+  width: 21px;
+  height: 21px;
+  background: var(--pb-fill);
+  clip-path: polygon(0 0, 100% 0, 88% 100%);
+}
+/* Cloud: a soft thought bubble that floats, trailed by two puffs. */
+.pet-look[data-bubble='cloud'] {
+  border: 0;
+  border-radius: 40px;
+  padding: 16px 22px;
+  background: var(--pb-fill);
+  color: var(--pb-cloud-text);
+  box-shadow: 0 0 0 2px var(--pb-cloud-line), 0 10px 24px rgba(40, 30, 70, 0.18);
+  animation: pet-bubble-float 3s ease-in-out infinite;
+}
+.pet-look[data-bubble='cloud'] .pet-said {
+  font-style: italic;
+}
+.pet-look[data-bubble='cloud']::before {
+  right: 28px;
+  bottom: -16px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--pb-fill);
+  box-shadow: 0 0 0 2px var(--pb-cloud-line);
+}
+.pet-look[data-bubble='cloud']::after {
+  right: 18px;
+  bottom: -29px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--pb-fill);
+  box-shadow: 0 0 0 2px var(--pb-cloud-line);
+}
+/* Pixel: square corners, a stepped edge and a stair tail, like the pets' own sprites. */
+.pet-look[data-bubble='pixel'] {
+  border: 0;
+  border-radius: 0;
+  padding: 12px 16px;
+  background: var(--pb-pixel-fill);
+  color: var(--pb-ink);
+  box-shadow: 0 -4px 0 0 var(--pb-ink), 0 4px 0 0 var(--pb-ink), -4px 0 0 0 var(--pb-ink), 4px 0 0 0 var(--pb-ink),
+    8px 8px 0 0 rgba(43, 34, 51, 0.25);
+  font-family: ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace;
+  font-weight: 700;
+  animation: pet-bubble-step 0.3s steps(3);
+}
+.pet-look[data-bubble='pixel']::before {
+  right: 16px;
+  bottom: -32px;
+  width: 32px;
+  height: 32px;
+  background: var(--pb-ink);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 75% 100%, 75% 75%, 50% 75%, 50% 50%, 25% 50%, 25% 25%, 0 25%);
+}
+.pet-look[data-bubble='pixel']::after {
+  right: 20px;
+  bottom: -24px;
+  width: 24px;
+  height: 28px;
+  background: var(--pb-pixel-fill);
+  clip-path: polygon(0 0, 100% 0, 100% 71%, 67% 71%, 67% 43%, 33% 43%, 33% 14%, 0 14%);
+}
+/* Candy: a pastel gradient with a bright rim and two sparkles. */
+.pet-look[data-bubble='candy'] {
+  border: 2px solid var(--pb-candy-edge);
+  border-radius: 22px;
+  background: var(--pb-candy);
+  color: var(--pb-candy-text);
+  box-shadow: 0 8px 22px rgba(190, 90, 160, 0.28);
+  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  font-weight: 600;
+  animation: pet-bubble-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.pet-look[data-bubble='candy']::before {
+  content: '✦';
+  left: -10px;
+  top: -14px;
+  font-size: 18px;
+  line-height: 1;
+  color: #f29ac5;
+  text-shadow: 16px 8px 0 #b9a5ff;
+}
+.pet-look[data-bubble='candy']::after {
+  right: 26px;
+  bottom: -16px;
+  width: 24px;
+  height: 17px;
+  background: var(--pb-candy-tail);
+  clip-path: polygon(0 0, 100% 0, 80% 100%);
+}
+/* On the window's left half the bubble opens rightward, its tail on its left; below the pet, the tail points up. */
+.pet-bubble.left.pet-look::after,
+.pet-bubble.left.pet-look:not([data-bubble='candy'])::before {
+  right: auto;
+  left: var(--pb-tail-left, 26px);
+  transform: scaleX(-1);
+}
+.pet-bubble.below.pet-look::after,
+.pet-bubble.below.pet-look:not([data-bubble='candy'])::before {
+  bottom: auto;
+  transform: scaleY(-1);
+}
+.pet-bubble.left.below.pet-look::after,
+.pet-bubble.left.below.pet-look:not([data-bubble='candy'])::before {
+  transform: scale(-1, -1);
+}
+.pet-bubble.below.pet-look[data-bubble='comic']::before {
+  top: -27px;
+}
+.pet-bubble.below.pet-look[data-bubble='comic']::after {
+  top: -18px;
+}
+.pet-bubble.below.pet-look[data-bubble='cloud']::before {
+  top: -16px;
+}
+.pet-bubble.below.pet-look[data-bubble='cloud']::after {
+  top: -29px;
+}
+.pet-bubble.below.pet-look[data-bubble='pixel']::before {
+  top: -32px;
+}
+.pet-bubble.below.pet-look[data-bubble='pixel']::after {
+  top: -24px;
+}
+.pet-bubble.below.pet-look[data-bubble='candy']::after {
+  top: -16px;
+}
+/* A popped-out pet's bubble sits centered over it: the tail points straight down, room left for it and the shadow. */
+.pet-window:has(.pet-look:not([data-bubble='plain'])) {
+  padding: 10px 12px 4px;
+  gap: 26px;
+}
+.pet-window-bubble.pet-look::before,
+.pet-window-bubble.pet-look::after {
+  right: auto;
+  left: 50%;
+  translate: -50% 0;
+}
+.pet-window-bubble.pet-look[data-bubble='candy']::before {
+  left: -8px;
+  translate: none;
+}
+.pet-window-bubble.pet-look[data-bubble='comic']::before,
+.pet-window-bubble.pet-look[data-bubble='comic']::after,
+.pet-window-bubble.pet-look[data-bubble='candy']::after {
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.pet-window-bubble.pet-look[data-bubble='cloud']::after {
+  left: calc(50% + 8px);
+}
+/* The picker's samples: each look in small, no tail. */
+.pet-bubble-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.pet-bubble-name {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.pet-bubble-choices {
+  flex-wrap: wrap;
+}
+.pet-bubble-sample {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--composer);
+  color: var(--text);
+  font-size: 12px;
+  animation: none !important;
+}
+.pet-bubble-sample.pet-look[data-bubble='comic'] {
+  border-width: 2px;
+  border-radius: 14px;
+  box-shadow: 3px 3px 0 var(--pb-ink);
+}
+.pet-bubble-sample.pet-look[data-bubble='cloud'] {
+  padding: 5px 12px;
+  border-radius: 20px;
+  box-shadow: 0 0 0 1.5px var(--pb-cloud-line);
+}
+.pet-bubble-sample.pet-look[data-bubble='pixel'] {
+  padding: 4px 9px;
+  box-shadow: 0 -2px 0 0 var(--pb-ink), 0 2px 0 0 var(--pb-ink), -2px 0 0 0 var(--pb-ink), 2px 0 0 0 var(--pb-ink);
+}
+.pet-bubble-sample.pet-look[data-bubble='candy'] {
+  border-radius: 14px;
+  box-shadow: none;
+}
+.pet-bubble-sample.pet-look::before,
+.pet-bubble-sample.pet-look::after {
+  display: none;
+}
+@keyframes pet-bubble-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4) translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pet-bubble-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes pet-bubble-step {
+  from {
+    transform: scale(0.6);
+  }
+  to {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-look {
+    animation: none !important;
+  }
 }
 /* A bot's small pet by its face, in the picture's bottom left corner (a combined dashboard's badge has the right). */
 .face-pet {
