@@ -15,6 +15,11 @@ import {
   $petsAsPictures,
   petPictureOn,
   showPetsAsPictures,
+  $petBubble,
+  DEFAULT_PET_BUBBLE,
+  PET_BUBBLES,
+  petBubbleFrom,
+  setPetBubble,
   type PetInfo
 } from '../src/renderer/src/state/pets'
 import { PET_LINE_MAX, petText, pluginPet } from '../src/renderer/src/plugins/pet'
@@ -188,5 +193,23 @@ describe('pets as bots’ pictures', () => {
     expect(petPictureOn(true, false)).toBe(false)
     expect(petPictureOn(false, true)).toBe(false)
     expect(petPictureOn(true, true, 'https://far.example')).toBe(false)
+  })
+})
+
+describe('speech bubble look', () => {
+  afterEach(() => setPetBubble(DEFAULT_PET_BUBBLE))
+
+  it('starts on Comic and reads only the looks it knows', () => {
+    expect(DEFAULT_PET_BUBBLE).toBe('comic')
+    expect(PET_BUBBLES).toEqual(['plain', 'comic', 'cloud', 'pixel', 'candy'])
+    expect(petBubbleFrom(null)).toBe('comic')
+    expect(petBubbleFrom('pixel')).toBe('pixel')
+    expect(petBubbleFrom('plain')).toBe('plain')
+    expect(petBubbleFrom('sparkly')).toBe('comic')
+  })
+
+  it('keeps a picked look', () => {
+    setPetBubble('cloud')
+    expect($petBubble.get()).toBe('cloud')
   })
 })

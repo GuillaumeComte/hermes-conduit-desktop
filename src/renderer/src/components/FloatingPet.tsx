@@ -19,6 +19,7 @@ import {
   savePetPlace,
   usePet,
   useStore,
+  $petBubble,
   type PetActivity
 } from '../state/pets'
 import { popsOut, type PetSaid } from '@shared/petWindows'
@@ -86,6 +87,7 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
   const [dropping, setDropping] = useState(false)
   // Wandering: the stroll's x while it walks (null at rest) and which way it faces.
   const roams = useStore($petsRoam)
+  const bubbleLook = useStore($petBubble)
   const [roamX, setRoamX] = useState<number | null>(null)
   const [roamDir, setRoamDir] = useState(0)
   const geometry = useRef<{ x: number; y: number; width: number; height: number; view: { width: number; height: number } } | null>(null)
@@ -267,30 +269,36 @@ export function FloatingPet({ profile, botTitle, activity, requests, needsCount,
       onDrop={onDrop}
     >
       {bubble ? (
-        <div className={`pet-bubble${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`} role="status">
-          {saidNow ? (
-            <div className={`pet-line pet-said${saidNow.tone ? ` ${saidNow.tone}` : ''}`}>
-              <span>{saidNow.text}</span>
-            </div>
-          ) : null}
-          {liveLines.map(line => (
-            <div key={`${line.pluginId}\n${line.id}`} className={`pet-line${line.tone ? ` ${line.tone}` : ''}`}>
-              <span className="pet-line-from">{line.pluginName}</span>
-              <span>{line.text}</span>
-            </div>
-          ))}
-          {open && firstRequest ? <RequestCard request={firstRequest} chatTitle={chatTitle} /> : null}
-          {open && more > 0 && onOpenNeeds ? (
-            <button className="link pet-more" onClick={onOpenNeeds}>
-              {firstRequest
-                ? more === 1
-                  ? t('{count} more needs you', { count: more })
-                  : t('{count} more need you', { count: more })
-                : more === 1
-                  ? t('{count} needs you@@one', { count: more })
-                  : t('{count} need you', { count: more })}
-            </button>
-          ) : null}
+        <div
+          className={`pet-bubble pet-look${below ? ' below' : ''}${at.x + width / 2 < view.width / 2 ? ' left' : ''}`}
+          data-bubble={bubbleLook}
+          role="status"
+        >
+          <div className="pet-bubble-body">
+            {saidNow ? (
+              <div className={`pet-line pet-said${saidNow.tone ? ` ${saidNow.tone}` : ''}`}>
+                <span>{saidNow.text}</span>
+              </div>
+            ) : null}
+            {liveLines.map(line => (
+              <div key={`${line.pluginId}\n${line.id}`} className={`pet-line${line.tone ? ` ${line.tone}` : ''}`}>
+                <span className="pet-line-from">{line.pluginName}</span>
+                <span>{line.text}</span>
+              </div>
+            ))}
+            {open && firstRequest ? <RequestCard request={firstRequest} chatTitle={chatTitle} /> : null}
+            {open && more > 0 && onOpenNeeds ? (
+              <button className="link pet-more" onClick={onOpenNeeds}>
+                {firstRequest
+                  ? more === 1
+                    ? t('{count} more needs you', { count: more })
+                    : t('{count} more need you', { count: more })
+                  : more === 1
+                    ? t('{count} needs you@@one', { count: more })
+                    : t('{count} need you', { count: more })}
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
       <button

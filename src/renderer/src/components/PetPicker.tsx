@@ -24,6 +24,10 @@ import {
   turnOffPet,
   usePet,
   usePetRead,
+  $petBubble,
+  PET_BUBBLES,
+  setPetBubble,
+  type PetBubble,
   type PetGallery,
   type PetGalleryEntry
 } from '../state/pets'
@@ -326,11 +330,28 @@ function PetChoice({
  * pet of the bot picked at the top of Settings. The switches and the size are
  * this computer's; the pet is the bot's own.
  */
+/** A speech bubble look's name, as Settings lists it. */
+function petBubbleTitle(look: PetBubble): string {
+  switch (look) {
+    case 'plain':
+      return t('Plain@@pet bubble')
+    case 'comic':
+      return t('Comic@@pet bubble')
+    case 'cloud':
+      return t('Cloud@@pet bubble')
+    case 'pixel':
+      return t('Pixel@@pet bubble')
+    case 'candy':
+      return t('Candy@@pet bubble')
+  }
+}
+
 export function PetsSetting({ bot }: { bot: { name: string; title: string } | null }) {
   const shown = useStore($petsShown)
   const pictures = useStore($petsAsPictures)
   const size = useStore($petSize)
   const roams = useStore($petsRoam)
+  const bubble = useStore($petBubble)
   const profile = bot?.name ?? 'default'
   const title = bot?.title ?? 'Hermes'
   return (
@@ -360,6 +381,23 @@ export function PetsSetting({ bot }: { bot: { name: string; title: string } | nu
           />
           <span className="bg-slider-value">{Math.round(size * 100)}%</span>
         </label>
+      ) : null}
+      {shown ? (
+        <div className="pet-bubble-setting">
+          <span className="pet-bubble-name" data-setting="appearance.petBubble">
+            {t('Speech bubble')}
+          </span>
+          <div className="face-shape-choices pet-bubble-choices" role="group" aria-label={t('Speech bubble')}>
+            {PET_BUBBLES.map(look => (
+              <button key={look} className="face-shape-choice" aria-pressed={bubble === look} onClick={() => setPetBubble(look)}>
+                <span className="pet-bubble-sample pet-look" data-bubble={look} aria-hidden="true">
+                  {t('Hi!@@pet bubble')}
+                </span>
+                {petBubbleTitle(look)}
+              </button>
+            ))}
+          </div>
+        </div>
       ) : null}
       {shown ? (
         <label className="toggle" data-setting="appearance.petsRoam">
