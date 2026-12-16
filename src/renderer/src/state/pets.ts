@@ -494,9 +494,12 @@ export function setPetBubble(bubble: PetBubble) {
   $petBubble.set(bubble)
   write(BUBBLE_KEY, bubble === DEFAULT_PET_BUBBLE ? null : bubble)
 }
-/** Another window picked a look (`storage` event): a popped-out pet's page takes it as soon as it's picked. */
+/**
+ * Another window picked a look (`storage` event): a popped-out pet's page takes it as soon as it's picked. A
+ * cleared storage (key null) is the default look again, as it reads after a reload.
+ */
 export function followPetBubble(event: { key: string | null; newValue: string | null }) {
-  if (event.key === BUBBLE_KEY) $petBubble.set(petBubbleFrom(event.newValue))
+  if (event.key === BUBBLE_KEY || event.key === null) $petBubble.set(petBubbleFrom(event.newValue))
 }
 if (typeof window !== 'undefined') window.addEventListener('storage', followPetBubble)
 
