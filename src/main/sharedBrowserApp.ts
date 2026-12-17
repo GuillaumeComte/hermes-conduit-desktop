@@ -172,6 +172,8 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
   const acting = new Map<string, { id: string | undefined; host: string; sessionId: string; stop: AbortController }>()
   /** The bot's actions asked for and not yet over, by dashboard and request: one Hermes gave up on while it waited isn't started. */
   const waiting = new Map<string, { host: string; sessionId: string; cancelled: boolean }>()
+  /** Every action asked for and not yet over, including ones without a request id, so an interruption reaches them while queued. */
+  const pending = new Set<{ host: string; sessionId: string; cancelled: boolean }>()
   /** One action at a time in a browser: the next waits for the one before. */
   const queue = new Map<string, Promise<unknown>>()
   /** What the user did in a browser's page since its bot last acted there, and when they last did anything. */
@@ -755,6 +757,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     const before = queue.get(found.key) ?? Promise.resolve()
     const ticket = { host: found.host, sessionId: found.sessionId, cancelled: false }
     const waits = id ? `${found.host}\u001f${id}` : null
+    pending.add(ticket)
     if (waits) waiting.set(waits, ticket)
     const mine = before.then(() => look(found, () => ticket.cancelled)).catch(err => {
       console.warn('[shared browser] a look failed:', err)
@@ -763,6 +766,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)
+      pending.delete(ticket)
       if (waits && waiting.get(waits) === ticket) waiting.delete(waits)
     })
     return mine
@@ -880,6 +884,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     // Known from the moment it's asked, so a cancel reaches it while it still waits behind another.
     const ticket = { host: found.host, sessionId: found.sessionId, cancelled: false }
     const waits = id ? `${found.host}\u001f${id}` : null
+    pending.add(ticket)
     if (waits) waiting.set(waits, ticket)
     const mine = before.then(() => actNow(found, params, id, () => ticket.cancelled)).then(
       result => {
@@ -894,6 +899,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
     queue.set(found.key, mine)
     void mine.finally(() => {
       if (queue.get(found.key) === mine) queue.delete(found.key)
+      pending.delete(ticket)
       if (waits && waiting.get(waits) === ticket) waiting.delete(waits)
     })
     return mine
@@ -977,7 +983,7 @@ export function installSharedBrowser(deps: SharedBrowserAppDeps = {}): SharedBro
         for (const [key, action] of acting) {
           if (action.host === host && action.sessionId && action.sessionId === event.session_id) stopActing(key, 'cancelled')
         }
-        for (const ticket of waiting.values()) {
+        for (const ticket of pending) {
           if (ticket.host === host && ticket.sessionId && ticket.sessionId === event.session_id) ticket.cancelled = true
         }
       }

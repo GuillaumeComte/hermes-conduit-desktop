@@ -1293,18 +1293,27 @@ describe('an explicit reload', () => {
     vi.useRealTimers()
   })
 
-  function reloadPage(options: { navigateDuringHealth?: boolean } = {}) {
+  function reloadPage(options: { navigateDuringHealth?: boolean; navigateDuringLanding?: boolean; suspendDuringLanding?: () => void } = {}) {
     const page = fakePage()
     let loads = 0
     let document = 4
     let ready = true
     let loading = false
+    let navigatedDuringLanding = false
     page.loads = () => loads
     page.document = () => document
     page.ready = () => ready
     page.loading = () => loading
     page.run = async code => {
-      if (code.includes(SETTLE_PROBE)) return AT_REST
+      if (code.includes(SETTLE_PROBE)) {
+        options.suspendDuringLanding?.()
+        if (options.navigateDuringLanding && !navigatedDuringLanding) {
+          navigatedDuringLanding = true
+          loads += 1
+          document += 1
+        }
+        return AT_REST
+      }
       if (code.includes(FRAME_HEALTH_SCRIPT)) {
         if (options.navigateDuringHealth) {
           loads += 1
@@ -1392,11 +1401,29 @@ describe('an explicit reload', () => {
     expect(await reloaded(page, { document: () => 5, failed: () => true })).toEqual({ success: false, error: RELOAD_NOT_COMMITTED })
   })
 
-  it('fails when the new page still paints no frame', async () => {
+  it('fails when the new page still paints no frame without consuming its landing inventory', async () => {
     const { page, finishLoad, reload } = reloadPage()
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1)
     const answer = reloaded(page, reload)
     await finishLoad()
     expect(await answer).toEqual({ success: false, error: RELOAD_NOT_PAINTING })
+    expect(page.scripts).toEqual([])
+  })
+
+  it('does not consume landing inventory when interrupted during landing', async () => {
+    const stop = new AbortController()
+    const { page, finishLoad, reload } = reloadPage({ suspendDuringLanding: () => stop.abort('cancelled') })
+    const answer = reloaded(page, reload, stop.signal)
+    await finishLoad()
+    expect(await answer).toEqual(stopped('cancelled'))
+    expect(page.scripts).toEqual([])
+  })
+
+  it('does not consume landing inventory when the page navigates during landing', async () => {
+    const { page, finishLoad, reload } = reloadPage({ navigateDuringLanding: true })
+    const answer = reloaded(page, reload)
+    await finishLoad()
+    expect(await answer).toEqual({ success: false, error: RELOAD_CHANGED })
+    expect(page.scripts).toEqual([])
   })
 })

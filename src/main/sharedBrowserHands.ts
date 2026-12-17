@@ -1337,7 +1337,7 @@ async function settled(page: HandsPage, began: number): Promise<void> {
  * The action took the tab to another page: it's given a moment to come in,
  * and the answer says what's on it, so the bot needn't ask.
  */
-export async function landed(page: HandsPage, acted: string, note = 'That opened another page: this is what is on it.'): Promise<HandsResult> {
+export async function landed(page: HandsPage, acted: string, note = 'That opened another page: this is what is on it.', blocked?: () => HandsResult | null): Promise<HandsResult> {
   const until = Date.now() + LOAD_WAIT_MS
   await sleep(150)
   while (page.loading() && Date.now() < until) await sleep(100)
@@ -1349,6 +1349,8 @@ export async function landed(page: HandsPage, acted: string, note = 'That opened
   // A page that builds itself by script has loaded before it has drawn anything: an empty read is asked again
   // for a moment, so the answer isn't a blank page that fills in right after (a reload of one, Eric's bot, 2026-11-29).
   for (;;) {
+    const refused = blocked?.()
+    if (refused) return refused
     const read = await trip(page, scriptedScript(page.who, { kind: 'elements' }, 0, true))
     if (read.kind !== 'answered' || !read.result.success) return { acted, note: NAVIGATED, success: true }
     const { drawn, ...result } = read.result
@@ -1426,11 +1428,12 @@ export async function reloaded(
   const target = await settledDocument()
   if (signal?.aborted) return stopped(reasonOf(signal))
   if (target === undefined) return { success: false, error: RELOAD_NOT_COMMITTED }
-  const result = await landed(page, acted, note)
-  if (signal?.aborted) return stopped(reasonOf(signal))
-  if (!result.success) return result
-  if (!stillOn(target)) {
-    return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
+  // Check frame health before landed() reads the page: that read advances the
+  // element baseline, and a failed probe must not consume refs the bot never saw.
+  const blocked = (): HandsResult | null => {
+    if (signal?.aborted) return stopped(reasonOf(signal))
+    if (!stillOn(target)) return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
+    return null
   }
   const health = await trip(page, FRAME_HEALTH_SCRIPT)
   if (signal?.aborted) return stopped(reasonOf(signal))
@@ -1438,6 +1441,12 @@ export async function reloaded(
     return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
   }
   if (health.kind !== 'answered' || !health.result.success) return { success: false, error: RELOAD_NOT_PAINTING }
+  const result = await landed(page, acted, note, blocked)
+  if (signal?.aborted) return stopped(reasonOf(signal))
+  if (!result.success) return result
+  if (!stillOn(target)) {
+    return { success: false, error: page.loading() ? RELOAD_NOT_COMMITTED : RELOAD_CHANGED }
+  }
   return result
 }
 

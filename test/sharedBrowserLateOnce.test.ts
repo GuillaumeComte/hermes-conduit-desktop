@@ -193,6 +193,21 @@ describe('a turn interrupted while its locate is pending', () => {
     expect(await queued).toMatchObject({ success: false })
     expect(asks).toEqual([])
   })
+
+  it.each([
+    ['action', { action: 'click', ref: 'e1' }],
+    ['look', { action: 'look' }]
+  ])('cancels a matching queued no-ID %s after an interruption', async (_name, params) => {
+    const { signal, finish } = await locating(true)
+    showChat(2, 's-2')
+    const queued = app.request(HOST, 'preview.act', { ...params, session_id: 's-2' }, undefined)
+    if (!queued) throw new Error('no reply')
+    app.event(HOST, { type: 'session.interrupted', session_id: 's-2' })
+    expect(signal.aborted).toBe(false)
+    await finish()
+    expect(JSON.parse(((await queued) as { value: string }).value)).toMatchObject({ success: false })
+    expect(asks).toEqual([])
+  })
 })
 
 describe('a late Allow once (desktop issue 861)', () => {
